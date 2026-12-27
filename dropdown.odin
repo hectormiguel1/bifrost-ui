@@ -498,7 +498,7 @@ popup_menu :: proc(ui: ^bf.UI, th: Theme, id: u64, items: []Option, picked: ^int
 }
 
 // An area that opens a menu at the pointer on a secondary click. Returns the area to build into.
-// A secondary click on an interactive child does not reach the area.
+// Children that capture auxiliary buttons handle their own secondary clicks.
 context_menu :: proc(
 	parent: bf.Element, th: Theme, id: u64, items: []Option, picked: ^int, o := Menu{},
 ) -> bf.Element {

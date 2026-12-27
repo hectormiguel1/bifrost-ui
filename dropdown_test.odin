@@ -569,3 +569,23 @@ command_palette_width_stays_positive_in_an_empty_viewport :: proc(t: ^testing.T)
 	bf.finish(&gui)
 	testing.expect(t, rect_of(&gui, bf.sub(5, Part.Panel)).w >= 0)
 }
+
+@(test)
+context_menu_receives_secondary_click_over_button :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	open := false
+	hits: Hits
+	th := dark_theme()
+	area := context_menu(test_page(&gui), th, 7, ITEMS, nil, {open = &open, style = {height = 80}})
+	button(area, th, 8, "Action", style = {on_click = hit, user = &hits})
+	bf.finish(&gui)
+	click(&gui, 8)
+	testing.expect_value(t, hits.n, 1)
+	testing.expect(t, !open)
+	r := rect_of(&gui, 8)
+	point(&gui, .Down, r.x + 4, r.y + 4, .Secondary)
+	point(&gui, .Up, r.x + 4, r.y + 4, .Secondary)
+	testing.expect(t, open)
+	testing.expect_value(t, hits.n, 1)
+}
