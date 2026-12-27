@@ -423,8 +423,13 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 }
 
 @(private) filename_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
-	p := cast(^Picker)user
-	if !p.open do return false
+	c := cast(^Footer_Ctx)user
+	p := c.picker
+	if !p.open || c.generation != p.generation do return true
+	if ev.kind == .Key_Down && ev.key == .Enter {
+		choose(p)
+		return true
+	}
 	if ev.kind == .Text || (ev.kind == .Key_Down && (ev.key == .Backspace || ev.key == .Delete ||
 		((ev.ctrl || ev.super) && (ev.key == .X || ev.key == .V)))) {
 		p.selected = -1
@@ -433,10 +438,11 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 }
 
 @(private) contents :: proc(body, footer: bf.Element, p: ^Picker, th: ui.Theme) {
+	actions := bf.frame_new(footer.ui, Footer_Ctx)
+	actions^ = {p, p.generation}
 	ui.text_field(body, th, bf.sub(p.id, Picker_Part.Item, 1), &p.path, {label = "Path", style = {on_event = on_event, user = p}})
 	if p.mode != .Directory {
-		style := bf.Style{}
-		if p.mode == .Save_File do style.on_event, style.user = filename_event, p
+		style := bf.Style{on_event = filename_event, user = actions}
 		ui.text_field(body, th, bf.sub(p.id, Picker_Part.Item, 2), &p.filename, {label = "File name", style = style})
 	}
 	path := edit.value(&p.path)
@@ -478,8 +484,6 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 				{height = 260, user = ctx, cursor = &p.selected, activate = row_activate})
 		}
 	}
-	actions := bf.frame_new(footer.ui, Footer_Ctx)
-	actions^ = {p, p.generation}
 	ui.button(footer, th, bf.sub(p.id, Picker_Part.Item, 5), "Cancel", .Flat, {on_click = on_cancel, user = actions})
 	ui.button(footer, th, bf.sub(p.id, Picker_Part.Item, 6), "Choose", .Filled, {disabled = !enabled, on_click = on_choose, user = actions})
 }

@@ -6,6 +6,8 @@ Reusable file and directory picker widgets for [Bifröst UI](../README.md). The 
 
 Call `init`, then `open` when the user needs to choose a path. Build `view` each frame for a full dialog, or `card_view` inside a modal owned by your application. Both poll for completed directory listings. Pass `return_focus` to either view procedure to restore keyboard focus to the trigger after dismissal. Call `destroy` when the picker is no longer needed.
 
+Press Enter in **Path** to navigate. In **File name**, typing clears the previous row selection and Enter confirms the filename. Open mode requires a file in the current listing that matches the active filter.
+
 ## Listing backends
 
 `Lister.start` receives the picker allocator and the lister's `show_hidden` flag. A lister must allocate jobs, entries, names, paths and errors with that allocator. `poll` transfers ownership of `List_Result` to the picker.

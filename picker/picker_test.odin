@@ -606,3 +606,32 @@ dismiss_ignores_queued_click_and_restores_focus_once :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+filename_enter_opens_the_typed_file_after_row_selection :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 81, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	result: Result
+	open(&p, "/root", .Open_File, user = &result, on_result = proc(user: rawptr, r: Result) {
+		(cast(^Result)user)^ = r
+	})
+	m.result.path = strings.clone("/root", p.allocator)
+	m.result.entries = make([]Entry, 2, p.allocator)
+	m.result.entries[0] = owned_entry(p.allocator, "a", "/root/a", false)
+	m.result.entries[1] = owned_entry(p.allocator, "b", "/root/b", false)
+	m.ready_token = p.token
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
+	defer bf.destroy(&gui)
+	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	bf.finish(&gui)
+	p.selected = 0
+	testing.expect(t, bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 2)))
+	bf.dispatch(&gui, {kind = .Text, codepoint = 'b'})
+	testing.expect_value(t, p.selected, -1)
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Enter})
+	testing.expect(t, result.accepted)
+	testing.expect_value(t, result.path, "/root/b")
+}
