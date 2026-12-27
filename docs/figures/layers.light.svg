@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 300" role="img" aria-labelledby="title desc">
+  <title id="title">Frame composition and overlay layers</title>
+  <desc id="desc">ui.layers splits a Bifröst frame into three stacked layers: the main page, focus-trapping overlays such as dialogs and menus, and top-level tooltips and toasts.</desc>
+  <style>
+    text {font-family: 'DejaVu Sans', sans-serif;}
+    .code {font-family: 'DejaVu Sans Mono', monospace;}
+  </style>
+  <rect width="1080" height="300" rx="16" fill="#f8fafc"/>
+
+  <text x="540" y="44" text-anchor="middle" class="code" fill="#0891b2" font-size="21" font-weight="bold">page := ui.layers(bf.begin(gui, w, h))</text>
+  <text x="540" y="72" text-anchor="middle" fill="#475569" font-size="16">Overlays stack in build order and dispatch input from top to bottom</text>
+
+  <rect x="48" y="102" width="296" height="156" rx="12" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+  <text x="196" y="136" text-anchor="middle" fill="#059669" font-size="19" font-weight="bold">1. Page layer</text>
+  <text x="196" y="166" text-anchor="middle" class="code" fill="#0f172a" font-size="15">scaffold · studio · card</text>
+  <text x="196" y="196" text-anchor="middle" fill="#475569" font-size="15">Controls, split panes, tables,</text>
+  <text x="196" y="218" text-anchor="middle" fill="#475569" font-size="15">trees, timeline, 3D viewport</text>
+  <text x="196" y="244" text-anchor="middle" class="code" fill="#059669" font-size="14">parent = page</text>
+
+  <path d="M344 180h40m-7 -7l7 7-7 7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="392" y="102" width="296" height="156" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="540" y="136" text-anchor="middle" fill="#7c3aed" font-size="19" font-weight="bold">2. Modal &amp; menu layer</text>
+  <text x="540" y="166" text-anchor="middle" class="code" fill="#0f172a" font-size="15">dialog · sheet · popup_menu</text>
+  <text x="540" y="196" text-anchor="middle" fill="#475569" font-size="15">Captures Tab, closes on Escape,</text>
+  <text x="540" y="218" text-anchor="middle" fill="#475569" font-size="15">restores previous focus on close</text>
+  <text x="540" y="244" text-anchor="middle" class="code" fill="#7c3aed" font-size="14">parent = gui (^bf.UI)</text>
+
+  <path d="M688 180h40m-7 -7l7 7-7 7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="736" y="102" width="296" height="156" rx="12" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+  <text x="884" y="136" text-anchor="middle" fill="#d97706" font-size="19" font-weight="bold">3. Floating feedback</text>
+  <text x="884" y="166" text-anchor="middle" class="code" fill="#0f172a" font-size="15">tooltip · toast · snackbar</text>
+  <text x="884" y="196" text-anchor="middle" fill="#475569" font-size="15">Build last to paint above dialogs</text>
+  <text x="884" y="218" text-anchor="middle" fill="#475569" font-size="15">without blocking input behind</text>
+  <text x="884" y="244" text-anchor="middle" class="code" fill="#d97706" font-size="14">parent = gui (^bf.UI)</text>
+</svg>

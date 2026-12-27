@@ -1,0 +1,9 @@
+.support/
+build/
+*.bin
+*.exe
+*.o
+*.obj
+*.pdb
+*.dSYM/
+*_d3d9.log

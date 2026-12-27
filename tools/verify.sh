@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+ODIN=${ODIN:-odin}
+BIFROST_DIR=${BIFROST_DIR:-vendor/bifrost}
+COL="-collection:bifrost=$BIFROST_DIR"
+
+if [[ ! -f "$BIFROST_DIR/bifrost.odin" ]]; then
+	echo "Missing Bifröst at '$BIFROST_DIR'. Run: git submodule update --init --recursive" >&2
+	exit 1
+fi
+
+mode=${1:-unit}
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/bifrost-ui-verify-XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+
+run_unit() {
+	for pkg in . picker viewport; do
+		echo "==> test $pkg (tracked memory)"
+		"$ODIN" test "$pkg" $COL -out:"$tmp/t.bin" -vet -strict-style \
+			-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2 \
+			-define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	done
+}
+
+run_asan() {
+	for pkg in . picker viewport; do
+		echo "==> test $pkg (ASan)"
+		"$ODIN" test "$pkg" $COL -out:"$tmp/t_asan.bin" -sanitize:address -vet -strict-style \
+			-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2
+	done
+}
+
+run_gpu() {
+	echo "==> test viewport (Vulkan GPU)"
+	VIEWPORT_GPU=1 "$ODIN" test viewport $COL -out:"$tmp/t_gpu.bin" -vet -strict-style \
+		-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1 \
+		-define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+}
+
+run_platforms() {
+	for t in linux_amd64 windows_amd64 darwin_arm64; do
+		for pkg in . picker viewport; do
+			echo "==> check $pkg ($t)"
+			"$ODIN" check "$pkg" $COL -no-entry-point -vet -strict-style -target:"$t"
+		done
+		echo "==> check examples/showcase ($t)"
+		"$ODIN" check examples/showcase $COL -vet -strict-style -target:"$t"
+	done
+}
+
+run_bench() {
+	echo "==> benchmark root ui (-o:speed, 300 frames each)"
+	"$ODIN" test . $COL -out:"$tmp/t_bench.bin" -o:speed -define:UI_BENCH=true \
+		-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1 \
+		-define:ODIN_TEST_NAMES=ui.bench_1000_buttons,ui.bench_100k_row_data_table,ui.bench_50k_node_tree_view,ui.bench_100k_entry_log_view,ui.bench_2000_clip_timeline,ui.bench_50_closed_dropdowns_500_options,ui.bench_200_key_curve_plot,ui.bench_paragraph
+}
+
+case "$mode" in
+	unit)      run_unit ;;
+	asan)      run_asan ;;
+	gpu)       run_gpu ;;
+	platforms) run_platforms ;;
+	bench)     run_bench ;;
+	all)       run_unit; run_asan; run_gpu; run_platforms ;;
+	*)
+		echo "Usage: tools/verify.sh [unit|asan|gpu|platforms|bench|all]" >&2
+		exit 2
+		;;
+esac

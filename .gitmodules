@@ -1,0 +1,3 @@
+[submodule "vendor/bifrost"]
+	path = vendor/bifrost
+	url = https://github.com/hectormiguel1/bifrost.git
