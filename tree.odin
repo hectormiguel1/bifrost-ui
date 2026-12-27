@@ -29,11 +29,17 @@ TREE_INDENT :: f32(14)
 ) -> bf.Element {
 	n := max(count, 0)
 	fixed := height if height > 0 else style.height
-	if fixed > 0 && fixed <= max(f32) {
-		return bf.list(parent, id, &v.scroll, n, row_h, fixed, render, user, style)
+	host, h := parent, fixed
+	if !(fixed > 0 && fixed <= max(f32)) {
+		host = bf.div(parent, {grow = 1, shrink = 1, clip = true, align = .Stretch, paint = view_measure, user = v})
+		h = v.h
 	}
-	host := bf.div(parent, {grow = 1, shrink = 1, clip = true, align = .Stretch, paint = view_measure, user = v})
-	return bf.list(host, id, &v.scroll, n, row_h, v.h, render, user, style)
+	s := style
+	if h > 0 && f32(n) * row_h + s.padding.top + s.padding.bottom > h {
+		s.id, s.scroll = id, &v.scroll
+		with_bar(parent.ui, &s, s.fg)
+	}
+	return bf.list(host, id, &v.scroll, n, row_h, h, render, user, s)
 }
 
 // Retained per row list.
@@ -143,6 +149,8 @@ TREE_INDENT :: f32(14)
 	c := cast(^Rows_Ctx)user
 	col := c.th.colors
 	s := bf.Style{direction = .Row, align = .Center, grow = 1, padding = bf.xy(c.th.space.md, 0), gap = c.th.space.md}
+	// The thumb occupies the trailing row inset. Keep table cells aligned with their headers.
+	if c.r.scroll.limit > 0 do s.padding.right = max(0, s.padding.right - BAR_WIDTH)
 	multi := c.selected != nil
 	if (index < len(c.selected) && c.selected[index]) || (!multi && index == c.cursor^) {
 		s.bg = col.selected
@@ -178,7 +186,7 @@ TREE_INDENT :: f32(14)
 		if rows_at(c, ev.y) != r.armed do r.armed = -1
 	case .Key_Down:
 		if c.keys != nil && c.keys(c.owner, ev) do return true
-		if ev.alt || ev.super do return false
+		if ev.alt || ev.super && ev.key != .A do return false
 		at := c.cursor^
 		page := max(1, int(bf.bounds(c.el).h / c.row_h) - 1)
 		next := -1
@@ -194,7 +202,7 @@ TREE_INDENT :: f32(14)
 		case .Space:
 			if rows_ok(c, at) && c.selected != nil do rows_select(c, at, toggle = true)
 		case .A:
-			if !ev.ctrl || c.selected == nil do return false
+			if !(ev.ctrl || ev.super) || c.selected == nil do return false
 			for &on in c.selected do on = true
 		case: return false
 		}

@@ -58,9 +58,9 @@ paragraph_wraps_to_the_width_its_parent_gives :: proc(t: ^testing.T) {
 	defer bf.destroy(&gui)
 	th := dark_theme()
 	text := "alpha beta gamma delta epsilon"
-	// The first frame only measures the box, so the text shows whole.
+	// An explicit width is known before the first paint.
 	para_frame(&gui, th, text, 120)
-	testing.expect_value(t, shown(&gui, text), 1)
+	testing.expect_value(t, shown(&gui, text), 0)
 
 	box := para_frame(&gui, th, text, 120)
 	testing.expect_value(t, shown(&gui, text), 0)
@@ -132,6 +132,53 @@ paragraph_in_a_stretched_column_wraps_without_a_width :: proc(t: ^testing.T) {
 	for item, i in gui.items {
 		if item.value != "" do testing.expectf(t, bf.bounds({&gui, i}).w <= 120, "line %q is wider than the box", item.value)
 	}
+}
+
+@(test)
+paragraph_in_a_stretched_root_wraps_on_the_first_frame :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	th := dark_theme()
+	root := bf.begin(&gui, 120, 500, {align = .Stretch})
+	paragraph(root, th, 1, "alpha beta gamma delta epsilon zeta eta theta")
+	bf.finish(&gui)
+	for item, i in gui.items {
+		if item.value != "" do testing.expectf(t, bf.bounds({&gui, i}).w <= 120, "line %q is wider than the root", item.value)
+	}
+	lines := 0
+	for item in gui.items do if item.value != "" do lines += 1
+	testing.expect(t, lines > 1, "bounded root width wraps the first frame")
+}
+
+@(test)
+paragraph_clamped_limits_lines_with_a_utf8_ellipsis :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	th := dark_theme()
+	root := bf.begin(&gui, 120, 200, {align = .Stretch})
+	paragraph_clamped(root, th, 1, "alpha beta gamma delta epsilon zeta", 2, {width = 70})
+	bf.finish(&gui)
+	lines := 0
+	marked := false
+	for item in gui.items {
+		if item.value == "" do continue
+		lines += 1
+		if len(item.value) >= 3 && item.value[len(item.value)-3:] == "…" do marked = true
+	}
+	testing.expect_value(t, lines, 2)
+	testing.expect(t, marked, "the final visible line ends in a UTF-8 ellipsis")
+}
+
+@(test)
+paragraph_clamped_keeps_complete_text_when_it_fits :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	th := dark_theme()
+	root := bf.begin(&gui, 400, 200, {align = .Stretch})
+	paragraph_clamped(root, th, 1, "short text", 2, {width = 300})
+	bf.finish(&gui)
+	testing.expect_value(t, shown(&gui, "short text"), 1)
+	testing.expect_value(t, shown(&gui, "…"), 0)
 }
 
 // Ten narrow letters wrap in a mono face that is six letters wide, and not in the proportional face.

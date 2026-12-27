@@ -95,12 +95,16 @@ Tabs :: struct {
 	style:    bf.Style,                       // sizes the bar; on_click and user run on a pick, disabled holds every tab
 }
 
-@(private) Tab_Close :: struct {
-	ui:    ^bf.UI,
-	close: proc(user: rawptr, index: int),
-	user:  rawptr,
-	index: int,
-	focus: u64, // the focus when the tabs were built, given back after a close
+@(private) Tab :: struct {
+	ui:       ^bf.UI,
+	id:       u64,
+	index, count: int,
+	selected: ^int,
+	vertical: bool,
+	on_pick:  proc(user: rawptr, id: u64),
+	on_close: proc(user: rawptr, index: int),
+	pick_user, close_user: rawptr,
+	focus: u64,
 }
 
 // One tab per label. A click stores the index in selected, then runs o.style.on_click.
@@ -109,28 +113,23 @@ tab_bar :: proc(parent: bf.Element, th: Theme, id: u64, labels: []string, select
 	b := style_merge({direction = .Column if o.vertical else .Row, align = .Stretch, gap = th.space.xs}, style)
 	b.on_click = nil
 	if b.disabled do inert_disabled(&b) // the tabs below carry the flag
-	bar := bf.div(parent, b)
+	bar := widget_box(parent, id, b)
 	for text, i in labels {
 		s := button_style(th, .Tonal if i == selected^ else .Ghost)
 		s.bold, s.disabled = i == selected^, style.disabled
 		if o.vertical do s.justify, s.text_align = .Start, .Start
-		s.on_click, s.user = style.on_click, style.user
+		k := bf.frame_new(parent.ui, Tab)
+		k^ = {parent.ui, id, i, len(labels), selected, o.vertical, style.on_click, o.on_close, style.user, o.user, bf.focused(parent.ui)}
 		s.id, s.focusable = bf.sub(id, Part.Item, u64(i)), true
-		bind(parent.ui, &s, id, pick = selected, index = i)
-		close: ^Tab_Close
-		if o.on_close != nil {
-			close = bf.frame_new(parent.ui, Tab_Close)
-			close^ = {parent.ui, o.on_close, o.user, i, bf.focused(parent.ui)}
-			hook(parent.ui, &s, close, on_event = tab_close_key) // before inert_disabled, which clears it
-		}
+		s.user, s.on_click, s.on_event = k, pick_tab, tab_keys
 		if s.disabled do inert_disabled(&s)
 		tab := bf.div(bar, s)
 		if i < len(o.dirty) && o.dirty[i] do icon(tab, .Dot, c.warning, 8)
 		bf.label(tab, text, {bold = s.bold})
-		if close != nil {
+		if o.on_close != nil {
 			x := bf.Style{
 				id = bf.sub(id, Part.Close, u64(i)), width = 16, min_width = 16, height = 16, radius = th.radii.small,
-				align = .Center, justify = .Center, hover = c.hover, pressed = c.pressed, user = close, on_click = close_tab,
+				align = .Center, justify = .Center, hover = c.hover, pressed = c.pressed, user = k, on_click = close_tab,
 			}
 			if style.disabled do inert_disabled(&x)
 			// The icon inside has no id, so the press is the box's.
@@ -140,18 +139,45 @@ tab_bar :: proc(parent: bf.Element, th: Theme, id: u64, labels: []string, select
 	return bar
 }
 
-// The press on × takes the focus, so the focus the tabs had goes back after the close.
-@(private) close_tab :: proc(user: rawptr, _: u64) {
-	k := cast(^Tab_Close)user
-	k.close(k.user, k.index)
-	if k.focus != 0 do bf.focus(k.ui, k.focus)
+@(private) pick_tab :: proc(user: rawptr, _: u64) {
+	k := cast(^Tab)user
+	k.selected^ = k.index
+	if k.on_pick != nil do k.on_pick(k.pick_user, k.id)
 }
 
-// Ctrl+W or Delete on a focused tab closes it.
-@(private) tab_close_key :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
-	if ev.kind != .Key_Down || !(ev.key == .Delete || (ev.key == .W && ev.ctrl)) do return false
-	close_tab(user, 0)
+@(private) tab_keys :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
+	k := cast(^Tab)user
+	if ev.kind != .Key_Down do return false
+	if k.on_close != nil && (ev.key == .Delete || ev.key == .W && ev.ctrl) {
+		close_tab(user, 0)
+		return true
+	}
+	if ev.ctrl || ev.alt || ev.super do return false
+	i := k.index
+	#partial switch ev.key {
+	case .Home: i = 0
+	case .End:  i = k.count - 1
+	case .Left, .Right, .Up, .Down:
+		if k.vertical != (ev.key == .Up || ev.key == .Down) do return false
+		step := -1 if ev.key == .Left || ev.key == .Up else 1
+		i = (i + step + k.count) % k.count
+	case: return false
+	}
+	if bf.focus(k.ui, bf.sub(k.id, Part.Item, u64(i))) {
+		k.selected^ = i
+		if k.on_pick != nil do k.on_pick(k.pick_user, k.id)
+	}
 	return true
+}
+
+@(private) close_tab :: proc(user: rawptr, _: u64) {
+	k := cast(^Tab)user
+	focus := k.focus
+	if k.index == k.count-1 && k.index > 0 && focus == bf.sub(k.id, Part.Item, u64(k.index)) {
+		focus = bf.sub(k.id, Part.Item, u64(k.index-1))
+	}
+	k.on_close(k.close_user, k.index)
+	if focus != 0 do bf.focus(k.ui, focus)
 }
 
 // A column of tabs down the side of a page.
@@ -172,7 +198,7 @@ tab_view :: proc(
 	s.on_click = nil
 	off := s.disabled
 	if off do inert_disabled(&s)
-	col := bf.div(parent, s)
+	col := widget_box(parent, id, s)
 	bar := o
 	bar.style = {padding = bf.xy(th.space.md, th.space.sm), on_click = o.style.on_click, user = o.style.user, disabled = off}
 	tab_bar(col, th, id, labels, selected, bar)
@@ -188,7 +214,7 @@ breadcrumbs :: proc(
 	b := style_merge({direction = .Row, align = .Center, fg = c.text, font_size = th.font.body, shrink = 1, clip = true}, style)
 	b.on_click = nil
 	if b.disabled do inert_disabled(&b) // the links below carry the flag
-	row := bf.div(parent, b)
+	row := widget_box(parent, id, b)
 	for text, i in parts {
 		if i > 0 do icon(row, .Right, c.muted, 14)
 		if i == len(parts) - 1 {
@@ -313,7 +339,7 @@ split_pane :: proc(parent: bf.Element, th: Theme, id: u64, o := Split{}) -> (fir
 	box := style_merge({direction = .Column if o.vertical else .Row, align = .Stretch, grow = 1, shrink = 1, clip = true}, o.style)
 	off := box.disabled
 	if off do inert_disabled(&box)
-	x.el = bf.div(parent, box)
+	x.el = widget_box(parent, bf.sub(id, Part.Panel), box)
 	// Near-zero bases split the room by the grow factors, so no size is needed at build.
 	pane := bf.Style{align = .Stretch, clip = true, grow = r * 1000, disabled = off} // the panes are the caller's
 	bar := bf.Style{bg = c.divider, hover = c.accent, pressed = c.accent, focus = c.accent}
@@ -362,7 +388,7 @@ pager :: proc(parent: bf.Element, th: Theme, id: u64, page: ^int, pages: int, st
 	b := style_merge({direction = .Row, align = .Center, gap = th.space.sm, fg = th.colors.text, font_size = th.font.body}, style)
 	b.on_click = nil
 	if b.disabled do inert_disabled(&b) // the arrows below carry the flag
-	row := bf.div(parent, b)
+	row := widget_box(parent, id, b)
 	step :: proc(row: bf.Element, th: Theme, id: u64, part: Part, kind: Icon, page: ^int, to: int, style: bf.Style) {
 		s := icon_btn_style(th, control_height(th))
 		s.disabled = style.disabled || to == page^

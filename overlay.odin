@@ -63,11 +63,10 @@ Sheet :: struct {
 // It takes the focus when it opens, keeps Tab inside, and gives the focus back when it closes.
 // Build it every frame and fill the card only when visible.
 // A raw disabled bf.div inside takes the press without bubbling, so the focus drops until the next rebuild returns it here.
-// shortcut: Shift+Tab stops at the card instead of wrapping to the last control; track the last
-// focusable child if that matters.
 sheet :: proc(ui: ^bf.UI, th: Theme, id: u64, open: ^bool, o := Sheet{}) -> (card: bf.Element, visible: bool) {
 	st, _ := bf.keep(ui, id, Sheet_State)
 	if !open^ {
+		if st.shown && bf.focused(ui) not_in ui.indices do ui.state.focused = st.back
 		st.shown = false
 		return
 	}
@@ -140,8 +139,23 @@ sheet :: proc(ui: ^bf.UI, th: Theme, id: u64, open: ^bool, o := Sheet{}) -> (car
 	return true
 }
 
-@(private) sheet_trap :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
+// The last enabled focusable target between the front trap and the back trap, in tree order.
+// The card's subtree is contiguous in ui.targets, so this reads the last frame's controls. Card when there are none.
+@(private) last_stop :: proc(ui: ^bf.UI, card: u64) -> u64 {
+	front, back := bf.sub(card, Part.Trap), bf.sub(card, Part.Trap, 1)
+	last, inside := card, false
+	for t in ui.targets {
+		if t.id == back do break
+		if inside && t.id != 0 && t.focusable && !t.disabled do last = t.id
+		if t.id == front do inside = true
+	}
+	return last
+}
+
+@(private) sheet_trap :: proc(user: rawptr, trap: u64, ev: bf.Event) -> bool {
 	c := cast(^Sheet_Ctx)user
+	// Shift+Tab from the card's first stop wraps to the last control, as Tab from the last one does.
+	if trap == bf.sub(c.id, Part.Trap) && ev.shift do return focus_trap(c.ui, last_stop(c.ui, c.id), ev)
 	return focus_trap(c.ui, c.id, ev)
 }
 
@@ -156,11 +170,7 @@ card_parts :: proc(card: bf.Element, th: Theme, id: u64, title, subtitle: string
 		divider(card, th)
 	}
 	part := bf.sub(id, Part.Body)
-	scroll, _ := bf.keep(card.ui, part, bf.Scroll)
-	body = bf.div(card, {
-		id = part, scroll = scroll, align = .Stretch, gap = th.space.md, padding = bf.all(pad),
-		grow = 1, shrink = 1, clip = true,
-	})
+	body = scroll_view(card, th, part, {gap = th.space.md, padding = bf.all(pad)})
 	divider(card, th)
 	footer = bf.div(card, {
 		direction = .Row, align = .Center, justify = .End, gap = th.space.md, padding = bf.xy(pad, th.space.lg), clip = true,
@@ -174,7 +184,7 @@ modal_card :: proc(
 	parent: bf.Element, th: Theme, id: u64, title: string, subtitle := "", style := bf.Style{},
 ) -> (body, footer: bf.Element) {
 	col := th.colors
-	card := bf.div(parent, style_merge({
+	card := widget_box(parent, id, style_merge({
 		align = .Stretch, shrink = 1, clip = true, bg = col.surface, fg = col.text, font_size = th.font.body,
 		border = col.outline, border_width = 1, radius = th.radii.large,
 	}, style))

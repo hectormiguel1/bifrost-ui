@@ -99,8 +99,9 @@ dialog_traps_focus_dismisses_and_restores :: proc(t: ^testing.T) {
 		key(gui, .Tab)
 		testing.expectf(t, bf.focused(gui) == want, "Tab: focus %v, want %v", bf.focused(gui), want)
 	}
+	// Shift+Tab from the card's first stop wraps to the last control, not the card.
 	key(gui, .Tab, shift = true)
-	testing.expect_value(t, bf.focused(gui), u64(2))
+	testing.expect_value(t, bf.focused(gui), u64(4))
 
 	// A sticky dialog stays through Escape and a click outside, and keeps the focus.
 	r.o = {sticky = true}
@@ -536,4 +537,35 @@ overlay_focus_without_layers_takes_nothing :: proc(t: ^testing.T) {
 	defer bf.destroy(&gui)
 	overlay_focus(&gui, 7)
 	testing.expect_value(t, gui.state.focused, u64(0))
+}
+
+@(test)
+dialog_shift_tab_wraps_to_last_control :: proc(t: ^testing.T) {
+	r := Dialog_Rig{gui = test_ui(t), open = true}
+	defer bf.destroy(&r.gui)
+	gui := &r.gui
+	dialog_build(&r)
+	testing.expect_value(t, bf.focused(gui), u64(2))
+	key(gui, .Tab, shift = true)
+	testing.expect_value(t, bf.focused(gui), u64(4))
+	key(gui, .Tab, shift = true)
+	testing.expect_value(t, bf.focused(gui), u64(3))
+	key(gui, .Tab, shift = true)
+	testing.expect_value(t, bf.focused(gui), u64(2))
+	key(gui, .Tab, shift = true)
+	testing.expect_value(t, bf.focused(gui), u64(4))
+}
+
+@(test)
+dialog_restores_page_focus_when_owner_closes_it :: proc(t: ^testing.T) {
+	r := Dialog_Rig{gui = test_ui(t)}
+	defer bf.destroy(&r.gui)
+	dialog_build(&r)
+	testing.expect(t, bf.focus(&r.gui, 1))
+	r.open = true
+	dialog_build(&r)
+	testing.expect(t, bf.focus(&r.gui, 4))
+	r.open = false
+	dialog_build(&r)
+	testing.expect_value(t, bf.focused(&r.gui), u64(1))
 }

@@ -10,30 +10,69 @@ import "core:unicode/utf8"
 	width: f32,
 }
 
-// Text in lines that fit the width the parent gives the box. Newlines stay, a word that does not fit
-// moves to the next line, and a word wider than a line breaks inside. The width is known after the
-// first paint, so a new paragraph shows one frame unwrapped. Wrapping needs a bounded width: an explicit
-// width, or a .Stretch box in a parent that has one. An auto-sized box (.Start, or a row parent) takes
-// the full unwrapped width, so nothing wraps. Give each paragraph its own id.
+// Use a fixed width or stretch the paragraph in a bounded column. When the
+// width depends on layout, the first paint requests a frame with the measured width.
 paragraph :: proc(parent: bf.Element, th: Theme, id: u64, text: string, style := bf.Style{}) -> bf.Element {
+	return paragraph_render(parent, th, id, text, 0, style)
+}
+
+// Like paragraph, but keeps at most max_lines rendered lines. A final UTF-8 ellipsis marks clipped text.
+// A non-positive max_lines leaves the paragraph unclamped.
+paragraph_clamped :: proc(parent: bf.Element, th: Theme, id: u64, text: string, max_lines: int, style := bf.Style{}) -> bf.Element {
+	return paragraph_render(parent, th, id, text, max_lines, style)
+}
+
+@(private) paragraph_render :: proc(parent: bf.Element, th: Theme, id: u64, text: string, max_lines: int, style: bf.Style) -> bf.Element {
 	ui := parent.ui
 	state, _ := bf.keep(ui, id, Para)
 	s := style_merge({align = .Stretch, fg = th.colors.text, font_size = th.font.body}, style)
 	hook(ui, &s, state, paint = para_measure)
-	box := bf.div(parent, s)
+	box := widget_box(parent, id, s)
 
-	width := state.width - s.padding.left - s.padding.right
+	width := state.width
+	if width <= 0 {
+		width = para_first_width(parent, s)
+		state.width = width
+	}
+	width -= s.padding.left + s.padding.right
 	line := bf.Style{clip = true, bold = s.bold, mono = s.mono, font_size = s.font_size, text_align = s.text_align}
 	m := para_metrics(&ui.font, &line)
+	rendered := 0
 	rest := text
 	for {
 		i := strings.index_byte(rest, '\n')
-		src := rest if i < 0 else rest[:i]
-		para_lines(box, &m, strings.trim_suffix(src, "\r"), width)
+		src := strings.trim_suffix(rest if i < 0 else rest[:i], "\r")
+		for {
+			end, next := len(src), len(src)
+			if width > 0 do end, next = para_break(&m, src, width)
+			value := src[:end]
+			rendered += 1
+			if rendered == max_lines && (next < len(src) || i >= 0) {
+				value = para_ellipsis(ui, &m, value, width)
+			}
+			bf.label(box, value if value != "" else " ", line)
+			if rendered == max_lines do return box
+			if next >= len(src) do break
+			src = src[next:]
+		}
 		if i < 0 do break
 		rest = rest[i + 1:]
 	}
 	return box
+}
+
+// Known widths can be used on the first frame. A stretched child in a column inherits a
+// bounded parent's inner width; row children have no such cross-axis bound.
+@(private) para_first_width :: proc(parent: bf.Element, s: bf.Style) -> f32 {
+	if s.width > 0 do return s.width
+	if parent.index < 0 do return parent.ui.viewport.w
+	p := parent.ui.nodes[parent.index].style
+	if p.direction != .Column || p.align != .Stretch do return 0
+	w := p.width
+	if w <= 0 && parent.index == 0 do w = parent.ui.viewport.w
+	if w <= 0 do return 0
+	if p.max_width > 0 do w = min(w, p.max_width)
+	return w - p.padding.left - p.padding.right
 }
 
 @(private) para_measure :: proc(c: bf.Canvas, user: rawptr) {
@@ -62,16 +101,36 @@ paragraph :: proc(parent: bf.Element, th: Theme, id: u64, text: string, style :=
 	return {font, &font.advances[face], ratio, line}
 }
 
-// One label per wrapped line of src, which has no newline. A width of zero or less keeps src whole.
-@(private) para_lines :: proc(box: bf.Element, m: ^Metrics, src: string, width: f32) {
-	rest := src
-	for {
-		end, next := len(rest), len(rest)
-		if width > 0 do end, next = para_break(m, rest, width)
-		bf.label(box, rest[:end] if end > 0 else " ", m.line^) // bf.label measures "" as no height
-		if next >= len(rest) do break
-		rest = rest[next:]
+@(private) para_ellipsis :: proc(ui: ^bf.UI, m: ^Metrics, src: string, width: f32) -> string {
+	ellipsis := "…"
+	end := len(src)
+	if width > 0 {
+		ew, _ := bft.measure(m.font, ellipsis, m.line.font_size, m.line.bold, m.line.mono)
+		if ew > width do return " "
+		end = 0
+		used := f32(0)
+		for i := 0; i < len(src); {
+			w, n := para_glyph_width(m, src, i)
+			if used + w + ew > width do break
+			used += w
+			i += n
+			end = i
+		}
 	}
+	b := strings.builder_make(bf.frame_allocator(ui))
+	strings.write_string(&b, src[:end])
+	strings.write_string(&b, ellipsis)
+	return strings.to_string(b)
+}
+
+@(private) para_glyph_width :: proc(m: ^Metrics, src: string, i: int) -> (width: f32, size: int) {
+	if c := src[i]; c >= 32 && c <= 126 {
+		width = m.adv[c] if m.adv[c] != 0 else m.adv['?']
+		return width * m.ratio, 1
+	}
+	_, size = utf8.decode_rune_in_string(src[i:])
+	width, _ = bft.measure(m.font, src[i:i + size], m.line.font_size, m.line.bold, m.line.mono)
+	return
 }
 
 // The end of the line that starts at src[0], and where the next one starts. A line breaks at its
@@ -81,15 +140,7 @@ paragraph :: proc(parent: bf.Element, th: Theme, id: u64, text: string, style :=
 	used, space := f32(0), 0
 	for i := 0; i < len(src); {
 		if src[i] == ' ' && (i == 0 || src[i - 1] != ' ') do space = i
-		n, w := 1, f32(0)
-		if c := src[i]; c >= 32 && c <= 126 {
-			// Printable ASCII: one advance, as bft.measure resolves it, with '?' for a glyph the font lacks.
-			w = m.adv[c] if m.adv[c] != 0 else m.adv['?']
-			w *= m.ratio
-		} else {
-			_, n = utf8.decode_rune_in_string(src[i:])
-			w, _ = bft.measure(m.font, src[i:i + n], m.line.font_size, m.line.bold, m.line.mono)
-		}
+		w, n := para_glyph_width(m, src, i)
 		if used + w > width && i > 0 {
 			if space > 0 do return space, skip_spaces(src, space)
 			return i, i

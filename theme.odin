@@ -209,6 +209,16 @@ style_merge :: proc(base, over: bf.Style) -> bf.Style {
 	Item, Divider, Ruler, Clip, Close, Second, Scroll, Action,
 }
 
+// A passive wrapper must stay transparent to hit testing. Give it a target
+// only when the caller adds interaction to the wrapper itself.
+@(private) widget_box :: proc(parent: bf.Element, id: u64, style: bf.Style) -> bf.Element {
+	s := style
+	if s.id == 0 && (s.on_event != nil || s.on_click != nil || s.focusable || s.aux_buttons || s.scroll != nil) {
+		s.id = id
+	}
+	return bf.div(parent, s)
+}
+
 // The widget's callbacks and the caller's, each with its own user.
 @(private) Callbacks :: struct {
 	user:     rawptr,

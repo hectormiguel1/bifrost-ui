@@ -69,7 +69,7 @@ data_table :: proc(parent: bf.Element, th: Theme, id: u64, t: Table) -> bf.Eleme
 	}, t.style)
 	off := boxed.disabled // the sort heads and rows below are made to match
 	if off do inert_disabled(&boxed)
-	box := bf.div(parent, boxed)
+	box := widget_box(parent, bf.sub(id, Part.Panel), boxed)
 	line := bf.Style{direction = .Row, align = .Center, padding = bf.xy(th.space.md, 0), gap = th.space.md}
 	head := line
 	head.height, head.bg = row_height(th), c.raised

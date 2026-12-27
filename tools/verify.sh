@@ -54,7 +54,7 @@ run_bench() {
 	echo "==> benchmark root ui (-o:speed, 300 frames each)"
 	"$ODIN" test . $COL -out:"$tmp/t_bench.bin" -o:speed -define:UI_BENCH=true \
 		-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1 \
-		-define:ODIN_TEST_NAMES=ui.bench_1000_buttons,ui.bench_100k_row_data_table,ui.bench_50k_node_tree_view,ui.bench_100k_entry_log_view,ui.bench_2000_clip_timeline,ui.bench_50_closed_dropdowns_500_options,ui.bench_200_key_curve_plot,ui.bench_paragraph
+		-define:ODIN_TEST_NAMES=ui.bench_1000_buttons,ui.bench_100k_row_data_table,ui.bench_50k_node_tree_view,ui.bench_100k_entry_log_view,ui.bench_100k_entry_log_view_varied_filtered,ui.bench_2000_clip_timeline,ui.bench_50_closed_dropdowns_500_options,ui.bench_200_key_curve_plot,ui.bench_paragraph
 }
 
 case "$mode" in

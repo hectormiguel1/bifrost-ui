@@ -168,7 +168,7 @@ transport_bar :: proc(parent: bf.Element, th: Theme, id: u64, t: Transport) -> b
 	s := style_merge({direction = .Row, align = .Center, gap = th.space.md, shrink = 1, clip = true}, t.style)
 	off := s.disabled // the controls below carry the flag; the slot for the caller keeps it raw
 	if off do inert_disabled(&s)
-	bar := bf.div(parent, s)
+	bar := widget_box(parent, id, s)
 	transport_buttons_of(bar, th, x)
 	shown := t.position
 	if .Track in x.t.parts do _, shown = transport_track_of(bar, th, x, {grow = 1, shrink = 1})

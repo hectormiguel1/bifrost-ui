@@ -541,7 +541,8 @@ timeline_in_a_scroll_view_packs_at_a_resized_width_with_the_ruler_scrolled_away 
 	defer bf.destroy(&gui)
 	clips := [1]Clip{{lane = 0, start = 10, length = 20, label = "Intro"}}
 	scroll: bf.Scroll
-	build :: proc(gui: ^bf.UI, w: f32, scroll: ^bf.Scroll, clips: []Clip) {
+	build :: proc(gui: ^bf.UI, content_width: f32, scroll: ^bf.Scroll, clips: []Clip) {
+		w := content_width + 8 // Keep the same track width beside the scrollbar.
 		page := test_page(gui, w, 300)
 		box := scroll_view(bf.div(page, {width = w, height = 40, align = .Stretch}), dark_theme(), 2, {}, scroll)
 		timeline(box, dark_theme(), 1, Timeline{lanes = lanes[:], clips = clips, length = 100})

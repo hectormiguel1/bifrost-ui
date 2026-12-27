@@ -90,7 +90,7 @@ color_picker :: proc(parent: bf.Element, th: Theme, id: u64, color: ^bf.Color, o
 	boxed := style_merge({align = .Stretch, gap = th.space.md, width = 220, fg = c.text, font_size = th.font.body}, o.style)
 	off := boxed.disabled
 	if off do inert_disabled(&boxed)
-	box := bf.div(parent, boxed)
+	box := widget_box(parent, id, boxed)
 	s := bf.Style{height = 140, radius = th.radii.small, clip = true, focus = c.accent}
 	drag_style(&s, plane, x, picker_plane)
 	if off do inert_disabled(&s)

@@ -27,7 +27,8 @@ shell :: proc(parent: bf.Element, th: Theme, id: u64, style: bf.Style, solid, ke
 	}
 	if solid do base.bg, base.backdrop_blur = c.surface, 0
 	s := style_merge(base, style)
-	s.id, s.on_event = id, shield_keys if keys else shield
+	s.id = id
+	hook(parent.ui, &s, nil, on_event = shield_keys if keys else shield)
 	return bf.div(parent, s)
 }
 
@@ -92,6 +93,7 @@ panel :: proc(
 	if o.scroll {
 		b.id = bf.sub(id, Part.Body)
 		b.scroll, _ = bf.keep(ui, b.id, bf.Scroll)
+		with_bar(ui, &b, th.colors.muted)
 	}
 	return bf.div(box, b), actions, true
 }
@@ -201,9 +203,23 @@ SPIN_DIR := [8][2]f32{
 	}
 }
 
-// Text beside the pointer while the element with this id is hovered.
+// Hover comes from the last finished frame. Follow the current parent chain
+// so an interactive child can also show the container's hint.
+@(private) tooltip_hovered :: proc(ui: ^bf.UI, id: u64) -> bool {
+	hover := bf.hovered(ui)
+	if hover == 0 do return false
+	if hover == id do return true
+	i, ok := ui.indices[hover]
+	if !ok do return false
+	for i = ui.nodes[i].parent; i >= 0; i = ui.nodes[i].parent {
+		if ui.items[i].style.id == id do return true
+	}
+	return false
+}
+
+// Text beside the pointer while this element or a descendant is hovered.
 tooltip :: proc(ui: ^bf.UI, th: Theme, id: u64, text: string, style := bf.Style{}) {
-	if bf.hovered(ui) != id || text == "" do return
+	if text == "" || !tooltip_hovered(ui, id) do return
 	c := th.colors
 	// Merged first, so a caller's font size or padding is what gets measured and fits.
 	s := style_merge({
@@ -223,5 +239,6 @@ tooltip :: proc(ui: ^bf.UI, th: Theme, id: u64, text: string, style := bf.Style{
 scroll_view :: proc(parent: bf.Element, th: Theme, id: u64, style := bf.Style{}, scroll: ^bf.Scroll = nil) -> bf.Element {
 	s := style_merge({align = .Stretch, grow = 1, shrink = 1, fg = th.colors.text, font_size = th.font.body}, style)
 	s.id, s.clip, s.scroll = id, true, kept_or(parent.ui, id, scroll, bf.Scroll{})
+	with_bar(parent.ui, &s, th.colors.muted)
 	return bf.div(parent, s)
 }

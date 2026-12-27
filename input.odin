@@ -45,6 +45,8 @@ text_field :: proc(parent: bf.Element, th: Theme, id: u64, editor: ^edit.Edit, o
 		mono = box.mono, bold = box.bold, aux_buttons = box.aux_buttons, on_event = box.on_event, on_click = box.on_click, user = box.user,
 	}
 	off := box.disabled
+	if host != parent do box.grow, box.shrink = 0, 0
+	box.focusable = false
 	box.on_event, box.on_click, box.aux_buttons = nil, nil, false // user stays for a caller's paint
 	if off {
 		// The box stands in for the field, so a press on it still stops here, and no edit can reach the text.
@@ -97,102 +99,6 @@ search_bar :: proc(
 	placeholder := "Search", style := bf.Style{},
 ) -> Field_Parts {
 	return text_field(parent, th, id, editor, {placeholder = placeholder, icon = .Search, clear = true, style = style})
-}
-
-@(private) Area :: struct {
-	want: int, // line to focus after a split or join, plus one
-}
-
-@(private) Area_Ctx :: struct {
-	ui:    ^bf.UI,
-	id:    u64,
-	lines: ^[dynamic]edit.Edit,
-	st:    ^Area,
-}
-
-// Lines of text, one editor each. Enter splits a line, Backspace at its start joins it to the one
-// above, Up and Down move between lines. The caller owns lines and frees each with edit.destroy.
-// shortcut: no selection across lines, no soft wrap, and a paste holding line breaks is refused;
-// lift this when Bifröst has a multi-line editor.
-text_area :: proc(parent: bf.Element, th: Theme, id: u64, lines: ^[dynamic]edit.Edit, style := bf.Style{}) -> bf.Element {
-	ui, c := parent.ui, th.colors
-	st, _ := bf.keep(ui, id, Area)
-	if len(lines) == 0 do append(lines, edit.Edit{})
-	x := bf.frame_new(ui, Area_Ctx)
-	x^ = {ui, id, lines, st}
-	if st.want > 0 {
-		ui.state.focused = bf.sub(id, Part.Row, u64(st.want - 1)) // Built below.
-		st.want = 0
-	}
-	area := style_merge({
-		padding = bf.all(th.space.sm), bg = c.inset, border = c.outline, border_width = 1, radius = th.radii.medium,
-	}, style)
-	off := area.disabled
-	if off do inert_disabled(&area)
-	box := scroll_view(parent, th, bf.sub(id, Part.Body), area)
-	for &line, i in lines {
-		// Disabled, the lines are labels, as text_field shows them; a field would be editable.
-		if off {
-			bf.label(box, edit.value(&line), {padding = bf.xy(th.space.sm, 1), mono = style.mono})
-			continue
-		}
-		bf.field(box, bf.sub(id, Part.Row, u64(i)), &line, {
-			padding = bf.xy(th.space.sm, 1), bg = CLEAR, focus = CLEAR, mono = style.mono, on_event = area_event, user = x,
-		})
-	}
-	return box
-}
-
-@(private) area_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
-	if ev.kind != .Key_Down do return false
-	x := cast(^Area_Ctx)user
-	lines := x.lines
-	i := 0
-	for i < len(lines) && bf.sub(x.id, Part.Row, u64(i)) != id do i += 1
-	if i == len(lines) do return false
-	e := &lines[i]
-	#partial switch ev.key {
-	case .Enter:
-		edit.normalize(e)
-		hi := max(e.cursor, e.anchor) // normalized above, so this is the selection's end
-		tail, err := edit.init(edit.value(e)[hi:], lines.allocator) // the text after any selection
-		if err != nil do return true
-		// The new line's room is taken before the line is cut, so an out of memory leaves the text where it was.
-		if reserve(lines, len(lines) + 1) != nil {
-			edit.destroy(&tail)
-			return true
-		}
-		e = &lines[i] // reserve may have moved the array
-		edit.insert(e, "") // Drops a selection first.
-		e.anchor = len(e.bytes)
-		edit.insert(e, "")
-		tail.cursor, tail.anchor = 0, 0
-		inject_at(lines, i + 1, tail)
-		x.st.want = i + 2
-	case .Backspace:
-		edit.normalize(e)
-		if i == 0 || e.cursor != 0 || e.anchor != 0 do return false
-		above := &lines[i - 1]
-		at := len(above.bytes)
-		edit.end(above)
-		if !edit.insert(above, edit.value(e)) do return true // out of memory: both lines stay
-		above.cursor, above.anchor = at, at
-		edit.destroy(e)
-		ordered_remove(lines, i)
-		x.st.want = i
-	case .Up, .Down:
-		j := i + (1 if ev.key == .Down else -1)
-		if j >= 0 && j < len(lines) {
-			lines[j].cursor = min(e.cursor, len(lines[j].bytes))
-			lines[j].anchor = lines[j].cursor
-			bf.focus(x.ui, bf.sub(x.id, Part.Row, u64(j)))
-		}
-		return true
-	case: return false
-	}
-	// The fields of the finished tree point into the old array.
-	bf.invalidate(x.ui)
-	return true
 }
 
 Stepper :: struct {

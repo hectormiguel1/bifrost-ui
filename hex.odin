@@ -31,6 +31,7 @@ Hex :: struct {
 	el:    bf.Element,
 	th:    Theme,
 	cols:  int,
+	built_scroll, left: f32,
 	cw, row_h: f32, // character advance and row height
 }
 
@@ -52,12 +53,14 @@ hex_view :: proc(parent: bf.Element, th: Theme, id: u64, data: []u8, o := Hex{})
 	x^ = {ui = ui, data = data, base = o.base, st = st, th = th, row_h = row_height(th) - 4}
 	x.sel = o.selection if o.selection != nil else &st.sel
 	x.cols = clamp(o.columns if o.columns > 0 else 16, 1, 256) // bounds the row buffers
-	x.cw, _ = bft.measure(&ui.font, "0", th.font.body, mono = true)
 	s := style_merge({bg = c.inset, fg = c.text, font_size = th.font.body, focus = c.accent}, o.style)
+	x.left = s.padding.left
+	x.cw, _ = bft.measure(&ui.font, "0", s.font_size, mono = true)
 	s.focusable = true
 	hook(ui, &s, x, on_event = hex_event)
 	if s.disabled do inert_disabled(&s)
 	x.el = view_list(parent, id, &st.view, (len(data) + x.cols - 1) / x.cols, x.row_h, o.height, hex_row, x, s)
+	x.built_scroll = st.scroll.y - s.padding.top
 	return x.el
 }
 
@@ -100,8 +103,8 @@ hex_view :: proc(parent: bf.Element, th: Theme, id: u64, data: []u8, o := Hex{})
 // The byte under the pointer, from either the hex pairs or the text. -1 when there is none.
 @(private) hex_index :: proc(x: ^Hex_Ctx, ev: bf.Event) -> int {
 	b := bf.bounds(x.el)
-	row := f64(ev.y - b.y + x.st.scroll.y) / f64(x.row_h)
-	char := f64(ev.x - b.x - HEX_PAD) / f64(x.cw) - HEX_ADDRESS
+	row := f64(ev.y - b.y + x.built_scroll) / f64(x.row_h)
+	char := f64(ev.x - b.x - x.left - HEX_PAD) / f64(x.cw) - HEX_ADDRESS
 	if !finite(row) || !finite(char) || len(x.data) == 0 do return -1
 	col := char / 3 if char < f64(x.cols * 3) else char - f64(x.cols * 3 + 1)
 	last := len(x.data) - 1

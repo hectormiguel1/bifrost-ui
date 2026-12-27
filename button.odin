@@ -176,7 +176,7 @@ segmented_button :: proc(
 	g := style_merge({direction = .Row, radius = th.radii.medium, border = th.colors.outline, border_width = 1, clip = true}, style)
 	g.on_click = nil
 	if g.disabled do inert_disabled(&g) // the segments below carry the flag
-	group := bf.div(parent, g)
+	group := widget_box(parent, id, g)
 	for text, i in labels {
 		s := button_style(th, .Tonal if i == selected^ else .Ghost)
 		s.radius, s.grow, s.disabled = 0, 1, style.disabled

@@ -250,7 +250,7 @@ code_view_numbers_and_marks_lines :: proc(t: ^testing.T) {
 		bf.finish(gui)
 	}
 	build(&gui, lines[:], {})
-	testing.expect(t, shown(&gui, "1") == 1 && shown(&gui, "2") == 1 && shown(&gui, "\tfirst") == 1 && shown(&gui, "line 1") == 1)
+	testing.expect(t, shown(&gui, "1") == 1 && shown(&gui, "2") == 1 && shown(&gui, "    first") == 1 && shown(&gui, "line 1") == 1)
 	testing.expect(t, shown(&gui, "200") == 0 && len(gui.items) < 60, "300 lines are never built")
 	testing.expect_value(t, count_color(gui.quads, th.colors.selected), 0)
 
@@ -335,4 +335,17 @@ hex_view_pulls_a_retained_selection_onto_a_shorter_buffer :: proc(t: ^testing.T)
 	bf.finish(&gui)
 	testing.expect_value(t, st.pivot, 7)
 	testing.expect_value(t, st.at, 7)
+}
+
+@(test)
+hex_view_hits_the_displayed_byte_until_rebuild :: proc(t: ^testing.T) {
+	r := Hex_Rig{gui = test_ui(t), count = 4096, sel = {0, -1}}
+	defer bf.destroy(&r.gui)
+	r.o.style.font_size = 20
+	hex_build(&r)
+	r.cw, _ = bft.measure(&r.gui.font, "0", 20, mono = true)
+	x, y := byte_at(&r, 5)
+	bf.dispatch(&r.gui, {kind = .Scroll, x = x, y = y, dy = -2})
+	click_at(&r.gui, x, y)
+	testing.expect_value(t, r.sel, [2]int{5, 5})
 }

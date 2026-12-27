@@ -291,3 +291,44 @@ heights_read_an_unknown_density_as_default :: proc(t: ^testing.T) {
 	testing.expect_value(t, control_height(th), f32(32))
 	testing.expect_value(t, row_height(th), f32(28))
 }
+
+@(test)
+glass_passes_unhandled_keys_to_caller :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	called := false
+	glass(test_page(&gui), dark_theme(), 8, {
+		focusable = true, user = &called,
+		on_event = proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
+			(cast(^bool)user)^ = ev.kind == .Key_Down && ev.key == .Home && id == 8
+			return true
+		},
+	})
+	bf.finish(&gui)
+	testing.expect(t, bf.focus(&gui, 8))
+	key(&gui, .Home)
+	testing.expect(t, called)
+}
+
+@(test)
+widget_wrappers_accept_caller_key_handlers :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	hits := Hits{}
+	s := bf.Style{focusable = true, user = &hits, on_event = proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
+		h := cast(^Hits)user
+		h.n += 1
+		return true
+	}}
+	page, th := test_page(&gui), dark_theme()
+	index := 0
+	tab_bar(page, th, 1, {"one", "two"}, &index, {style = s})
+	segmented_button(page, th, 2, {"one", "two"}, &index, s)
+	paragraph(page, th, 3, "hello", s)
+	bf.finish(&gui)
+	for id in 1 ..= 3 {
+		testing.expect(t, bf.focus(&gui, u64(id)))
+		key(&gui, .Home)
+	}
+	testing.expect_value(t, hits.n, 3)
+}
