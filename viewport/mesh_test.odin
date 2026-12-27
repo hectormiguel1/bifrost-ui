@@ -1,6 +1,7 @@
 package viewport
 
 import "core:testing"
+import "core:math"
 
 @(test)
 bounds_of_empty_is_refused :: proc(t: ^testing.T) {
@@ -28,5 +29,17 @@ bounds_of_matches_scalar :: proc(t: ^testing.T) {
 		got, ok := bounds_of(vertices[:i + 1])
 		testing.expect(t, ok)
 		testing.expect_value(t, got, want)
+	}
+}
+
+@(test)
+mesh_rejects_nonfinite_positions_in_any_vertex :: proc(t: ^testing.T) {
+	for bad in ([3]f32{math.nan_f32(), math.inf_f32(1), math.inf_f32(-1)}) {
+		for i in 0 ..< 3 {
+			vertices: [3]Vertex
+			vertices[i].position[i] = bad
+			_, ok := check_source(vertices[:], {0, 1, 2})
+			testing.expect(t, !ok)
+		}
 	}
 }

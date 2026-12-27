@@ -24,10 +24,12 @@ Mesh_Slice :: struct {
 
 // Lane 3 reads the first normal bytes and is discarded, so the 16-byte load stays inside the vertex.
 bounds_of :: proc(vertices: []Vertex) -> (Bounds, bool) {
-	if len(vertices) == 0 do return {}, false
+	if len(vertices) == 0 || !finite3(vertices[0].position) do return {}, false
 	lo := intrinsics.unaligned_load(cast(^#simd[4]f32)&vertices[0].position)
 	hi := lo
 	for &v in vertices[1:] {
+		// SIMD min/max can hide a NaN when the following vertex is finite.
+		if !finite3(v.position) do return {}, false
 		p := intrinsics.unaligned_load(cast(^#simd[4]f32)&v.position)
 		lo, hi = simd.min(lo, p), simd.max(hi, p)
 	}
