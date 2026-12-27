@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Text areas wrap, select across lines, and accept multiline paste. Added selectable paragraphs and previews with a line limit.
+- Added draggable scrollbars, arrow-key navigation for tabs, reverse focus wrapping in dialogs, and four-column tab stops in code views.
+- Added optional delayed tooltips, timed toasts and clock-driven spinners. Tooltips and context menus work over child controls.
+- Fixed callback forwarding on panels and glass surfaces, hex selection after scrolling, and file selection after editing a filename.
+- Mesh uploads reject non-finite vertex positions.
+
 ## 0.1.0 · 2026-12-27
 
 Initial public release built on [Bifröst](https://github.com/hectormiguel1/bifrost) 0.1.1.

@@ -2,13 +2,13 @@
 
 Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://github.com/hectormiguel1/bifrost), written in Odin. The root package is `ui`.
 
-[Quick start](#quick-start) · [Stack](#how-the-packages-fit) · [Themes and styles](#themes-and-style-overrides) · [Layers and overlays](#layers-and-overlays) · [Widgets](#widgets) · [Studio layout](#studio-layout) · [Verify](#verify-a-checkout) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Stack](#how-the-packages-fit) · [Themes and styles](#themes-and-style-overrides) · [Layers and overlays](#layers-and-overlays) · [Widgets](#widgets) · [Text and input](#text-and-input) · [Studio layout](#studio-layout) · [Verify](#verify-a-checkout) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ![Dark theme widget gallery built with Bifröst UI, showing buttons, inputs, color picker, alerts, data table and an open dropdown menu.](docs/gallery-dark.png)
 
 ## Quick start
 
-Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized so `vendor/bifrost` is checked out at [Bifröst](https://github.com/hectormiguel1/bifrost) `v0.1.1`.
+Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use the [Bifröst revision pinned by this checkout](vendor/bifrost).
 
 ```sh
 git clone --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
@@ -152,9 +152,11 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 | --- | --- |
 | `theme.odin` | `Theme`, `dark_theme`, `light_theme`, `compact`, `control_height`, `row_height`, `tone_color`, `style_merge`, `NONE`, `SQUARE`, `CLEAR` |
 | `surface.odin` | `surface`, `card`, `glass`, `panel`, `divider`, `badge`, `pill`, `status_banner`, `empty_state`, `progress_bar`, `spinner`, `tooltip`, `scroll_view` |
-| `paragraph.odin` | `paragraph` (wrapped text keyed by explicit ID) |
+| `paragraph.odin` | `paragraph`, `paragraph_clamped` |
+| `area.odin` | `text_area`, `selectable_paragraph` |
+| `timing.odin` | `timed_toast`, `hover_tooltip`, `clock_spinner` |
 | `button.odin` | `button`, `flat_button`, `filled_button`, `tonal_button`, `outlined_button`, `icon_button`, `toggle_button`, `segmented_button`, `split_button`, `chip`, `action_row`, `toolbar`, `icon` |
-| `input.odin` | `text_field`, `search_bar`, `text_area`, `number_stepper`, `vec_row`, `prop_row`, `path_row`, `checkbox`, `radio`, `toggle_switch` |
+| `input.odin` | `text_field`, `search_bar`, `number_stepper`, `vec_row`, `prop_row`, `path_row`, `checkbox`, `radio`, `toggle_switch` |
 | `dropdown.odin` | `dropdown` (`select_menu`), `combobox`, `popup_menu`, `context_menu`, `command_palette` |
 | `slider.odin` | `slider`, `range_slider`, `slider_paint` |
 | `color.odin` | `color_swatch`, `color_picker`, `hsv_to_rgb`, `rgb_to_hsv` |
@@ -174,6 +176,52 @@ Container widgets return the child elements to build into (`scaffold` returns `t
 `data_table`, `tree_view`, `list_view`, `hex_view`, `log_view` and `code_view` build only visible rows. Pass an explicit `height`, or leave it zero to fill a bounded parent (measured on paint, settling on the next frame).
 
 Widgets keep internal UI state (open popups, active drags, scroll positions, cursors, split ratios, tree expansion) under their ID. Pass explicit pointers in options (`Split.ratio`, `Tree.expanded`, `List.cursor`, `Table.cursor`, `Panel.collapsed`, `Hex.selection`, `Timeline.view`) when the application owns that state.
+
+## Text and input
+
+Use `paragraph` for wrapped prose, `paragraph_clamped` for a short preview, and `selectable_paragraph` for text the reader can select and copy. A fixed width or a stretched column with a known width lets text wrap on the first frame. When the width depends on layout, the widget measures it during paint and requests another frame.
+
+```odin
+ui.paragraph_clamped(page, th, 30, summary, 3, {width = 360})
+ui.selectable_paragraph(page, th, 31, details, {width = 360})
+```
+
+For editable text, keep a `[dynamic]edit.Edit` in the application model. Each entry holds one logical line. Resizing the editor changes the visual wraps and preserves the underlying lines. The editor accepts LF, CRLF and CR line endings on paste. Drag or hold Shift with the arrow keys to select across lines. Ctrl or Command with A, C, X and V uses the editor selection and the host clipboard.
+
+```odin
+// In the view, with notes stored on the application model
+ui.text_area(page, th, 32, &app.notes, {height = 180, max_height = 180})
+```
+
+The editor can insert and remove lines. Keep the array alive between frames and avoid retaining pointers to its individual entries. Release the current contents when the model is destroyed.
+
+```odin
+for &line in app.notes do edit.destroy(&line)
+delete(app.notes)
+```
+
+### Navigation and pointer input
+
+- Scroll with the wheel, Page Up and Page Down, or drag the scrollbar. Scrolling columns reserve at least eight logical pixels of right padding for the thumb. Virtual lists reserve this space when their content overflows.
+- Use Left and Right in horizontal tab bars or Up and Down in vertical bars. The selection wraps. Home and End jump to the first and last tabs. With `on_close` set, Delete or Ctrl+W closes the focused tab.
+- Tab and Shift+Tab cycle inside an open dialog or sheet. A text area occupies one Tab stop regardless of line count.
+- A secondary click on a button or field inside `context_menu` opens the menu. A child with its own `aux_buttons` capture takes precedence.
+- `code_view` expands tabs to four-column stops on visible lines. Each Unicode code point counts as one column.
+
+Widget handlers run before callbacks supplied in `style`. An event handled by the widget stops there. Caller callbacks receive the caller's `style.user`.
+
+### Timed feedback
+
+Build the tooltip and toast after the controls they cover. With `core:time` imported, a save action can show a hint after half a second of hover and dismiss its confirmation after two seconds.
+
+```odin
+ui.hover_tooltip(gui, th, 5, "Save changes", 500 * time.Millisecond)
+ui.timed_toast(gui, th, 33, &app.saved, "Saved", 2 * time.Second, .Success)
+```
+
+Set `app.saved` to true when the save succeeds. The toast clears the flag at expiry. Call `ui.clock_spinner(page, th)` while work is pending. It turns once per second by default.
+
+These helpers request redraws while a timer is waiting or a spinner is running. If the host schedules its own wakeups, use `tooltip`, `toast` and `spinner` to control timing from the application loop.
 
 ## Platform support
 
@@ -202,19 +250,6 @@ tools/verify.sh all
 - `platforms` compiles strict cross-target checks for `linux_amd64`, `windows_amd64` and `darwin_arm64`.
 - `bench` runs the `-o:speed` frame benchmarks in `bench_test.odin`.
 - `all` runs `unit`, `asan`, `gpu` and `platforms`. Set `ODIN` if the pinned compiler is not the default `odin` on `PATH`.
-
-## Known limits
-
-- Scrollbars are not drawn; scroll with the mouse wheel and Page Up/Page Down.
-- `text_area` does not support cross-line selection, soft wrap or multi-line paste.
-- Widget callbacks (`on_event`, `on_click`, `paint`) run before caller callbacks on the same element; caller callbacks receive the caller's `user`.
-- Shift+Tab inside a dialog stops at the card boundary rather than wrapping to the last control.
-- `context_menu` does not open on a secondary click over an interactive child inside its region.
-- `toast` has no built-in timer and `spinner` has no built-in clock; update both from your app loop.
-- `tooltip` appears immediately without hover delay.
-- `paragraph` measures box width on paint (unwrapped for the first frame) and requires a bounded width; it does not select text or ellipsize.
-- Tab bars switch on click, Enter and Space; when `on_close` is set, Ctrl+W and Delete close the focused tab.
-- `code_view` draws tab characters at one character width.
 
 ## Development and contributions
 
