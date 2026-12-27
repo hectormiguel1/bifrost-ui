@@ -8,7 +8,7 @@ Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://gi
 
 ## Quick start
 
-Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use the [Bifröst revision pinned by this checkout](vendor/bifrost).
+Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use [Bifröst v0.1.2](https://github.com/hectormiguel1/bifrost/releases/tag/v0.1.2), the version pinned in `vendor/bifrost`.
 
 ```sh
 git clone --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
