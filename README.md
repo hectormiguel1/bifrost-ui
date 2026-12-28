@@ -2,7 +2,7 @@
 
 Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://github.com/hectormiguel1/bifrost), written in Odin. The root package is `ui`.
 
-[Quick start](#quick-start) · [Stack](#how-the-packages-fit) · [Themes and styles](#themes-and-style-overrides) · [Layers and overlays](#layers-and-overlays) · [Widgets](#widgets) · [Text and input](#text-and-input) · [Studio layout](#studio-layout) · [Verify](#verify-a-checkout) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Stack](#how-the-packages-fit) · [Themes and styles](#themes-and-style-overrides) · [Layers and overlays](#layers-and-overlays) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Studio layout](#studio-layout) · [Verify](#verify-a-checkout) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ![Dark theme widget gallery built with Bifröst UI, showing buttons, inputs, color picker, alerts, data table and an open dropdown menu.](docs/gallery-dark.png)
 
@@ -15,6 +15,8 @@ git clone --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
 cd bifrost-ui
 tools/verify.sh unit
 ```
+
+If you already have a checkout, run `git submodule update --init --recursive` after pulling. If you supply Bifröst separately, use the pinned commit above. Earlier releases lack the component API used by the widgets.
 
 Bifröst UI imports Bifröst through an Odin collection (`import bf "bifrost:."`). Pass `-collection:bifrost=vendor/bifrost` when building inside this repository, or point `-collection:bifrost=...` at your application's single Bifröst checkout so your app and `bifrost-ui` share the same Bifröst types.
 
