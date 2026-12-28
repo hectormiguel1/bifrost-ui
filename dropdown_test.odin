@@ -616,6 +616,38 @@ command_palette_fuzzy_ranks_maps_selection_and_restores_focus :: proc(t: ^testin
 }
 
 @(test)
+command_palette_reuses_rankings_and_tracks_mutable_option_text :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	open, picked := true, -1
+	items := []Option{{label = "Open File"}, {label = "Close File"}, {label = "Other", description = "Open recent"}}
+	build_fn :: proc(gui: ^bf.UI, open: ^bool, items: []Option, picked: ^int) {
+		_ = test_page(gui)
+		command_palette(gui, dark_theme(), 90, open, items, picked)
+		bf.finish(gui)
+	}
+	build_fn(&gui, &open, items, &picked)
+	edit_set(&bf.kept(&gui, 90, Popup).filter, "Open")
+	build_fn(&gui, &open, items, &picked)
+	p := bf.kept(&gui, 90, Popup)
+	key_before := p.fuzzy_key
+	testing.expect_value(t, len(p.ranked), 2)
+	build_fn(&gui, &open, items, &picked)
+	testing.expect_value(t, p.fuzzy_key, key_before)
+	items[0].label = "Closed Data"
+	items[2].description = "é"
+	build_fn(&gui, &open, items, &picked)
+	testing.expect_value(t, len(p.ranked), 0)
+
+	items[1].category = "Open"
+	build_fn(&gui, &open, items, &picked)
+	testing.expect(t, len(p.ranked) == 1 && p.ranked[0].index == 1)
+	items[1].separator = true
+	build_fn(&gui, &open, items, &picked)
+	testing.expect_value(t, len(p.ranked), 0)
+}
+
+@(test)
 context_menu_receives_secondary_click_over_button :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)

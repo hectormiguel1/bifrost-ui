@@ -81,3 +81,38 @@ list_live_and_cached_rows :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, r.calls, [3]int{1, 3, 2})
 }
+
+@(test)
+tree_and_log_reuse_visible_text :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	th := dark_theme()
+	nodes := [?]Tree_Node{{label = "Root", badge = "3", tone = .Warning}, {label = "Child", depth = 1}}
+	open := [?]bool{true, false}
+	entries := [?]Log_Entry{{.Info, "Loaded"}, {.Warning, "Missing"}}
+	for i in 0 ..< 5 {
+		switch i {
+		case 2:
+			nodes[0].badge = "2"
+			entries[0] = {.Error, "Retry"}
+		case 3:
+			open[0] = false
+			th.colors.danger = bf.rgb(0xf00001)
+		}
+		page := test_page(&gui)
+		tree_view(page, th, 11, nodes[:], {expanded = open[:], height = 100})
+		log_view(page, th, 12, entries[:], {height = 100})
+		bf.finish(&gui)
+		if i == 1 || i == 4 do testing.expect(t, gui.layout_cache.replaying)
+		if i >= 2 {
+			testing.expect(t, shown(&gui, "2") == 1 && shown(&gui, "3") == 0)
+			testing.expect(t, shown(&gui, "Retry") == 1 && shown(&gui, "Loaded") == 0)
+			testing.expect(t, count_color(gui.quads, th.colors.danger) > 0)
+		}
+		testing.expect_value(t, shown(&gui, "Child"), 1 if open[0] else 0)
+		testing.expect_value(t, len(gui.components), 4 if open[0] else 3)
+	}
+	test_page(&gui)
+	bf.finish(&gui)
+	testing.expect_value(t, len(gui.components), 0)
+}

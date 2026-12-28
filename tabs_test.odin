@@ -41,5 +41,7 @@ tab_keys_move_focus_and_selection :: proc(t: ^testing.T) {
 code_view_expands_tabs_to_four_column_stops :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	testing.expect_value(t, code_expand_tabs(&gui, "a\tb\t"), "a   b   ")
+	code_view(test_page(&gui), dark_theme(), 31, []string{"a\tb\t"}, {height = 64})
+	bf.finish(&gui)
+	testing.expect_value(t, shown(&gui, "a   b   "), 1)
 }

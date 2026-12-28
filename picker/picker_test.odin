@@ -663,6 +663,10 @@ card_title_list_height_and_stale_row_activation :: proc(t: ^testing.T) {
 	testing.expect(t, titled, "custom card title is built")
 	list := bf.bounds({&gui, gui.indices[bf.sub(p.id, Picker_Part.List)]})
 	testing.expect_value(t, list.h, f32(120))
+	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme(), title = "Pick folder", list_height = 120)
+	bf.finish(&gui)
+	testing.expect(t, gui.layout_cache.replaying, "unchanged file row should replay")
+
 
 	// A queued activation from a superseded listing must not navigate.
 	poll(&p)

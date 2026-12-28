@@ -2,6 +2,8 @@ package ui
 
 import bf "bifrost:."
 import "core:bytes"
+import "core:hash"
+import "core:mem"
 import "core:time"
 
 DOUBLE_CLICK :: 400 * time.Millisecond
@@ -169,11 +171,7 @@ TREE_INDENT :: f32(14)
 	if c.revision != nil {
 		if rev := c.revision(c.revision_user, index); rev != 0 {
 			if c.row_key != nil do rev = bf.hash_values(c.row_key(c.revision_user, index), rev)
-			id := bf.sub(c.id, "ui.row", u64(index))
-			m, _ := bf.keep(c.ui, id, Row_Build)
-			m^ = {index, rev, c.render, c.owner}
-			bf.component(body, id, build_row, m, row_revision)
-			m.owner = nil // A table context is valid only for the current frame.
+			cached_row(body, c.id, index, rev, c.render, c.owner)
 			return
 		}
 	}
@@ -290,6 +288,23 @@ Row_Revision :: #type proc(user: rawptr, row: int) -> u64
 	owner:    rawptr,
 }
 
+// Hash the fixed array of RGBA values once per view, outside the visible row loop.
+@(private) row_theme_key :: proc(th: Theme) -> u64 {
+	palette := th.colors
+	colors := hash.fnv64a(mem.byte_slice(&palette, size_of(Color_Scheme)))
+	return bf.hash_values(colors, th.space.md, th.font.caption)
+}
+
+// Row content can be reused independently of scrolling and selection.
+@(private) cached_row :: proc(parent: bf.Element, id: u64, index: int, revision: u64, render: bf.List_Row, owner: rawptr) {
+	key := bf.sub(id, "ui.row", u64(index))
+	m, created := bf.keep(parent.ui, key, Row_Build)
+	if !created && m.render != render do bf.set_state(parent.ui, key)
+	m^ = {index, revision, render, owner}
+	bf.component(parent, key, build_row, m, row_revision)
+	m.owner = nil // The callback context belongs to this frame.
+}
+
 @(private) build_row :: proc(parent: bf.Element, m: ^Row_Build) {
 	m.render(parent, m.index, m.owner)
 }
@@ -356,6 +371,7 @@ Tree :: struct {
 @(private) Tree_Ctx :: struct {
 	using rc: Rows_Ctx,
 	nodes:    []Tree_Node,
+	badge_key: u64,
 	open:     []bool,
 	visible:  []int, // row to node
 	node:     ^int,
@@ -379,6 +395,7 @@ tree_view :: proc(parent: bf.Element, th: Theme, id: u64, nodes: []Tree_Node, o 
 	}
 	c := bf.frame_new(ui, Tree_Ctx)
 	c.nodes, c.on_activate, c.user, c.open = nodes, o.activate, o.user, o.expanded
+	c.badge_key = row_theme_key(th)
 	if c.open == nil {
 		resize(&st.open, len(nodes))
 		c.open = st.open[:]
@@ -478,6 +495,14 @@ tree_view :: proc(parent: bf.Element, th: Theme, id: u64, nodes: []Tree_Node, o 
 	node := c.nodes[i]
 	arrow := bf.div(cell, {direction = .Row, justify = .End, width = f32(node.depth) * TREE_INDENT + 16, min_width = 16})
 	if tree_parent(c, i) do icon(arrow, .Down if c.open[i] else .Right, c.th.colors.muted)
+	key := hash.fnv64a(transmute([]byte)node.label)
+	if node.badge != "" do key = bf.hash_values(key, node.badge, node.tone, c.badge_key)
+	cached_row(cell, c.id, index, key, tree_content, c)
+}
+
+@(private) tree_content :: proc(cell: bf.Element, index: int, user: rawptr) {
+	c := cast(^Tree_Ctx)user
+	node := c.nodes[tree_node_at(c, index)]
 	bf.label(cell, node.label, {grow = 1, shrink = 1, clip = true})
 	if node.badge != "" do pill(cell, c.th, node.badge, node.tone)
 }

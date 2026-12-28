@@ -219,11 +219,17 @@ records_view :: proc(parent: bf.Element, th: ui.Theme, b: ^Browser) {
 
 Keep `Browser` and its visible rows alive through event dispatch. Recompute `visible` from `edit.value(&b.filter)` before building the table and call `edit.destroy(&b.filter)` on teardown.
 
-### Reuse unchanged cells
+### What gets cached
+
+Bifröst UI automatically reuses wrapped paragraphs, visible hex and code labels, tree labels and badges, default log text, and file picker rows. A change to one visible line rebuilds that line. Selection highlights, tree arrows and scroll positions stay live. Rows outside the built range leave the cache. Command palettes reuse their ranking while the search text and searchable options stay the same.
+
+Keep building your view on each requested frame. The kit still runs custom log renderers and prefix callbacks, and scans filtered logs so edits to existing entries are visible. Editors, drag handlers and other controls with live input keep their current event bindings.
+
+### Reuse custom rows
 
 `Table.revision` and `List.revision` opt visible rows into Bifröst subtree caching. Return zero or omit the callback to build live content every frame. A nonzero revision must change whenever the rendered content changes, including custom styles and column layout. `keyed_table` also checks the record key. For positional lists and tables, include the record identity in the revision yourself.
 
-The row background, focus and scrolling stay live. Bifröst can rebuild cells that depend on frame-local state even if the revision matches. Call `bf.notify` when data changes outside input dispatch. See the [selection and reuse tests](row_cache_test.odin) for examples of reordering, filtering and updating one record.
+The row background, focus and scrolling stay live. Bifröst can rebuild cells that depend on frame-local state even if the revision matches. Call `bf.notify` when data changes outside input dispatch. For larger groups, use [Bifröst components](https://github.com/hectormiguel1/bifrost/blob/f667b97c1e84d219f25fdfd36c1084569f8a1ff5/docs/views.md#reuse-a-component) and call `bf.set_state` with your component ID to force a rebuild. See the [selection and reuse tests](row_cache_test.odin) for examples of reordering, filtering and updating one record.
 
 ### Navigation and commands
 

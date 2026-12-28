@@ -498,7 +498,7 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 			ctx^ = rows
 			list_id := bf.sub(p.id, Picker_Part.List)
 			ui.list_view(body, th, list_id, count, row_render,
-				{height = max(0, list_height), user = ctx, cursor = &p.selected, activate = row_activate})
+				{height = max(0, list_height), user = ctx, cursor = &p.selected, activate = row_activate, revision = row_revision})
 		}
 	}
 	ui.button(footer, th, bf.sub(p.id, Picker_Part.Item, 5), "Cancel", .Flat, {on_click = on_cancel, user = actions})
@@ -592,6 +592,16 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation
 		source = ctx.visible[index]
 	} else if !identity_rows(ctx.picker) do return -1
 	return source if 0 <= source && source < len(ctx.picker.entries) else -1
+}
+
+@(private) row_revision :: proc(user: rawptr, index: int) -> u64 {
+	ctx := cast(^Row_Ctx)user
+	source := row_source(ctx, index)
+	if source < 0 do return 0
+	th := &ctx.theme
+	fg := th.colors.text
+	return bf.hash_values(ctx.generation, source, ctx.picker.entries[source].name, th.density, th.space.md,
+		th.space.xs, th.radii.small, th.font.body, fg.r, fg.g, fg.b, fg.a)
 }
 
 @(private) row_render :: proc(row: bf.Element, index: int, user: rawptr) {

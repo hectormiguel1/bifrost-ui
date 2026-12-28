@@ -2,6 +2,7 @@ package ui
 
 import bf "bifrost:."
 import "core:math"
+import "core:hash"
 
 Severity :: enum {Debug, Info, Warning, Error}
 
@@ -28,6 +29,7 @@ Log :: struct {
 @(private) LOG_ALL :: bit_set[Severity]{.Debug, .Info, .Warning, .Error}
 
 @(private) Log_Ctx :: struct {
+	id, theme_key: u64,
 	entries: []Log_Entry,
 	show:    bit_set[Severity],
 	filter:  Fold_Needle,
@@ -46,6 +48,7 @@ log_view :: proc(parent: bf.Element, th: Theme, id: u64, entries: []Log_Entry, o
 	ui, c := parent.ui, th.colors
 	v, _ := bf.keep(ui, id, View)
 	x := bf.frame_new(ui, Log_Ctx)
+	x.id, x.theme_key = id, row_theme_key(th)
 	x.entries, x.th, x.show, x.prefix, x.render, x.user = entries, th, o.show, o.prefix, o.render, o.user
 	rh := row_height(th) - 4
 	// At the bottom, stay there as entries arrive: bf.list clamps this to the new end.
@@ -126,15 +129,22 @@ log_view :: proc(parent: bf.Element, th: Theme, id: u64, entries: []Log_Entry, o
 		x.render(row, entry_index, x.user)
 		return
 	}
-	e := x.entries[entry_index]
-	sev := log_sev(e.severity)
-	ink := tone_color(x.th, LOG_TONE[sev])
 	line := bf.div(row, {direction = .Row, align = .Center, grow = 1, gap = x.th.space.md, padding = bf.xy(x.th.space.md, 0)})
 	if x.prefix != nil {
 		if prefix := x.prefix(entry_index, x.user); prefix != "" {
 			bf.label(line, prefix, {shrink = 1, clip = true, fg = x.th.colors.muted, mono = true})
 		}
 	}
+	e := x.entries[entry_index]
+	key := hash.fnv64a(transmute([]byte)e.text, x.theme_key ~ u64(log_sev(e.severity)))
+	cached_row(line, x.id, entry_index, key, log_content, x)
+}
+
+@(private) log_content :: proc(line: bf.Element, index: int, user: rawptr) {
+	x := cast(^Log_Ctx)user
+	e := x.entries[index]
+	sev := log_sev(e.severity)
+	ink := tone_color(x.th, LOG_TONE[sev])
 	bf.label(line, LOG_NAME[sev], {width = 48, fg = ink, bold = true, font_size = x.th.font.caption})
 	text_ink := ink if sev >= .Warning else x.th.colors.text
 	bf.label(line, e.text, {grow = 1, shrink = 1, clip = true, mono = true, fg = text_ink})

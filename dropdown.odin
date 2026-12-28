@@ -3,6 +3,7 @@ package ui
 import bf "bifrost:."
 import "bifrost:edit"
 import "base:intrinsics"
+import "base:runtime"
 import "core:simd"
 import "core:slice"
 import "core:unicode/utf8"
@@ -46,13 +47,14 @@ options :: proc(ui: ^bf.UI, labels: []string) -> []Option {
 	anchor:      bf.Rect,
 	back:        u64, // focus to restore on close
 	filter:      edit.Edit,
+	fuzzy_key:   uintptr,
+	ranked:      [dynamic]Ranked_Option,
 	armed_item:  int, // the option the press landed on; a rebuild that puts another under the row disarms it
 }
 
 @(private) Ranked_Option :: struct {index, score: int}
 
 @(private) Popup_Ctx :: struct {
-	ranked: []Ranked_Option,
 	using rc: Rows_Ctx,
 	p:        ^Popup,
 	menu:     u64, // the popup's id; rc.id is the list's
@@ -66,7 +68,7 @@ options :: proc(ui: ^bf.UI, labels: []string) -> []Option {
 	picked:   ^int,
 	filter:   ^edit.Edit, // the popup's search text, or a combobox's own text
 	field:    bool,       // a combobox: its field keeps the focus and takes the picked label
-		o:        Menu,
+	o:        Menu,
 }
 
 // What a trigger needs to open its popup. p is the popup's state, kept by the trigger for its paint.
@@ -111,9 +113,16 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 
 // The popup's state under id, kept for this frame. A trigger keeps it before it builds, for its paint.
 @(private) popup_state :: proc(ui: ^bf.UI, id: u64) -> ^Popup {
-	p, created := bf.keep(ui, id, Popup, proc(state: rawptr) {edit.destroy(&(cast(^Popup)state).filter)})
+	p, created := bf.keep(ui, id, Popup, proc(state: rawptr) {
+		popup := cast(^Popup)state
+		edit.destroy(&popup.filter)
+		delete(popup.ranked)
+	})
 	// Retained state uses the UI's allocator, whatever the context is when it is freed.
-	if created do p.filter.bytes.allocator = ui.allocator
+	if created {
+		p.filter.bytes.allocator = ui.allocator
+		p.ranked.allocator = ui.allocator
+	}
 	return p
 }
 
@@ -153,7 +162,6 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 		return c
 	}
 	c.slots = bf.frame_slice(ui, int, len(items))
-	if o.fuzzy do c.ranked = bf.frame_slice(ui, Ranked_Option, len(items))
 	popup_filter(c)
 	c.built = bf.frame_slice(ui, int, c.count)
 	copy(c.built, c.visible)
@@ -168,26 +176,9 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 	fold_set(&f, needle)
 	n := 0
 	if c.o.fuzzy && f.n > 0 {
-		entries := c.ranked
-		for item, i in c.items {
-			if item.separator do continue
-			best, matched := fuzzy_score(needle, item.label)
-			if item.description != "" {
-				if score, ok := fuzzy_score(needle, item.description); ok && (!matched || score > best) do best, matched = score, true
-			}
-			if item.category != "" {
-				if score, ok := fuzzy_score(needle, item.category); ok && (!matched || score > best) do best, matched = score, true
-			}
-			if matched {
-				entries[n] = {i, best}
-				n += 1
-			}
-		}
-		slice.sort_by(entries[:n], proc(a, b: Ranked_Option) -> bool {
-			if a.score != b.score do return a.score > b.score
-			return a.index < b.index
-		})
-		for e, i in entries[:n] do c.slots[i] = e.index
+		rank_commands(c.p, c.items, needle)
+		n = len(c.p.ranked)
+		for e, i in c.p.ranked do c.slots[i] = e.index
 	} else {
 		for item, i in c.items {
 			if f.n > 0 && (item.separator || !fold_contains(item.label, &f)) do continue
@@ -196,6 +187,37 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 	}
 	c.visible, c.count = c.slots[:n], n
 	popup_cursor(c)
+}
+
+// Keep only the sorted indices and scores. Option text can change in place.
+@(private) rank_commands :: proc(p: ^Popup, items: []Option, needle: string) {
+	key := uintptr(bf.hash_values(needle, len(items)))
+	for &item in items {
+		key = runtime.default_hasher_string(&item.label, key ~ uintptr(item.separator))
+		key = runtime.default_hasher_string(&item.description, key)
+		key = runtime.default_hasher_string(&item.category, key)
+	}
+	if size_of(uintptr) == 8 && key == p.fuzzy_key && key != 0 do return
+
+	p.fuzzy_key = 0
+	clear(&p.ranked)
+	if reserve(&p.ranked, len(items)) != nil do return
+	for &item, i in items {
+		if item.separator do continue
+		best, matched := fuzzy_score(needle, item.label)
+		for text in ([2]string{item.description, item.category}) {
+			if text == "" do continue
+			if score, ok := fuzzy_score(needle, text); ok && (!matched || score > best) {
+				best, matched = score, true
+			}
+		}
+		if matched do append(&p.ranked, Ranked_Option{i, best})
+	}
+	slice.sort_by(p.ranked[:], proc(a, b: Ranked_Option) -> bool {
+		if a.score != b.score do return a.score > b.score
+		return a.index < b.index
+	})
+	p.fuzzy_key = key
 }
 
 @(private)

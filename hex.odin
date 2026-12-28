@@ -2,6 +2,8 @@ package ui
 
 import bf "bifrost:."
 import bft "bifrost:text"
+import "base:runtime"
+import "core:fmt"
 
 Hex :: struct {
 	selection: ^[2]int, // inclusive byte range. Last below first means empty.
@@ -29,6 +31,8 @@ Hex :: struct {
 
 @(private) Hex_Ctx :: struct {
 	ui:        ^bf.UI,
+	id, theme_key: u64,
+	alloc:     runtime.Allocator, // frame memory, captured before any row builds
 	data:      []u8,
 	base:      int, // address of the first byte
 	st:        ^Hex_State,
@@ -60,7 +64,11 @@ hex_view :: proc(parent: bf.Element, th: Theme, id: u64, data: []u8, o := Hex{})
 	last := max(len(data) - 1, 0)
 	st.pivot, st.at = min(st.pivot, last), min(st.at, last)
 	x := bf.frame_new(ui, Hex_Ctx)
-	x^ = {ui = ui, data = data, base = o.base, st = st, th = th, row_h = row_height(th) - 4, on_select = o.on_select, user = o.user, cursor = o.cursor}
+	x^ = {
+		ui = ui, id = id, alloc = bf.frame_allocator(ui), data = data, base = o.base, st = st, th = th,
+		row_h = row_height(th) - 4, on_select = o.on_select, user = o.user, cursor = o.cursor,
+		theme_key = row_theme_key(th),
+	}
 	x.sel = o.selection if o.selection != nil else &st.sel
 	x.cols = clamp(o.columns if o.columns > 0 else 16, 1, 256) // bounds the row buffers
 	s := style_merge({bg = c.inset, fg = c.text, font_size = th.font.body, focus = c.accent}, o.style)
@@ -108,23 +116,32 @@ hex_view :: proc(parent: bf.Element, th: Theme, id: u64, data: []u8, o := Hex{})
 
 @(private) hex_row :: proc(row: bf.Element, index: int, user: rawptr) {
 	x := cast(^Hex_Ctx)user
-	ui := x.ui
-	first := index * x.cols
-	bytes := x.data[first:min(first + x.cols, len(x.data))]
-	k := bf.frame_new(ui, Hex_Row)
+	k := bf.frame_new(x.ui, Hex_Row)
 	k^ = {x, index}
 	line := bf.div(row, {direction = .Row, align = .Center, grow = 1, padding = bf.xy(HEX_PAD, 0), paint = hex_paint, user = k})
+	first := index * x.cols
+	bytes := x.data[first:min(first + x.cols, len(x.data))]
+	key := bf.hash_values(x.base + first, x.cols, x.cw, string(bytes), x.theme_key)
+	cached_row(line, x.id, index, key, hex_cells, x)
+}
+
+@(private) hex_cells :: proc(line: bf.Element, index: int, user: rawptr) {
+	x := cast(^Hex_Ctx)user
+	first := index * x.cols
+	bytes := x.data[first:min(first + x.cols, len(x.data))]
 	digits := "0123456789ABCDEF"
 	// One buffer holds the row's hex pairs, then its text.
 	n := len(bytes)
-	buf := bf.frame_slice(ui, u8, 4 * n)
+	buf, err := make([]u8, 4 * n, x.alloc)
+	assert(err == nil, "hex_cells: out of memory")
 	hex, text := buf[:3 * n], buf[3 * n:]
 	for b, i in bytes {
 		hex[i * 3], hex[i * 3 + 1], hex[i * 3 + 2] = digits[b >> 4], digits[b & 15], ' '
 		text[i] = b if b >= ' ' && b < 127 else '.'
 	}
 	muted := x.th.colors.muted
-	bf.label(line, fstr(ui, "%08X", x.base + first), {width = HEX_ADDRESS * x.cw, mono = true, fg = muted})
+	address := fmt.aprintf("%08X", x.base + first, allocator = x.alloc)
+	bf.label(line, address, {width = HEX_ADDRESS * x.cw, mono = true, fg = muted})
 	bf.label(line, string(hex), {width = f32(x.cols * 3 + 1) * x.cw, mono = true})
 	bf.label(line, string(text), {width = f32(x.cols) * x.cw, mono = true, fg = muted})
 }

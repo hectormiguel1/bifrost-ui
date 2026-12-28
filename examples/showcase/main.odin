@@ -256,6 +256,8 @@ table_card :: proc(d: ^Demo, parent: bf.Element) {
 	ui.data_table(box, th, new_id(d), ui.Table{
 		columns = COLS[:], rows = len(ROWS), cell = table_text, render = table_badge,
 		cursor = &d.row, sort = &d.sort, user = d, height = 250,
+		// Each gallery has its own UI. Its rows, columns and theme are fixed.
+		revision = proc(_: rawptr, _: int) -> u64 {return 1},
 	})
 	ui.pager(box, th, new_id(d), &d.page, 4)
 }

@@ -33,6 +33,9 @@ BENCH_PROSE := "Scene camera and key light set the mood for the shot. The floor 
 // Each workload's data is built once, before the timed frames.
 @(private = "file")
 Bench_Data :: struct {
+	bytes: []u8,
+	lines: []string,
+	palette_open: bool,
 	revision: Row_Revision,
 	nodes:  []Tree_Node,
 	open:   []bool,
@@ -184,4 +187,34 @@ bench_paragraph :: proc(t: ^testing.T) {
 		paragraph(column, dark_theme(), 1, BENCH_PROSE)
 	}
 	run(t, "paragraph, 640 px wide", build, nil)
+}
+
+@(test)
+bench_editor_rows :: proc(t: ^testing.T) {
+	data := Bench_Data{bytes = make([]u8, 65536), lines = make([]string, 4096)}
+	defer delete(data.bytes)
+	defer delete(data.lines)
+	for &b, i in data.bytes do b = u8(i)
+	for &line, i in data.lines do line = BENCH_VARIED[i % len(BENCH_VARIED)]
+	hex :: proc(gui: ^bf.UI, d: ^Bench_Data) {
+		hex_view(test_page(gui), dark_theme(), 1, d.bytes, {height = 400})
+	}
+	code :: proc(gui: ^bf.UI, d: ^Bench_Data) {
+		code_view(test_page(gui), dark_theme(), 1, d.lines, {height = 400})
+	}
+	run(t, "64 KiB hex_view", hex, &data)
+	run(t, "4,096-line code_view", code, &data)
+}
+
+@(test)
+bench_palette :: proc(t: ^testing.T) {
+	data := Bench_Data{items = make([]Option, 1000), palette_open = true}
+	defer delete(data.items)
+	for &o, i in data.items do o = {label = BENCH_TEXT[i % len(BENCH_TEXT)], category = "Commands"}
+	build :: proc(gui: ^bf.UI, d: ^Bench_Data) {
+		test_page(gui)
+		command_palette(gui, dark_theme(), 1, &d.palette_open, d.items, nil)
+		if gui.frame_gen == 1 do edit_set(&bf.kept(gui, 1, Popup).filter, "cm")
+	}
+	run(t, "1,000 commands, unchanged query", build, &data)
 }

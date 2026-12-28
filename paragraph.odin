@@ -2,12 +2,25 @@ package ui
 
 import bf "bifrost:."
 import bft "bifrost:text"
+import "base:runtime"
 import "core:strings"
 import "core:unicode/utf8"
 
-// The box's width from its last paint, kept between frames under the paragraph's id.
+// The measured width and a stable address for the wrapped lines.
 @(private) Para :: struct {
 	width: f32,
+	lines: Para_Lines,
+}
+
+// Every input the wrapped labels depend on. The wrap width is the box's width less its padding.
+@(private) Para_Lines :: struct {
+	text:       string,
+	scratch:    runtime.Allocator,
+	max_lines:  int,
+	wrap:       f32,
+	font_size:  f32,
+	bold, mono: bool,
+	text_align: bf.Text_Align,
 }
 
 // Use a fixed width or stretch the paragraph in a bounded column. When the
@@ -35,30 +48,47 @@ paragraph_clamped :: proc(parent: bf.Element, th: Theme, id: u64, text: string, 
 		state.width = width
 	}
 	width -= s.padding.left + s.padding.right
-	line := bf.Style{clip = true, bold = s.bold, mono = s.mono, font_size = s.font_size, text_align = s.text_align}
-	m := para_metrics(&ui.font, &line)
+	// The component reads the text only while it builds, so the kept model never holds a stale string.
+	lines := &state.lines
+	lines^ = {
+		text = text, max_lines = max_lines, wrap = width, font_size = s.font_size,
+		bold = s.bold, mono = s.mono, text_align = s.text_align, scratch = bf.frame_allocator(ui),
+	}
+	bf.component(box, bf.sub(id, "lines"), para_lines, lines, para_lines_key)
+	lines.text, lines.scratch = "", {}
+	return box
+}
+
+// Bifröst copies label text into the snapshot, including any ellipsis built in scratch.
+@(private) para_lines :: proc(box: bf.Element, m: ^Para_Lines) {
+	ui := box.ui
+	line := bf.Style{clip = true, bold = m.bold, mono = m.mono, font_size = m.font_size, text_align = m.text_align}
+	mt := para_metrics(&ui.font, &line)
 	rendered := 0
-	rest := text
+	rest := m.text
 	for {
 		i := strings.index_byte(rest, '\n')
 		src := strings.trim_suffix(rest if i < 0 else rest[:i], "\r")
 		for {
 			end, next := len(src), len(src)
-			if width > 0 do end, next = para_break(&m, src, width)
+			if m.wrap > 0 do end, next = para_break(&mt, src, m.wrap)
 			value := src[:end]
 			rendered += 1
-			if rendered == max_lines && (next < len(src) || i >= 0) {
-				value = para_ellipsis(ui, &m, value, width)
+			if rendered == m.max_lines && (next < len(src) || i >= 0) {
+				value = para_ellipsis(m.scratch, &mt, value, m.wrap)
 			}
 			bf.label(box, value if value != "" else " ", line)
-			if rendered == max_lines do return box
+			if rendered == m.max_lines do return
 			if next >= len(src) do break
 			src = src[next:]
 		}
 		if i < 0 do break
 		rest = rest[i + 1:]
 	}
-	return box
+}
+
+@(private) para_lines_key :: proc(m: ^Para_Lines) -> u64 {
+	return bf.hash_values(m.text, m.max_lines, m.wrap, m.font_size, m.bold, m.mono, m.text_align)
 }
 
 // Known widths can be used on the first frame. A stretched child in a column inherits a
@@ -101,7 +131,7 @@ paragraph_clamped :: proc(parent: bf.Element, th: Theme, id: u64, text: string, 
 	return {font, &font.advances[face], ratio, line}
 }
 
-@(private) para_ellipsis :: proc(ui: ^bf.UI, m: ^Metrics, src: string, width: f32) -> string {
+@(private) para_ellipsis :: proc(scratch: runtime.Allocator, m: ^Metrics, src: string, width: f32) -> string {
 	ellipsis := "…"
 	end := len(src)
 	if width > 0 {
@@ -117,10 +147,8 @@ paragraph_clamped :: proc(parent: bf.Element, th: Theme, id: u64, text: string, 
 			end = i
 		}
 	}
-	b := strings.builder_make(bf.frame_allocator(ui))
-	strings.write_string(&b, src[:end])
-	strings.write_string(&b, ellipsis)
-	return strings.to_string(b)
+	line, err := strings.concatenate({src[:end], ellipsis}, scratch)
+	return line if err == nil else ellipsis
 }
 
 @(private) para_glyph_width :: proc(m: ^Metrics, src: string, i: int) -> (width: f32, size: int) {
