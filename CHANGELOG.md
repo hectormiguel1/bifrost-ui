@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Updated Bifröst to [1e9bd90](https://github.com/hectormiguel1/bifrost/commit/1e9bd90580af83e81607212777e1d556236c0f9c) with typed widget models, cached subtrees and SDL3 client-side window decorations.
-- Reuse unchanged paragraph text, visible hex, code, tree, log and picker rows, and command palette rankings.
+- Paragraphs and visible rows in hex, code, tree, log and picker views reuse unchanged content. Command palettes reuse search rankings.
 - Added optional row revisions to lists and tables, key-based table selection, a responsive workbench and an inspector with Apply and Discard actions.
 - Hex views can reveal an external cursor or selection. Log views support custom prefixes, row rendering, match counts and resuming follow mode.
 - Command palettes rank matches across labels, descriptions and categories. Escape restores focus.
@@ -20,11 +20,10 @@ Initial public release built on [Bifröst](https://github.com/hectormiguel1/bifr
 
 ### Root `ui` package
 
-- Theme system with `dark_theme`, `light_theme`, `compact`, semantic tones, button variants and per-widget `bf.Style` overrides (`NONE`, `SQUARE`, `CLEAR`).
-- Layout and surface primitives: `row`, `column`, `spacer`, `fill`, `scaffold`, `studio`, `app_bar`, `tab_bar`, `nav_rail`, `tab_view`, `breadcrumbs`, `expansion_tile`, `accordion`, `split_pane`, `pager`, `card`, `glass`, `panel`, `paragraph`, `status_banner`, `empty_state`, `progress_bar`, `spinner` and `scroll_view`.
-- Controls and inputs: buttons, chips, segmented and split buttons, `text_field`, `search_bar`, `text_area`, `number_stepper`, `vec_row`, `prop_row`, `path_row`, `checkbox`, `radio`, `toggle_switch`, `slider`, `range_slider`, `color_swatch` and `color_picker`.
-- Overlays and menus: `layers`, `dialog`, `modal_card`, `drawer`, `side_sheet`, `bottom_sheet`, `dropdown`, `combobox`, `popup_menu`, `context_menu`, `command_palette`, `tooltip`, `toast` and `snackbar`.
-- Virtualized data and media widgets: `data_table`, `tree_view`, `list_view`, `property_grid`, `transport_bar`, `timeline`, `curve_plot`, `hex_view`, `log_view` and `code_view`.
+- Light and dark themes, compact spacing and per-widget style overrides.
+- Layouts for application windows, split panes and floating tool panels.
+- Text and numeric inputs, sliders, color controls, menus, dialogs and notifications.
+- Virtualized tables, trees and lists, plus timelines, curves and viewers for code, logs and binary data.
 
 ### `picker` package
 

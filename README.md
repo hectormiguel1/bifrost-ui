@@ -1,6 +1,6 @@
 # Bifröst UI
 
-Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://github.com/hectormiguel1/bifrost), written in Odin. The root package is `ui`. It uses Bifröst’s declarative, immediate-mode API. Your application owns the model. The toolkit keeps interaction state and can reuse unchanged parts of a view.
+Bifröst UI provides desktop controls, a file picker and a 3D viewport for [Bifröst](https://github.com/hectormiguel1/bifrost) applications written in Odin. Build a view from your model on each requested frame. The toolkit keeps focus, scroll positions and other interaction state between frames.
 
 [Quick start](#quick-start) · [Stack](#how-the-packages-fit) · [Themes and styles](#themes-and-style-overrides) · [Layers and overlays](#layers-and-overlays) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Studio layout](#studio-layout) · [Verify](#verify-a-checkout) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
@@ -16,9 +16,9 @@ cd bifrost-ui
 tools/verify.sh unit
 ```
 
-If you already have a checkout, run `git submodule update --init --recursive` after pulling. If you supply Bifröst separately, use the pinned commit above. The widgets use the typed model API in that revision.
+After pulling changes, run `git submodule update --init --recursive` to update the pinned dependency. Use the same Bifröst checkout for your app and the widget library so their Odin types match.
 
-Bifröst UI imports Bifröst through an Odin collection (`import bf "bifrost:."`). Pass `-collection:bifrost=vendor/bifrost` when building inside this repository, or point `-collection:bifrost=...` at your application's single Bifröst checkout so your app and `bifrost-ui` share the same Bifröst types.
+This mixer keeps its controls live and caches the volume label. Save it as `main.odin` in a separate application directory.
 
 ```odin
 package main
@@ -65,10 +65,10 @@ main :: proc() {
 
 The model gets its ID once. Each control derives a stable ID from it with `bf.sub`. Typing a name leaves the volume summary unchanged, so `bf.mount` can skip its builder. Moving the slider or toggling Mute changes the hash. The controls stay outside the cached subtree so their input handlers always see the current state.
 
-For an app with both repositories under `vendor/`, run the following command from the app directory.
+If you cloned `bifrost-ui` beside your application directory, run this command from the application directory.
 
 ```sh
-odin run . -collection:bifrost=vendor/bifrost -collection:bifrost_ui=vendor/bifrost-ui
+odin run . -collection:bifrost=../bifrost-ui/vendor/bifrost -collection:bifrost_ui=../bifrost-ui
 ```
 
 Call `ui.layers` once per frame on the root element before adding widgets. It returns the page container and sets up the overlay stack above it.
@@ -77,14 +77,14 @@ For a title bar drawn by Bifröst, replace the desktop import with `import deskt
 
 ## How the packages fit
 
-In an MVVM app, pass the view model to the view and let handlers call its commands. When data arrives outside input dispatch, update the model on the UI thread and call `bf.notify`. The next frame checks each mounted model’s hash. Bifröst does not watch properties in the background. See [how Bifröst builds a frame](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/architecture.md).
+In an MVVM app, pass the view model to the view and let handlers call its commands. When data arrives outside input dispatch, update the model on the UI thread and call `bf.notify`. The next frame checks each mounted model's hash. Bifröst does not watch properties in the background. See [how Bifröst builds a frame](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/architecture.md).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/figures/stack.light@2x.png">
   <img src="docs/figures/stack@2x.png" width="100%" alt="Your Odin application calls ui, picker and viewport, which build on Bifröst through -collection:bifrost=vendor/bifrost. Optional Weave tasks handle background I/O and async Lister jobs.">
 </picture>
 
-The repository has three packages and one offscreen gallery example:
+Import the packages you need with the same two collections.
 
 | Package | Depends on | Role |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ For background tasks that should not block the UI thread, such as async director
 
 ## Themes and style overrides
 
-A `Theme` is a plain value containing colors, corner radii, spacing, font sizes, density and blur. Pass it to each widget; different panels in the same window can use different themes.
+Create a `Theme` value and pass it to your widgets. To style one panel differently, copy the theme and change the fields you need. The examples below show individual calls you can use inside a view.
 
 ```odin
 th := ui.dark_theme()           // or ui.light_theme()
@@ -108,12 +108,12 @@ dense := ui.compact(th)         // smaller controls and 75% spacing
 
 `Tone` names semantic colors (`Neutral`, `Accent`, `Success`, `Warning`, `Danger`, `Info`) returned by `ui.tone_color(th, tone)`. `Variant` selects button styling (`Flat`, `Filled`, `Tonal`, `Outlined`, `Danger`, `Ghost`).
 
-Every widget accepts a `bf.Style` override directly or through its options struct. Each nonzero field replaces the widget default, while zero keeps the default:
+For widgets that accept a `bf.Style`, pass it directly or through the options struct. Nonzero fields override the defaults. Use the constants below to clear a default.
 
 ```odin
-ui.button(row, th, 7, "Delete", .Danger, {width = 120, radius = ui.SQUARE, bold = true})
-ui.button(row, th, 8, "Clear", .Ghost, {bg = ui.CLEAR})
-ui.panel(side, th, 9, "Layers", {style = {width = 260, bg = th.colors.canvas}})
+ui.button(row, th, bf.sub(app.id, "delete"), "Delete", .Danger, {width = 120, radius = ui.SQUARE, bold = true})
+ui.button(row, th, bf.sub(app.id, "clear"), "Clear", .Ghost, {bg = ui.CLEAR})
+ui.panel(side, th, bf.sub(app.id, "layers"), "Layers", {style = {width = 260, bg = th.colors.canvas}})
 ```
 
 - `ui.NONE` (`-1`) clears a default `border_width`.
@@ -130,22 +130,28 @@ ui.panel(side, th, 9, "Layers", {style = {width = 260, bg = th.colors.canvas}})
   <img src="docs/figures/layers@2x.png" width="100%" alt="ui.layers builds the page layer first, then overlays stacked in build order: dialogs and menus, followed by tooltips and toasts built last.">
 </picture>
 
-Interactive widgets take a nonzero `u64` ID unique within the frame. Multi-part widgets derive child IDs with `bf.sub`, so caller IDs never collide and never need offset arithmetic. `ui.LAYERS_ID` is reserved.
+Give each interactive control a distinct nonzero ID. Use `bf.sub(app.id, "confirm")` to derive a stable ID from a widget model. Reserve `ui.LAYERS_ID` for the overlay stack.
 
-Overlay layers stack in build order, so build tooltips and toasts last if they should paint above dialogs. `dialog`, `drawer`, `side_sheet`, `bottom_sheet`, `sheet`, `toast` and `snackbar` take `^bf.UI` and a pointer to an `open` flag; call them every frame and populate them only when they report visible. `popup_menu` and `command_palette` also take `^bf.UI` and return whether they are open; a pick is stored in `picked` and calls `Menu.on`. Build them every frame: `command_palette` takes an `open` flag, while `popup_menu` shows after `menu_open` or when the optional `Menu.open` flag is set. `tooltip` takes `^bf.UI` and the ID of the hovered element. `modal_card` builds the dialog card without a layer and takes a parent `bf.Element`.
+Call `ui.layers` once at the start of the view. Build the page first, then add overlays in paint order. Put tooltips and toasts last if they should appear above dialogs.
+
+To add a confirmation dialog, store `confirm: bool` on the model. Call `ui.dialog` each frame, including the frame after it closes, so it can restore focus. Both callbacks receive the application pointer and should clear `app.confirm` when done.
 
 ```odin
-if body, footer, visible := ui.dialog(gui, th, 20, &app.confirm, "Delete file?"); visible {
+confirm_id := bf.sub(app.id, "confirm")
+if body, footer, visible := ui.dialog(root.ui, th, confirm_id, &app.confirm, "Delete file?"); visible {
 	bf.label(body, "This cannot be undone.")
-	ui.button(footer, th, 21, "Cancel", style = {on_click = close_confirm, user = app})
-	ui.button(footer, th, 22, "Delete", .Danger, {on_click = delete_file, user = app})
+	ui.button(footer, th, bf.sub(confirm_id, "cancel"), "Cancel", style = {on_click = close_confirm, user = app})
+	ui.button(footer, th, bf.sub(confirm_id, "delete"), "Delete", .Danger, {on_click = delete_file, user = app})
 }
 ```
 
-- Dialogs and sheets take keyboard focus on open, trap Tab inside, close on Escape or outside clicks unless `sticky`, shrink with a scrollable body in small windows and restore focus on close.
-- `dropdown`, `combobox`, `split_button` and `context_menu` manage their own popup state. Setting `Menu.open` opens the menu under its anchor; picking an item, pressing Escape or clearing the flag closes it, restores focus and clears the filter text.
-- Value-bound controls (`checkbox`, `radio`, `toggle_switch`, `toggle_button`, `chip`, `segmented_button`, `tab_bar`, `breadcrumbs`, `pager`, `expansion_tile`) update the bound value first, then call `style.on_click(style.user, id)`.
-- Draggable widgets (`slider`, `range_slider`, `split_pane`, `color_picker`, `timeline`, `curve_plot`, `transport_track`) report `Preview` while dragging, `Commit` on a matching release and `Cancel` on Escape, focus loss, external clicks or removed targets, restoring the prior value. Non-finite numbers never reach caller state.
+Dialogs and sheets keep Tab and Shift+Tab inside the overlay. Escape and clicks outside dismiss it unless `sticky` is set. Use `modal_card` to build the contents inside your own overlay.
+
+For menus, call `popup_menu` or `command_palette` each frame. Open a popup with `menu_open` or `Menu.open`. The palette takes its own `open` pointer. Picking an option writes its original index to `picked` and invokes `Menu.on`.
+
+### Handling changes
+
+Value-bound controls such as `checkbox` and `toggle_switch` update the model before calling `style.on_click`. Drag controls report `Preview` while moving and `Commit` on a matching release. A cancelled drag restores the previous value. Save changes on commit if the operation is expensive.
 
 Strings and slices passed into widgets are borrowed until the next `bf.begin` call. Data owned by the app or allocated from Bifröst frame memory (`bf.frame_slice`, `ui.options`) stays valid through event dispatch.
 
@@ -155,7 +161,7 @@ Strings and slices passed into widgets are borrowed until the next `bf.begin` ca
 
 ![Studio workspace built with Bifröst UI, combining a scene tree, transform inspector, hex viewer, code viewer, transport bar, multi-lane timeline, curve editor and log console.](docs/studio.png)
 
-Render all three screenshots locally on a headless Vulkan device:
+To render the three screenshots locally, run the gallery from the repository root with a Vulkan device.
 
 ```sh
 mkdir -p build/shots
@@ -188,9 +194,9 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 | `log.odin` | `log_view` |
 | `code.odin` | `code_view` |
 
-Container widgets return the child elements to build into (`scaffold` returns `top, left, main, right, bottom`; `panel` returns `body, actions, open`; `dialog` returns `body, footer, visible`; `split_pane` returns `first, second`). Check returned visibility flags before filling optional slots.
+Build children in the elements returned by a container. For example, `split_pane` returns `first, second` and `panel` returns `body, actions, open`. Check `open` before populating a collapsible panel.
 
-`data_table`, `tree_view`, `list_view`, `hex_view`, `log_view` and `code_view` build only visible rows. Pass an explicit `height`, or leave it zero to fill a bounded parent (measured on paint, settling on the next frame).
+`data_table`, `tree_view`, `list_view`, `hex_view`, `log_view` and `code_view` build the visible rows plus a small margin for scrolling. Pass a fixed `height` or leave it zero to fill a bounded parent. In the latter case, the first paint measures the available height for the next frame.
 
 Widgets keep internal UI state (open popups, active drags, scroll positions, cursors, split ratios, tree expansion) under their ID. Pass explicit pointers in options (`Split.ratio`, `Tree.expanded`, `List.cursor`, `Table.cursor`, `Panel.collapsed`, `Hex.selection`, `Timeline.view`) when the application owns that state.
 
@@ -216,8 +222,8 @@ Browser :: struct {
 	filter:   edit.Edit,
 }
 
-records_view :: proc(parent: bf.Element, th: ui.Theme, b: ^Browser) {
-	ui.keyed_table(parent, th, 42, {
+records_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, b: ^Browser) {
+	ui.keyed_table(parent, th, id, {
 		columns = []ui.Column{{title = "Name"}}, rows = len(b.visible), user = b,
 		cell = proc(user: rawptr, row, _: int) -> string {
 			return (cast(^Browser)user).visible[row].name
@@ -235,15 +241,17 @@ Keep `Browser` and its visible rows alive through event dispatch. Recompute `vis
 
 ### What gets cached
 
-Bifröst UI automatically reuses wrapped paragraphs, visible hex and code labels, tree labels and badges, default log text, and file picker rows. A change to one visible line rebuilds that line. Selection highlights, tree arrows and scroll positions stay live. Rows outside the built range leave the cache. Command palettes reuse their ranking while the search text and searchable options stay the same.
+Bifröst UI uses `bf.mount` for wrapped paragraph text and for the contents of visible rows in hex, code, tree, log and picker views. For example, moving a hex selection repaints the highlight while reusing unchanged byte labels. Rows leave the cache when they leave the built range.
 
-Keep building your view on each requested frame. The kit still runs custom log renderers and prefix callbacks, and scans filtered logs so edits to existing entries are visible. Editors, drag handlers and other controls with live input keep their current event bindings.
+The command palette caches its ranking separately. Editing the query or searchable options invalidates that ranking. Filtered logs scan the entries on each build so edits are visible. Custom log renderers and prefix callbacks run for each row the view builds.
 
 ### Reuse custom rows
 
 `Table.revision` and `List.revision` opt visible rows into Bifröst subtree caching. Return zero or omit the callback to build live content every frame. A nonzero revision must change whenever the rendered content changes, including custom styles and column layout. `keyed_table` also checks the record key. For positional lists and tables, include the record identity in the revision yourself.
 
-The row background, focus and scrolling stay live. Bifröst can rebuild cells that depend on frame-local state even if the revision matches. Call `bf.notify` when data changes outside input dispatch. For larger groups, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/views.md#mount-a-widget-model) or use [Bifröst components](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/views.md#reuse-a-component) and call `bf.set_state` with your component ID to force a rebuild. See the [selection and reuse tests](row_cache_test.odin) for examples of reordering, filtering and updating one record.
+Selection, focus and scrolling stay live. A row that needs frame-local state can rebuild even if the revision matches. See the [row tests](row_cache_test.odin) for sorting, filtering and updating one record.
+
+For a larger group, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/views.md#mount-a-widget-model). Call `bf.notify` on the UI thread when new data arrives. To force a rebuild even when the hash is unchanged, pass the UI pointer and the mounted model's ID to `bf.set_state`.
 
 ### Navigation and commands
 
@@ -257,15 +265,15 @@ The row background, focus and scrolling stay live. Bifröst can rebuild cells th
 Use `paragraph` for wrapped prose, `paragraph_clamped` for a short preview, and `selectable_paragraph` for text the reader can select and copy. A fixed width or a stretched column with a known width lets text wrap on the first frame. When the width depends on layout, the widget measures it during paint and requests another frame.
 
 ```odin
-ui.paragraph_clamped(page, th, 30, summary, 3, {width = 360})
-ui.selectable_paragraph(page, th, 31, details, {width = 360})
+ui.paragraph_clamped(page, th, bf.sub(app.id, "preview"), excerpt, 3, {width = 360})
+ui.selectable_paragraph(page, th, bf.sub(app.id, "details"), details, {width = 360})
 ```
 
 For editable text, keep a `[dynamic]edit.Edit` in the application model. Each entry holds one logical line. Resizing the editor changes the visual wraps and preserves the underlying lines. The editor accepts LF, CRLF and CR line endings on paste. Drag or hold Shift with the arrow keys to select across lines. Ctrl or Command with A, C, X and V uses the editor selection and the host clipboard.
 
 ```odin
 // In the view, with notes stored on the application model
-ui.text_area(page, th, 32, &app.notes, {height = 180, max_height = 180})
+ui.text_area(page, th, bf.sub(app.id, "notes"), &app.notes, {height = 180, max_height = 180})
 ```
 
 The editor can insert and remove lines. Keep the array alive between frames and avoid retaining pointers to its individual entries. Release the current contents when the model is destroyed.
@@ -287,14 +295,17 @@ Widget handlers run before callbacks supplied in `style`. An event handled by th
 
 ### Timed feedback
 
-Build the tooltip and toast after the controls they cover. With `core:time` imported, a save action can show a hint after half a second of hover and dismiss its confirmation after two seconds.
+To add a delayed hint to the mixer, import `"core:time"` and place this call after the checkbox. Use the same ID as the control.
 
 ```odin
-ui.hover_tooltip(gui, th, 5, "Save changes", 500 * time.Millisecond)
-ui.timed_toast(gui, th, 33, &app.saved, "Saved", 2 * time.Second, .Success)
+ui.hover_tooltip(root.ui, th, bf.sub(app.id, "mute"), "Silence audio", 500 * time.Millisecond)
 ```
 
-Set `app.saved` to true when the save succeeds. The toast clears the flag at expiry. Call `ui.clock_spinner(page, th)` while work is pending. It turns once per second by default.
+For a save confirmation, store `saved: bool` on the model. Set it when the save succeeds and call `timed_toast` every frame. The toast clears the flag after two seconds. Call `clock_spinner` while the save is pending.
+
+```odin
+ui.timed_toast(root.ui, th, bf.sub(app.id, "saved"), &app.saved, "Saved", 2 * time.Second, .Success)
+```
 
 These helpers request redraws while a timer is waiting or a spinner is running. If the host schedules its own wakeups, use `tooltip`, `toast` and `spinner` to control timing from the application loop.
 
@@ -306,7 +317,7 @@ These helpers request redraws while a timer is waiting or a spinner is running. 
 | Windows x86-64 | Cross-target `odin check -vet -strict-style` for `ui`, `picker`, `viewport` and `examples/showcase` |
 | macOS Apple Silicon | Cross-target `odin check -vet -strict-style` for `ui`, `picker`, `viewport` and `examples/showcase` |
 
-Windows and macOS have compile-check coverage only; native windowing and GPU runs on those platforms are pending.
+Windows and macOS coverage is limited to type checking.
 
 ## Verify a checkout
 
@@ -321,7 +332,7 @@ tools/verify.sh all
 
 - `unit` runs tracked-memory tests with `-vet -strict-style` for root `ui`, `picker` and `viewport` without a display.
 - `asan` runs the same three suites under AddressSanitizer.
-- `gpu` runs live Vulkan tests in `viewport` (`VIEWPORT_GPU=1`, single-threaded for GLFW).
+- `gpu` runs live Vulkan tests in `viewport` with `VIEWPORT_GPU=1` and one test thread.
 - `platforms` compiles strict cross-target checks for `linux_amd64`, `windows_amd64` and `darwin_arm64`.
 - `bench` runs the `-o:speed` frame benchmarks in `bench_test.odin`.
 - `all` runs `unit`, `asan`, `gpu` and `platforms`. Set `ODIN` if the pinned compiler is not the default `odin` on `PATH`.
