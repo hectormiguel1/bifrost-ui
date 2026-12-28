@@ -282,6 +282,7 @@ list_tile :: proc(
 Row_Revision :: #type proc(user: rawptr, row: int) -> u64
 
 @(private) Row_Build :: struct {
+	using widget: bf.Widget(Row_Build),
 	index:    int,
 	revision: u64,
 	render:   bf.List_Row,
@@ -299,9 +300,13 @@ Row_Revision :: #type proc(user: rawptr, row: int) -> u64
 @(private) cached_row :: proc(parent: bf.Element, id: u64, index: int, revision: u64, render: bf.List_Row, owner: rawptr) {
 	key := bf.sub(id, "ui.row", u64(index))
 	m, created := bf.keep(parent.ui, key, Row_Build)
-	if !created && m.render != render do bf.set_state(parent.ui, key)
-	m^ = {index, revision, render, owner}
-	bf.component(parent, key, build_row, m, row_revision)
+	if created {
+		m.widget = bf.widget(row_revision)
+	} else if m.render != render {
+		bf.set_state(parent.ui, m.id)
+	}
+	m.index, m.revision, m.render, m.owner = index, revision, render, owner
+	bf.mount(parent, m, build_row)
 	m.owner = nil // The callback context belongs to this frame.
 }
 

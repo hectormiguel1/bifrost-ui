@@ -1,6 +1,6 @@
 # Bifröst UI
 
-Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://github.com/hectormiguel1/bifrost), written in Odin. The root package is `ui`.
+Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://github.com/hectormiguel1/bifrost), written in Odin. The root package is `ui`. It uses Bifröst’s declarative, immediate-mode API. Your application owns the model. The toolkit keeps interaction state and can reuse unchanged parts of a view.
 
 [Quick start](#quick-start) · [Stack](#how-the-packages-fit) · [Themes and styles](#themes-and-style-overrides) · [Layers and overlays](#layers-and-overlays) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Studio layout](#studio-layout) · [Verify](#verify-a-checkout) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
@@ -8,7 +8,7 @@ Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://gi
 
 ## Quick start
 
-Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use [Bifröst f667b97](https://github.com/hectormiguel1/bifrost/commit/f667b97c1e84d219f25fdfd36c1084569f8a1ff5), the version pinned in `vendor/bifrost`.
+Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use [Bifröst 1e9bd90](https://github.com/hectormiguel1/bifrost/commit/1e9bd90580af83e81607212777e1d556236c0f9c), the version pinned in `vendor/bifrost`.
 
 ```sh
 git clone --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
@@ -16,23 +16,33 @@ cd bifrost-ui
 tools/verify.sh unit
 ```
 
-If you already have a checkout, run `git submodule update --init --recursive` after pulling. If you supply Bifröst separately, use the pinned commit above. Earlier releases lack the component API used by the widgets.
+If you already have a checkout, run `git submodule update --init --recursive` after pulling. If you supply Bifröst separately, use the pinned commit above. The widgets use the typed model API in that revision.
 
 Bifröst UI imports Bifröst through an Odin collection (`import bf "bifrost:."`). Pass `-collection:bifrost=vendor/bifrost` when building inside this repository, or point `-collection:bifrost=...` at your application's single Bifröst checkout so your app and `bifrost-ui` share the same Bifröst types.
 
 ```odin
 package main
 
+import "core:fmt"
 import bf "bifrost:."
 import "bifrost:desktop"
 import "bifrost:edit"
 import ui "bifrost_ui:."
 
 App :: struct {
-	theme:  ui.Theme,
-	name:   edit.Edit,
-	volume: f64,
-	mute:   bool,
+	using widget: bf.Widget(App),
+	theme:        ui.Theme,
+	name:         edit.Edit,
+	volume:       f64,
+	mute:         bool,
+}
+
+summary_hash :: proc(self: ^App) -> u64 {
+	return bf.hash_values(self.volume, self.mute)
+}
+
+summary :: proc(parent: bf.Element, app: ^App) {
+	bf.label(parent, "Muted" if app.mute else fmt.tprintf("Volume %d", int(app.volume)))
 }
 
 view :: proc(root: bf.Element, model: rawptr) {
@@ -40,22 +50,22 @@ view :: proc(root: bf.Element, model: rawptr) {
 	th := app.theme
 	page := ui.layers(root)
 	box := ui.card(page, th, {width = 340})
-	ui.text_field(box, th, 1, &app.name, {label = "Name", placeholder = "Untitled"})
-	ui.slider(box, th, 2, &app.volume, {range = {0, 100}, snap = 1})
-	ui.checkbox(box, th, 3, "Mute", &app.mute)
-	row := ui.action_row(box, th)
-	ui.button(row, th, 4, "Cancel")
-	ui.button(row, th, 5, "Save", .Filled)
+	ui.text_field(box, th, bf.sub(app.id, "name"), &app.name, {label = "Name", placeholder = "Untitled"})
+	ui.slider(box, th, bf.sub(app.id, "volume"), &app.volume, {range = {0, 100}, snap = 1})
+	ui.checkbox(box, th, bf.sub(app.id, "mute"), "Mute", &app.mute)
+	bf.mount(box, app, summary)
 }
 
 main :: proc() {
-	app := App{theme = ui.dark_theme(), volume = 50}
+	app := App{widget = bf.widget(summary_hash), theme = ui.dark_theme(), volume = 50}
 	defer edit.destroy(&app.name)
 	desktop.run({title = "Bifröst UI", width = 480, height = 360}, view, &app)
 }
 ```
 
-Compile your app with both collections:
+The model gets its ID once. Each control derives a stable ID from it with `bf.sub`. Typing a name leaves the volume summary unchanged, so `bf.mount` can skip its builder. Moving the slider or toggling Mute changes the hash. The controls stay outside the cached subtree so their input handlers always see the current state.
+
+For an app with both repositories under `vendor/`, run the following command from the app directory.
 
 ```sh
 odin run . -collection:bifrost=vendor/bifrost -collection:bifrost_ui=vendor/bifrost-ui
@@ -63,9 +73,11 @@ odin run . -collection:bifrost=vendor/bifrost -collection:bifrost_ui=vendor/bifr
 
 Call `ui.layers` once per frame on the root element before adding widgets. It returns the page container and sets up the overlay stack above it.
 
-For a title bar drawn by Bifröst, replace the desktop import with `import desktop "bifrost:desktop/sdl"` and add `decorations = .Client` to the window options. SDL3 handles drag and resize gestures, including on Wayland. The widget code stays the same. See the [SDL3 setup and example](https://github.com/hectormiguel1/bifrost/tree/f667b97c1e84d219f25fdfd36c1084569f8a1ff5/desktop/sdl).
+For a title bar drawn by Bifröst, replace the desktop import with `import desktop "bifrost:desktop/sdl"` and add `decorations = .Client` to the window options. SDL3 handles drag and resize gestures, including on Wayland. The widget code stays the same. See the [SDL3 setup and example](https://github.com/hectormiguel1/bifrost/tree/1e9bd90580af83e81607212777e1d556236c0f9c/desktop/sdl).
 
 ## How the packages fit
+
+In an MVVM app, pass the view model to the view and let handlers call its commands. When data arrives outside input dispatch, update the model on the UI thread and call `bf.notify`. The next frame checks each mounted model’s hash. Bifröst does not watch properties in the background. See [how Bifröst builds a frame](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/architecture.md).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/figures/stack.light@2x.png">
@@ -231,7 +243,7 @@ Keep building your view on each requested frame. The kit still runs custom log r
 
 `Table.revision` and `List.revision` opt visible rows into Bifröst subtree caching. Return zero or omit the callback to build live content every frame. A nonzero revision must change whenever the rendered content changes, including custom styles and column layout. `keyed_table` also checks the record key. For positional lists and tables, include the record identity in the revision yourself.
 
-The row background, focus and scrolling stay live. Bifröst can rebuild cells that depend on frame-local state even if the revision matches. Call `bf.notify` when data changes outside input dispatch. For larger groups, use [Bifröst components](https://github.com/hectormiguel1/bifrost/blob/f667b97c1e84d219f25fdfd36c1084569f8a1ff5/docs/views.md#reuse-a-component) and call `bf.set_state` with your component ID to force a rebuild. See the [selection and reuse tests](row_cache_test.odin) for examples of reordering, filtering and updating one record.
+The row background, focus and scrolling stay live. Bifröst can rebuild cells that depend on frame-local state even if the revision matches. Call `bf.notify` when data changes outside input dispatch. For larger groups, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/views.md#mount-a-widget-model) or use [Bifröst components](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/views.md#reuse-a-component) and call `bf.set_state` with your component ID to force a rebuild. See the [selection and reuse tests](row_cache_test.odin) for examples of reordering, filtering and updating one record.
 
 ### Navigation and commands
 

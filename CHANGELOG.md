@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Updated Bifröst to [f667b97](https://github.com/hectormiguel1/bifrost/commit/f667b97c1e84d219f25fdfd36c1084569f8a1ff5) with SDL3 client-side window decorations and cached subtrees.
+- Updated Bifröst to [1e9bd90](https://github.com/hectormiguel1/bifrost/commit/1e9bd90580af83e81607212777e1d556236c0f9c) with typed widget models, cached subtrees and SDL3 client-side window decorations.
 - Reuse unchanged paragraph text, visible hex, code, tree, log and picker rows, and command palette rankings.
 - Added optional row revisions to lists and tables, key-based table selection, a responsive workbench and an inspector with Apply and Discard actions.
 - Hex views can reveal an external cursor or selection. Log views support custom prefixes, row rendering, match counts and resuming follow mode.

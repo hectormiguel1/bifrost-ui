@@ -14,6 +14,7 @@ import "core:unicode/utf8"
 
 // Every input the wrapped labels depend on. The wrap width is the box's width less its padding.
 @(private) Para_Lines :: struct {
+	using widget: bf.Widget(Para_Lines),
 	text:       string,
 	scratch:    runtime.Allocator,
 	max_lines:  int,
@@ -37,7 +38,8 @@ paragraph_clamped :: proc(parent: bf.Element, th: Theme, id: u64, text: string, 
 
 @(private) paragraph_render :: proc(parent: bf.Element, th: Theme, id: u64, text: string, max_lines: int, style: bf.Style) -> bf.Element {
 	ui := parent.ui
-	state, _ := bf.keep(ui, id, Para)
+	state, created := bf.keep(ui, id, Para)
+	if created do state.lines.widget = bf.widget(para_lines_key)
 	s := style_merge({align = .Stretch, fg = th.colors.text, font_size = th.font.body}, style)
 	hook(ui, &s, state, paint = para_measure)
 	box := widget_box(parent, id, s)
@@ -50,11 +52,10 @@ paragraph_clamped :: proc(parent: bf.Element, th: Theme, id: u64, text: string, 
 	width -= s.padding.left + s.padding.right
 	// The component reads the text only while it builds, so the kept model never holds a stale string.
 	lines := &state.lines
-	lines^ = {
-		text = text, max_lines = max_lines, wrap = width, font_size = s.font_size,
-		bold = s.bold, mono = s.mono, text_align = s.text_align, scratch = bf.frame_allocator(ui),
-	}
-	bf.component(box, bf.sub(id, "lines"), para_lines, lines, para_lines_key)
+	lines.text, lines.scratch = text, bf.frame_allocator(ui)
+	lines.max_lines, lines.wrap, lines.font_size = max_lines, width, s.font_size
+	lines.bold, lines.mono, lines.text_align = s.bold, s.mono, s.text_align
+	bf.mount(box, lines, para_lines)
 	lines.text, lines.scratch = "", {}
 	return box
 }
