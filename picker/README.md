@@ -1,37 +1,85 @@
 # File and folder picker
 
-Use `picker.view` for a standalone dialog or `picker.card_view` inside a modal you already own. Both use the same `Picker`, so switching the layout leaves the listing code alone.
+Use `picker.view` for a dialog or `picker.card_view` inside a modal. Both use the same `Picker` and listing code.
 
 ## Open a dialog
 
-Keep a `picker.Picker` in your model. Call `picker.init(&p, id)` once with a nonzero ID, then `picker.open(&p, path, .Open_File, on_result = picked)` when the user clicks Open.
+Keep a `picker.Picker` in your model. Call `picker.init(&p, id)` once with a nonzero ID, then call `picker.open(&p, path, .Open_File, on_result = picked)` when the user clicks Open.
 
-Build `picker.view(root, &p, th, return_focus = button_id)` every frame, including the frame after dismissal. That's when focus returns to the button. Pass `title` to change the heading and `list_height` to change the default 260-pixel list. Zero fills a bounded container.
+Build `picker.view(root, &p, th, return_focus = button_id)` every frame, including after dismissal, to return focus to the button. Pass `title` to change the heading. The list height adapts from 120 to 260 pixels by default. Set `list_height` to override it. Zero fills a bounded container.
 
-Give `picked` the signature `proc(user: rawptr, result: picker.Result)`. The picker closes before calling it, so the callback can open another dialog. Copy `result.path` before returning if you need it later. The path uses the temporary allocator. Escape and Cancel return `accepted = false`.
+`picked` has the signature `proc(user: rawptr, result: picker.Result)`. The picker closes before the callback runs, so it can open another dialog. Copy `result.path` before returning if you need it later because it uses the temporary allocator. Escape and Cancel return `accepted = false`.
 
-Call `picker.destroy(&p)` when the model goes away. Closing cancels any pending listing and frees the copies of your filter and shortcuts.
+Call `picker.destroy(&p)` when the model goes away. Closing cancels a pending listing and frees the filter and shortcut copies.
 
-## What Choose returns
+## What the picker returns
 
 | Mode | Selection |
 | --- | --- |
 | `.Directory` | The folder in **Path** |
-| `.Open_File` | A listed file that matches the filter. Editing **File name** clears the row selection. |
-| `.Save_File` | The typed name joined to the current folder, or the highlighted file if the name is blank |
+| `.Open_File` | A listed file matching the filter. Editing **File name** clears row selection. |
+| `.Save_File` | The typed name joined to the current folder, or the highlighted file when the name is blank |
 
-Filters match suffixes without regard to case. Folders stay visible. Press Enter in **Path** to visit a directory, Down to move into its list, or Enter in **File name** to confirm. During a scan, Choose is disabled and Enter has no effect.
+Directory mode shows folders only. Filters match suffixes without case sensitivity. Folders stay visible, and an empty filter shows every file.
+
+Open stays disabled until the user selects a file or types the name of a matching file. Save rejects empty names, `.` and `..`, illegal characters, trailing dots or spaces, and names that match a listed folder. On Windows it also rejects reserved device names. Your application decides whether to overwrite an existing file.
+
+## Browse, search and sort
+
+Click Name or Size to sort. Click the same heading again to reverse the order. Folders stay first and the selection follows the file. Search and name sorting ignore differences in ASCII letter case.
+
+Back and Forward revisit folders. Up opens the parent of the current folder, even while you're editing Path. Hidden toggles dotfiles and rereads the folder.
+
+| Keys | Action |
+| --- | --- |
+| Ctrl or Super + L | Focus Path |
+| Ctrl or Super + F | Focus Search |
+| Alt + Left or Right | Walk history |
+| Alt + Up | Visit the parent |
+| F5 | Refresh |
+| Enter in Path | Open the typed folder when no scan is pending |
+| Down in Path, or Down or Enter in Search | Move to the list |
+| Up or Down | Move row selection |
+| Enter in File name | Confirm |
+| Escape in focused Search | Clear the query, or cancel if it's already empty |
+| Escape elsewhere | Cancel the dialog |
 
 ## Directory listings
 
-The default `os_lister` reads the directory before `start` returns. Its `poll` call collects the result immediately. It puts folders first, follows directory symlinks and sorts names case-insensitively. Listings stop at 4,096 entries. To show dotfiles, set `p.lister.show_hidden = true` after initialization.
+The default `os_lister` reads the directory before `start` returns. Its `poll` collects the result immediately. Both bundled listers follow directory symlinks and return up to 4,096 entries. A banner appears when more entries exist. Set `p.lister.show_hidden = true` after initialization to show dotfiles.
 
-Use `os_places(allocator)` for shortcuts to Home, Downloads, Desktop and the system root. When Home can't be resolved, only the root remains. The caller owns the returned paths.
+Use `os_places(allocator)` for shortcuts to Home, Downloads, Desktop and the system root. If Home cannot be resolved, only the root remains. The caller owns the returned paths.
+
+If a folder cannot be read, click Retry or press F5. You can navigate away during a scan. The picker disables confirmation while loading and after a failed scan.
 
 ### Background scans
 
-For slow disks or virtual filesystems, pass a custom `Lister` to `init`. Have `start` queue the scan on a worker and return a token right away. When the scan finishes, [wake the UI thread](https://github.com/hectormiguel1/bifrost/tree/main/desktop#requesting-a-frame) so the next frame polls the result. [Weave](https://github.com/hectormiguel1/weave) can run the job.
+For slow disks, use the bundled background lister. `background_init` starts a worker thread, and `background_lister` wraps it for `picker.init`. `background_destroy` stops and joins the thread.
 
-- `start(user, dir, allocator, show_hidden)` starts the scan and returns a token. Allocate jobs and result data with the supplied allocator.
-- `poll(user, token)` reports whether the scan has finished. On completion, ownership of the `List_Result` passes to the picker.
-- `cancel(user, token)` stops a pending scan when the user changes folders or closes the dialog.
+Give `picker.init` a thread-safe allocator because the worker uses it for result data. Pass `open` an absolute folder path to avoid a file system lookup on the UI thread. Relative paths may still trigger that lookup. Resolve any initial file name yourself before opening.
+
+The worker calls your wake procedure when a result is ready. Request a frame on the UI thread so the picker can poll it. Keep the `Picker` and `Background_Lister` at fixed addresses after initialization.
+
+```odin
+App :: struct { p: picker.Picker, bg: picker.Background_Lister }
+
+// App lives at a fixed address. wake_ui wakes the UI thread. safe_alloc is thread safe.
+ok := picker.background_init(&app.bg, wake_ui)
+lister := picker.os_lister
+if ok do lister = picker.background_lister(&app.bg)
+picker.init(&app.p, 7, lister, safe_alloc)
+picker.open(&app.p, absolute_folder_path, .Open_File)
+// on shutdown
+picker.destroy(&app.p)
+picker.background_destroy(&app.bg)
+```
+
+Destroy the picker before the background lister on shutdown. That leaves no pending scan owned by the picker while the worker joins.
+
+### Custom listers
+
+Implement `Lister` to list from another source. [Weave](https://github.com/hectormiguel1/weave) can run the job. Wake the UI thread when a scan finishes so the next frame polls the result.
+
+* `start(user, dir, allocator, show_hidden)` starts a scan and returns a token. Allocate jobs and results with the supplied allocator.
+* `poll(user, token)` reports completion. When done, ownership of the `List_Result` passes to the picker.
+* `cancel(user, token)` stops a pending scan when the user changes folders or closes the dialog.

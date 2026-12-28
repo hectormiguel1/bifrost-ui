@@ -14,7 +14,7 @@
 - Added optional row revisions to lists and tables, key-based table selection, a responsive workbench and an inspector with Apply and Discard actions.
 - Hex views can reveal an external cursor or selection. Log views support custom prefixes, row rendering, match counts and resuming follow mode.
 - Command palettes rank matches across labels, descriptions and categories. Escape restores focus.
-- File pickers accept custom titles and list heights. Down moves from the path to the list, and stale row callbacks are ignored.
+- The file picker adds folder history, search, sorting by name or size, keyboard shortcuts and save validation. You can set the title and list height, retry failed listings and load folders in the background.
 - Text areas wrap, select across lines, and accept multiline paste. Added selectable paragraphs and previews with a line limit.
 - Added draggable scrollbars, arrow-key navigation for tabs, reverse focus wrapping in dialogs, and four-column tab stops in code views.
 - Added optional delayed tooltips, timed toasts and clock-driven spinners. Tooltips and context menus work over child controls.

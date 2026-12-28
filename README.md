@@ -239,7 +239,7 @@ For larger views, [mount a widget model](https://github.com/hectormiguel1/bifros
 - Write a byte offset to `Hex.cursor` or an inclusive range to `Hex.selection` to reveal it. Home and End move within a row, Ctrl+Home and Ctrl+End move across the buffer, and Page Up and Page Down move by one viewport. Hold Shift to extend the selection. Only user changes trigger `on_select`.
 - Set `Log.follow` back to true to jump to the latest entry. Use `matched` for the filtered count and `prefix` for timestamps or subsystem names. A custom `render` replaces the entire row. Both callbacks receive the original entry index.
 - `command_palette` ranks subsequence matches across the label, `description` and `category`. A pick returns the original option index. Set `Menu.width` to size the panel. Escape restores the previous focus.
-- The [file picker](picker/README.md) accepts a custom title and list height for both standalone and embedded dialogs.
+- The [file picker](picker/README.md) works as a dialog or inside an existing modal. Users can revisit folders, search by name and sort by size. For slow disks, enable background scanning so the dialog stays responsive.
 
 ## Text and input
 
