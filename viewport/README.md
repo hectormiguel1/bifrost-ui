@@ -57,17 +57,19 @@ The zero value is ready to use, but `slop` starts at 0, so a primary press count
 | `Fly` | Look | Look | Speed | WASDQE and arrows move, Shift is 4x |
 | `Top` | Pan the ground | Pan the ground | Zoom | Arrows pan |
 
-Middle drag matches secondary drag without `secondary_look`. `controller_set_mode` saves the pose on entering `Top` and restores it on leaving. Call `controller_tick` while its wait is non-negative, sleeping `wait_ms` between calls. Set `controller.fly.speed = fly_speed_for(bounds)` when the scene changes. Call `controller_release` if the element disappears mid-drag.
+Middle drag matches secondary drag without `secondary_look`. `controller_set_mode` saves the pose on entering `Top` and restores it on leaving. While a fly key is held, pass the current time in milliseconds to `controller_tick`. Request a new view when `moved` is true. Schedule the next tick after `wait_ms` milliseconds, stopping when it returns a negative wait. Set `controller.fly.speed = fly_speed_for(bounds)` when the scene changes. Call `controller_release` if the element disappears mid-drag.
 
 ## Stage and resource lifetimes
 
-Call `request` from the UI thread and publish a frame to wake the renderer. Only the latest request matters. The render thread handles uploads, drawing, image replacement and teardown. A resize keeps the previous image visible until the new one is ready.
+`request` stores the latest size and camera. Calling it in the view is enough because publishing the frame wakes the renderer. For camera motion between UI updates, call `request` from a worker and then `desktop.render_wake(render)`. Keep the stage and render handle alive until that worker stops.
+
+The render thread skips drawing when the camera and target size are unchanged and the scene is clean. After a successful draw, `poll` calls `desktop.render_redraw` to show the new image with the last UI draw list. A resize keeps the previous image visible until the new one is ready.
 
 Keep meshes, textures and draw slices alive until the next `set_draws` or `close`. Before freeing a scene, clear its draws with `set_draws(&stage, nil)`. If a texture also appears in `Slot.Preview`, wait for `set_preview(&stage, render, nil)` to succeed before freeing it.
 
 To lend `Slot.View` to another renderer, wait for `stage.ready`, call `view_yield` and publish the replacement with `desktop.render_set_image`. Keep the replacement alive until `view_reclaim` succeeds. A failed reclaim leaves the other renderer in charge of the slot.
 
-After an initialization failure, close the stage before retrying. After a draw failure, send a new request, change the look or call `set_draws` to retry. Reopening a closed stage requires supplying the draws again.
+The stage tries to initialize once per window. If that fails, close the window and reopen it with the stage hooks installed. After a draw failure, send a new request, change the look or call `set_draws` to retry. Reopening a closed stage requires supplying the draws again.
 
 ## Meshes and materials
 

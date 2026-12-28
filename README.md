@@ -2,7 +2,7 @@
 
 Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormiguel1/bifrost). Use it to build a settings panel, browse a large table or put an inspector beside a live 3D scene.
 
-[Quick start](#quick-start) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [File picker](picker/README.md) · [3D viewport](viewport/README.md) · [Changelog](CHANGELOG.md)
+[Quick start](#quick-start) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Animation](#animation-and-timers) · [File picker](picker/README.md) · [3D viewport](viewport/README.md) · [Changelog](CHANGELOG.md)
 
 ![Dark theme widget gallery built with Bifröst UI, showing buttons, inputs, color picker, alerts, data table and an open dropdown menu.](docs/gallery-dark.png)
 
@@ -57,7 +57,8 @@ view :: proc(root: bf.Element, model: rawptr) {
 main :: proc() {
 	app := App{widget = bf.widget(summary_hash), theme = ui.dark_theme(), volume = 50}
 	defer edit.destroy(&app.name)
-	desktop.run({title = "Bifröst UI", width = 480, height = 360}, view, &app)
+	result := desktop.run({title = "Bifröst UI", width = 480, height = 360}, view, &app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the mixer", result)
 }
 ```
 
@@ -67,15 +68,15 @@ Run the mixer from that directory.
 odin run . -collection:bifrost=../bifrost-ui/vendor/bifrost -collection:bifrost_ui=../bifrost-ui
 ```
 
-Try typing a name, then drag the slider. Only the slider and Mute change the summary, so those are the two values in `summary_hash`. Bifröst can skip `summary` while you type. Each control gets a stable ID from `bf.sub`.
+Type a name, then drag the slider. The view builds the live controls on each update. Only the summary is mounted. Its hash includes volume and mute, so typing in the name field can reuse the summary. The controls keep their IDs because `bf.sub` derives them from the same `app.id` each time.
 
 When you update the library, run `git submodule update --init --recursive` inside `bifrost-ui` to get the matching Bifröst revision.
 
-For a custom title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. See [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/main/desktop/sdl).
+For a client-drawn title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. See [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/main/desktop/sdl).
 
 ## How the packages fit
 
-Bifröst handles input, layout and rendering. Your model owns the values you want to edit. When new data arrives from a worker, update the model on the UI thread and call `bf.notify` to request a frame.
+The mixer imports Bifröst as `bf` for input, layout and rendering, and Bifröst UI as `ui` for the controls. Your application owns the model. If a worker has new data, [wake the desktop loop](https://github.com/hectormiguel1/bifrost/tree/main/desktop#requesting-a-frame) and apply the result on the UI thread.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/figures/stack.light@2x.png">
@@ -173,7 +174,7 @@ By default, widgets remember scroll positions, open panels and tree expansion by
 
 ## Reusable editor views
 
-Use `workbench_view` for a list and an inspector. Pass the available width and height, two tab labels and a pointer to the selected tab index. At 760 pixels and above, both slots in `page` are available. Below that width, build only the populated slot. Set `narrow_w` to change the breakpoint and `side_w` to size the sidebar.
+Use `workbench_view` for a list and an inspector. Pass the available width and height, two tab labels and a pointer to the selected tab index. At 760 logical units and above, both slots in `page` are available. Below that width, build only the populated slot. Set `narrow_w` to change the breakpoint and `side_w` to size the sidebar.
 
 `inspector_view` takes a slice of `Form_Row` values. Each row pairs a label with an editor owned by your model. Set `dirty` to enable Apply and Discard, and `busy` to lock the form during a save. The callbacks decide how to commit or revert the draft.
 
@@ -218,11 +219,11 @@ The command palette caches its ranking separately. Editing the query or searchab
 
 ### Reuse custom rows
 
-`Table.revision` and `List.revision` opt visible rows into Bifröst subtree caching. Return zero or omit the callback to build live content every frame. A nonzero revision must change whenever the rendered content changes, including custom styles and column layout. `keyed_table` also checks the record key. For positional lists and tables, include the record identity in the revision yourself.
+For the browser above, start each record's `revision` at 1 and increment it when a displayed value changes. `keyed_table` also checks the record key, so two records can share a revision without sharing their cells. For a positional `Table` or `List`, include the record identity in the revision.
 
-Selection, focus and scrolling stay live. A row that needs frame-local state can rebuild even if the revision matches. See the [row tests](row_cache_test.odin) for sorting, filtering and updating one record.
+The revision covers only the content your row builder emits. Include any external inputs that change the result, such as a number format, custom colors or column widths. Omit `revision` or return zero to run the builder on every visit. Selection, focus and scrolling stay live in either case.
 
-For a larger group, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/main/docs/views.md#mount-a-widget-model). Call `bf.notify` on the UI thread when new data arrives. To force a rebuild even when the hash is unchanged, pass the UI pointer and the mounted model's ID to `bf.set_state`.
+For larger views, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/main/docs/views.md#mount-a-widget-model) around the parts that change together. Keep editors and scroll containers outside that builder or in their own child widgets. A builder that uses frame memory or kept state runs again on the next visit. Use `bf.set_state(root.ui, widget.id)` to force a rebuild when a hash would otherwise match.
 
 ### Navigation and commands
 
@@ -264,7 +265,11 @@ delete(app.notes)
 
 Widget handlers run before callbacks supplied in `style`. An event handled by the widget stops there. Caller callbacks receive the caller's `style.user`.
 
-### Timed feedback
+### Animation and timers
+
+While a save is in progress, call `ui.clock_spinner(box, th)` from the mixer view. It turns once per second and requests the next frame. Stop building it when the save finishes. To synchronize several indicators, calculate one phase from 0 to 1 and pass it to each `ui.spinner`.
+
+For custom motion, [animate a value over time](https://github.com/hectormiguel1/bifrost#animating-a-widget). Read the clock in the view so cached widgets around the animation can reuse their content. For keyframes, [`ui.curve_eval`](curve.odin) samples a sorted set of keys with linear or cubic interpolation. Your app advances the playhead.
 
 To add a delayed hint to the mixer, import `"core:time"` and place this call after the checkbox. Use the same ID as the control.
 
@@ -272,13 +277,13 @@ To add a delayed hint to the mixer, import `"core:time"` and place this call aft
 ui.hover_tooltip(root.ui, th, bf.sub(app.id, "mute"), "Silence audio", 500 * time.Millisecond)
 ```
 
-For a save confirmation, store `saved: bool` on the model. Set it when the save succeeds and call `timed_toast` every frame. The toast clears the flag after two seconds. Call `clock_spinner` while the save is pending.
+For a save confirmation, store `saved: bool` on the model. Set it when the save succeeds and call `timed_toast` every frame. The toast clears the flag after two seconds.
 
 ```odin
 ui.timed_toast(root.ui, th, bf.sub(app.id, "saved"), &app.saved, "Saved", 2 * time.Second, .Success)
 ```
 
-These helpers request redraws while a timer is waiting or a spinner is running. If the host schedules its own wakeups, use `tooltip`, `toast` and `spinner` to control timing from the application loop.
+A pending tooltip or a visible timed toast requests frames until its timer expires. If the host schedules its own wakeups, use `tooltip`, `toast` and `spinner` to control timing from the application loop.
 
 ## Contributing
 

@@ -24,13 +24,13 @@ Filters match suffixes without regard to case. Folders stay visible. Press Enter
 
 ## Directory listings
 
-The default `os_lister` reads the directory synchronously. It puts folders first, follows directory symlinks and sorts names case-insensitively. Listings stop at 4,096 entries. To show dotfiles, set `p.lister.show_hidden = true` after initialization.
+The default `os_lister` reads the directory before `start` returns. Its `poll` call collects the result immediately. It puts folders first, follows directory symlinks and sorts names case-insensitively. Listings stop at 4,096 entries. To show dotfiles, set `p.lister.show_hidden = true` after initialization.
 
 Use `os_places(allocator)` for shortcuts to Home, Downloads, Desktop and the system root. When Home can't be resolved, only the root remains. The caller owns the returned paths.
 
 ### Background scans
 
-For slow disks or virtual filesystems, supply a `Lister` to `init`. A [Weave](https://github.com/hectormiguel1/weave) worker can handle the scan. Wake the UI thread when results arrive so the next frame polls the listing.
+For slow disks or virtual filesystems, pass a custom `Lister` to `init`. Have `start` queue the scan on a worker and return a token right away. When the scan finishes, [wake the UI thread](https://github.com/hectormiguel1/bifrost/tree/main/desktop#requesting-a-frame) so the next frame polls the result. [Weave](https://github.com/hectormiguel1/weave) can run the job.
 
 - `start(user, dir, allocator, show_hidden)` starts the scan and returns a token. Allocate jobs and result data with the supplied allocator.
 - `poll(user, token)` reports whether the scan has finished. On completion, ownership of the `List_Result` passes to the picker.
