@@ -5,6 +5,7 @@ import "bifrost:edit"
 import bft "bifrost:text"
 import "core:fmt"
 import "core:strconv"
+import "core:time"
 
 Field :: struct {
 	label, placeholder, hint: string,
@@ -314,4 +315,32 @@ toggle_switch :: proc(parent: bf.Element, th: Theme, id: u64, text: string, valu
 	bf.div(track, {width = 14, height = 14, radius = 7, bg = fade(c.on_accent if value^ else c.text, dim)})
 	if text != "" do bf.label(row, text)
 	return row
+}
+
+// Keep the hit target fixed while the thumb moves. Zero duration snaps.
+animated_switch :: proc(
+	parent: bf.Element, th: Theme, id: u64, text: string, value: ^bool,
+	style := bf.Style{}, duration := 160 * time.Millisecond,
+) -> bf.Element {
+	c := th.colors
+	row, dim := option_row(parent, th, id, style, flag = value)
+	p := bf.animate(parent.ui, id, 1 if value^ else 0, duration)
+	thumb := bf.frame_new(parent.ui, Switch_Thumb)
+	thumb^ = {2 + 14*p, fade(mix(c.text, c.on_accent, p), dim)}
+	bf.div(row, {
+		width = 32, height = 18, radius = 9, bg = fade(mix(c.outline, c.accent, p), dim),
+		paint = paint_thumb, user = thumb,
+	})
+	if text != "" do bf.label(row, text)
+	return row
+}
+
+@(private) Switch_Thumb :: struct {
+	x: f32,
+	color: bf.Color,
+}
+
+@(private) paint_thumb :: proc(canvas: bf.Canvas, user: rawptr) {
+	thumb := cast(^Switch_Thumb)user
+	bf.quad(canvas, {thumb.x, 2, 14, 14}, thumb.color, 7)
 }

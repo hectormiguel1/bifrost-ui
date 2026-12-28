@@ -8,7 +8,7 @@ For focus or layout bugs, show the order of clicks and keystrokes. A short view 
 
 ## Send a patch
 
-Start a branch from `main` and keep the change focused. Discuss public API changes in an issue first. For a bug fix, add a test that fails on the old code. For documentation, check the links and run any examples you change.
+Branch from `next` and open your pull request against `next`. We merge release changes into `main` by pull request. Discuss public API changes in an issue first. For a bug fix, add a test that fails on the old code. For documentation, check the links and run any examples you change.
 
 We welcome AI-generated code, documentation and bug reports. If you submit a patch, you're responsible for it. Review the entire diff, run the tests yourself and be ready to explain your choices, including what happens on failure and who owns any new resources. We may review unverified patches more closely or decline them pending validation.
 

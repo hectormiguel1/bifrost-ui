@@ -15,20 +15,12 @@ timed_toast :: proc(
 	ui: ^bf.UI, th: Theme, id: u64, open: ^bool, message: string, duration: time.Duration,
 	tone := Tone.Neutral, side := Side.Top, style := bf.Style{},
 ) -> (actions: bf.Element, visible: bool) {
-	return timed_toast_at(ui, th, id, open, message, duration, time.tick_now(), tone, side, style)
-}
-
-@(private)
-timed_toast_at :: proc(
-	ui: ^bf.UI, th: Theme, id: u64, open: ^bool, message: string, duration: time.Duration, now: time.Tick,
-	tone: Tone, side: Side, style: bf.Style,
-) -> (actions: bf.Element, visible: bool) {
 	wait, _ := bf.keep(ui, bf.sub(id, "timing.toast"), Wait)
 	if !open^ {
 		wait.armed = false
 		return
 	}
-	if elapsed_since(wait, now) >= duration {
+	if elapsed_since(wait, ui.frame_time) >= duration {
 		open^, wait.armed = false, false
 		return
 	}
@@ -40,7 +32,7 @@ timed_toast_at :: proc(
 // for another frame while the period is positive.
 clock_spinner :: proc(parent: bf.Element, th: Theme, size: f32 = 20, period := time.Second, tone := Tone.Accent, style := bf.Style{}) -> bf.Element {
 	if period > 0 do bf.notify(parent.ui)
-	return spinner(parent, th, spin_phase(time.tick_now(), period), size, tone, style)
+	return spinner(parent, th, spin_phase(parent.ui.frame_time, period), size, tone, style)
 }
 
 @(private)
@@ -54,17 +46,12 @@ spin_phase :: proc(now: time.Tick, period: time.Duration) -> f32 {
 // Shows the tooltip once the pointer has rested on id for delay. Leaving id restarts the wait.
 // A pending wait asks for the next frame, and a shown tooltip does not.
 hover_tooltip :: proc(ui: ^bf.UI, th: Theme, id: u64, text: string, delay := 500 * time.Millisecond, style := bf.Style{}) {
-	hover_tooltip_at(ui, th, id, text, delay, time.tick_now(), style)
-}
-
-@(private)
-hover_tooltip_at :: proc(ui: ^bf.UI, th: Theme, id: u64, text: string, delay: time.Duration, now: time.Tick, style: bf.Style) {
 	wait, _ := bf.keep(ui, bf.sub(id, "timing.hover"), Wait)
 	if text == "" || !tooltip_hovered(ui, id) {
 		wait.armed = false
 		return
 	}
-	if elapsed_since(wait, now) < delay {
+	if elapsed_since(wait, ui.frame_time) < delay {
 		bf.notify(ui)
 		return
 	}

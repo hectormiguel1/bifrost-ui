@@ -11,7 +11,7 @@ Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormi
 Use the [Odin version in this repository](odin-version.txt) with its matching SDK, GLFW 3 and a Vulkan driver. On macOS, install MoltenVK. Clone the library with its Bifröst submodule so your app and the widgets use the same Odin types.
 
 ```sh
-git clone --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
+git clone --branch next --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
 mkdir mixer
 cd mixer
 ```
@@ -50,7 +50,7 @@ view :: proc(root: bf.Element, model: rawptr) {
 	box := ui.card(page, th, {width = 340})
 	ui.text_field(box, th, bf.sub(app.id, "name"), &app.name, {label = "Name", placeholder = "Untitled"})
 	ui.slider(box, th, bf.sub(app.id, "volume"), &app.volume, {range = {0, 100}, snap = 1})
-	ui.checkbox(box, th, bf.sub(app.id, "mute"), "Mute", &app.mute)
+	ui.animated_switch(box, th, bf.sub(app.id, "mute"), "Mute", &app.mute)
 	bf.mount(box, app, summary)
 }
 
@@ -72,11 +72,11 @@ Type a name, then drag the slider. The view builds the live controls on each upd
 
 When you update the library, run `git submodule update --init --recursive` inside `bifrost-ui` to get the matching Bifröst revision.
 
-For a client-drawn title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. See [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/main/desktop/sdl).
+For a client-drawn title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. See [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/next/desktop/sdl).
 
 ## How the packages fit
 
-The mixer imports Bifröst as `bf` for input, layout and rendering, and Bifröst UI as `ui` for the controls. Your application owns the model. If a worker has new data, [wake the desktop loop](https://github.com/hectormiguel1/bifrost/tree/main/desktop#requesting-a-frame) and apply the result on the UI thread.
+The mixer imports Bifröst as `bf` for input, layout and rendering, and Bifröst UI as `ui` for the controls. Your application owns the model. If a worker has new data, [wake the desktop loop](https://github.com/hectormiguel1/bifrost/tree/next/desktop#requesting-a-frame) and apply the result on the UI thread.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/figures/stack.light@2x.png">
@@ -157,7 +157,7 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 | For | Start with |
 | --- | --- |
 | Buttons and toolbars | [`button`, `icon_button`, `segmented_button`, `toolbar`](button.odin) |
-| Forms | [`text_field`, `number_stepper`, `checkbox`](input.odin), [`slider`](slider.odin), [`color_picker`](color.odin) |
+| Forms | [`text_field`, `number_stepper`, `checkbox`, `animated_switch`](input.odin), [`slider`](slider.odin), [`color_picker`](color.odin) |
 | Text | [`paragraph`](paragraph.odin), [`selectable_paragraph`, `text_area`](area.odin) |
 | Menus and search | [`dropdown`, `combobox`, `context_menu`, `command_palette`](dropdown.odin) |
 | Navigation and layout | [`tab_bar`, `split_pane`, `studio`](layout.odin), [`workbench_view`, `inspector_view`](workbench.odin) |
@@ -223,7 +223,7 @@ For the browser above, start each record's `revision` at 1 and increment it when
 
 The revision covers only the content your row builder emits. Include any external inputs that change the result, such as a number format, custom colors or column widths. Omit `revision` or return zero to run the builder on every visit. Selection, focus and scrolling stay live in either case.
 
-For larger views, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/main/docs/views.md#mount-a-widget-model) around the parts that change together. Keep editors and scroll containers outside that builder or in their own child widgets. A builder that uses frame memory or kept state runs again on the next visit. Use `bf.set_state(root.ui, widget.id)` to force a rebuild when a hash would otherwise match.
+For larger views, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/next/docs/views.md#mount-a-widget-model) around the parts that change together. Keep editors and scroll containers outside that builder or in their own child widgets. A builder that uses frame memory or kept state runs again on the next visit. Use `bf.set_state(root.ui, widget.id)` to force a rebuild when a hash would otherwise match.
 
 ### Navigation and commands
 
@@ -267,11 +267,13 @@ Widget handlers run before callbacks supplied in `style`. An event handled by th
 
 ### Animation and timers
 
+Toggle **Mute** in the mixer. The value changes on click, and the thumb slides to its new position over 160 ms. Clicking again reverses the slide from its current position. The switch keeps the same hit area throughout. Pass `duration = 0` for reduced motion or use `ui.toggle_switch` for an instant change.
+
 While a save is in progress, call `ui.clock_spinner(box, th)` from the mixer view. It turns once per second and requests the next frame. Stop building it when the save finishes. To synchronize several indicators, calculate one phase from 0 to 1 and pass it to each `ui.spinner`.
 
-For custom motion, [animate a value over time](https://github.com/hectormiguel1/bifrost#animating-a-widget). Read the clock in the view so cached widgets around the animation can reuse their content. For keyframes, [`ui.curve_eval`](curve.odin) samples a sorted set of keys with linear or cubic interpolation. Your app advances the playhead.
+For custom motion, [`bf.animate`](https://github.com/hectormiguel1/bifrost/tree/next#animating-a-widget) moves a value toward a target. Switches, spinners, tooltips and toasts share the timestamp in `root.ui.frame_time`. For keyframes, [`ui.curve_eval`](curve.odin) samples a sorted set of keys with linear or cubic interpolation. Your app advances the playhead.
 
-To add a delayed hint to the mixer, import `"core:time"` and place this call after the checkbox. Use the same ID as the control.
+To add a delayed hint to the mixer, import `"core:time"` and place this call after the switch. Use the same ID as the control.
 
 ```odin
 ui.hover_tooltip(root.ui, th, bf.sub(app.id, "mute"), "Silence audio", 500 * time.Millisecond)

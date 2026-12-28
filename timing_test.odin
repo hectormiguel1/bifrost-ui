@@ -13,7 +13,8 @@ at :: proc(d: time.Duration) -> time.Tick {
 @(private = "file")
 toast_frame :: proc(gui: ^bf.UI, open: ^bool, now: time.Tick) -> bool {
 	_ = test_page(gui)
-	_, visible := timed_toast_at(gui, dark_theme(), 7, open, "Saved", 2 * time.Second, now, .Success, .Top, {})
+	gui.frame_time = now
+	_, visible := timed_toast(gui, dark_theme(), 7, open, "Saved", 2 * time.Second, .Success)
 	bf.finish(gui)
 	return visible
 }
@@ -72,7 +73,8 @@ clock_spinner_asks_for_frames :: proc(t: ^testing.T) {
 hover_frame :: proc(gui: ^bf.UI, now: time.Tick) {
 	page := test_page(gui)
 	bf.div(page, {id = 1, width = 300, height = 200})
-	hover_tooltip_at(gui, dark_theme(), 1, "Hint", 500 * time.Millisecond, now, {})
+	gui.frame_time = now
+	hover_tooltip(gui, dark_theme(), 1, "Hint")
 	bf.finish(gui)
 }
 
