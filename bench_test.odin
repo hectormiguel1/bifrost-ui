@@ -4,6 +4,8 @@ import bf "bifrost:."
 import "core:fmt"
 import "core:testing"
 import "core:time"
+import "controls"
+import "overlays"
 
 // Run with -define:UI_BENCH=true to time each workload over 300 frames and print µs per frame.
 // Without it every workload runs two frames, so the suite stays a quick smoke test.
@@ -214,7 +216,7 @@ bench_palette :: proc(t: ^testing.T) {
 	build :: proc(gui: ^bf.UI, d: ^Bench_Data) {
 		test_page(gui)
 		command_palette(gui, dark_theme(), 1, &d.palette_open, d.items, nil)
-		if gui.frame_gen == 1 do edit_set(&bf.kept(gui, 1, Popup).filter, "cm")
+		if gui.frame_gen == 1 do controls.edit_set(&bf.kept(gui, 1, overlays.Popup).filter, "cm")
 	}
 	run(t, "1,000 commands, unchanged query", build, &data)
 }

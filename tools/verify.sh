@@ -19,20 +19,16 @@ tmp=$(mktemp -d "$TMPDIR/bifrost-ui-verify-XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
 run_unit() {
-	for pkg in . picker viewport; do
-		echo "==> test $pkg (tracked memory)"
-		"$ODIN" test "$pkg" $COL -out:"$tmp/t.bin" -vet -strict-style \
-			-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2 \
-			-define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	done
+	echo "==> test tests (all packages, tracked memory)"
+	"$ODIN" test tests $COL -all-packages -out:"$tmp/t.bin" -vet -strict-style \
+		-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2 \
+		-define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 }
 
 run_asan() {
-	for pkg in . picker viewport; do
-		echo "==> test $pkg (ASan)"
-		"$ODIN" test "$pkg" $COL -out:"$tmp/t_asan.bin" -sanitize:address -vet -strict-style \
-			-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2
-	done
+	echo "==> test tests (all packages, ASan)"
+	"$ODIN" test tests $COL -all-packages -out:"$tmp/t_asan.bin" -sanitize:address -vet -strict-style \
+		-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2
 }
 
 run_gpu() {

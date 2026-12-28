@@ -2,6 +2,8 @@
 
 ## 0.1.0-next
 
+- Widgets are grouped [by family](README.md#widgets). Existing applications can keep their `ui` import.
+
 - Added scoped keyboard shortcuts, a menu bar, shortcut recording and a two-pane document dock.
 - Added editable grids, tree tables, a code editor with undo and redo, styled text, Markdown and diff views.
 - Added masked and validated fields, autocomplete, tags, multiple selection, a calendar and 24-hour time entry.

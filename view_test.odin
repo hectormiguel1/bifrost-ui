@@ -4,6 +4,9 @@ import bf "bifrost:."
 import bft "bifrost:text"
 import "core:math"
 import "core:testing"
+import "core"
+import "overlays"
+import ui_text "text"
 
 @(private = "file")
 Hex_Rig :: struct {
@@ -31,9 +34,9 @@ hex_build :: proc(r: ^Hex_Rig) {
 byte_at :: proc(r: ^Hex_Rig, index: int, text := false) -> (x, y: f32) {
 	cols := r.o.columns if r.o.columns > 0 else 16
 	col := f32(index % cols)
-	chars := HEX_ADDRESS + col * 3 + 1
-	if text do chars = HEX_ADDRESS + f32(cols) * 3 + 1 + col + 0.5
-	return HEX_PAD + chars * r.cw, (f32(index / cols) + 0.5) * 24
+	chars := ui_text.HEX_ADDRESS + col * 3 + 1
+	if text do chars = ui_text.HEX_ADDRESS + f32(cols) * 3 + 1 + col + 0.5
+	return ui_text.HEX_PAD + chars * r.cw, (f32(index / cols) + 0.5) * 24
 }
 
 @(test)
@@ -103,12 +106,12 @@ hex_view_shows_rows_and_selects_bytes :: proc(t: ^testing.T) {
 	for _ in 0 ..< 6 do key(gui, .Down)
 	hex_build(&r)
 	testing.expect_value(t, r.sel, [2]int{96, 96})
-	testing.expect_value(t, bf.kept(gui, 1, Hex_State).scroll.y, 48)
+	testing.expect_value(t, bf.kept(gui, 1, ui_text.Hex_State).scroll.y, 48)
 	testing.expect_value(t, shown(gui, "00000060"), 1)
 
 	// The last byte is as far as it goes. Other columns and a base address change the rows.
 	r.count, r.o = 20, {columns = 8, base = 0x1000}
-	bf.kept(gui, 1, Hex_State).scroll.y = 0
+	bf.kept(gui, 1, ui_text.Hex_State).scroll.y = 0
 	hex_build(&r)
 	testing.expect(t, shown(gui, "00001000") == 1 && shown(gui, "00001010") == 1 && shown(gui, "10 11 12 13 ") == 1 && shown(gui, "....") == 1)
 	click_at(gui, byte_at(&r, 10))
@@ -132,7 +135,7 @@ hex_view_shows_rows_and_selects_bytes :: proc(t: ^testing.T) {
 	hex_view(test_page(gui, 800, 300), dark_theme(), 2, r.data[:64], {height = 120})
 	bf.finish(gui)
 	click_at(gui, byte_at(&r, 5))
-	testing.expect_value(t, bf.kept(gui, 2, Hex_State).sel, [2]int{5, 5})
+	testing.expect_value(t, bf.kept(gui, 2, ui_text.Hex_State).sel, [2]int{5, 5})
 	testing.expect_value(t, r.sel, [2]int{0, -1})
 }
 
@@ -150,14 +153,14 @@ log_index_finds_each_match_at_every_scroll :: proc(t: ^testing.T) {
 	for e, i in entries do if e.text == "keep" do append(&keep, i)
 	for top in ([]f32{0, 24 * 50, 24 * 150, 24 * 1000}) {
 		for height in ([]f32{0, 96, 1000}) {
-			v := View{h = height}
+			v := core.View{h = height}
 			v.scroll.y = top
-			x := Log_Ctx{entries = entries, th = dark_theme()}
-			fold_set(&x.filter, "keep")
-			x.n = log_scan(&x, &gui, &v, height, 24)
+			x := ui_text.Log_Ctx{entries = entries, th = dark_theme()}
+			overlays.fold_set(&x.filter, "keep")
+			x.n = ui_text.log_scan(&x, &gui, &v, height, 24)
 			testing.expect_value(t, x.n, len(keep))
 			for k in 0 ..< x.n {
-				testing.expectf(t, log_index(&x, k) == keep[k], "top %v height %v: row %d is entry %d", top, height, k, keep[k])
+				testing.expectf(t, ui_text.log_index(&x, k) == keep[k], "top %v height %v: row %d is entry %d", top, height, k, keep[k])
 			}
 		}
 	}
@@ -207,7 +210,7 @@ log_view_filters_and_follows :: proc(t: ^testing.T) {
 	for len(r.entries) < 100 do append(&r.entries, Log_Entry{.Info, "tick"})
 	r.o = {follow = true}
 	scroll :: proc(gui: ^bf.UI, id: u64) -> f32 {
-		return bf.kept(gui, id, View).scroll.y
+		return bf.kept(gui, id, core.View).scroll.y
 	}
 	bf.keep_drop(gui, 1)
 	log_build(&r)
@@ -243,7 +246,7 @@ code_view_numbers_and_marks_lines :: proc(t: ^testing.T) {
 	lines: [300]string
 	build :: proc(gui: ^bf.UI, lines: []string, o: Code) {
 		page := test_page(gui)
-		for &line, i in lines do line = fstr(gui, "line %d", i) if i > 0 else "\tfirst"
+		for &line, i in lines do line = core.fstr(gui, "line %d", i) if i > 0 else "\tfirst"
 		view := o
 		view.height = 110
 		code_view(page, dark_theme(), 1, lines, view)
@@ -269,7 +272,7 @@ code_view_numbers_and_marks_lines :: proc(t: ^testing.T) {
 	// The wheel scrolls it, and no lines is no trouble.
 	bf.dispatch(&gui, {kind = .Scroll, x = 100, y = 40, dy = -10})
 	build(&gui, lines[:], {})
-	testing.expect_value(t, bf.kept(&gui, 1, View).scroll.y, 360)
+	testing.expect_value(t, bf.kept(&gui, 1, core.View).scroll.y, 360)
 	testing.expect(t, shown(&gui, "1") == 0 && shown(&gui, "18") == 1 && shown(&gui, "line 17") == 1)
 	build(&gui, nil, {})
 	testing.expect(t, has(&gui, 1) && shown(&gui, "1") == 0)
@@ -329,7 +332,7 @@ hex_view_pulls_a_retained_selection_onto_a_shorter_buffer :: proc(t: ^testing.T)
 	defer delete(short)
 	hex_view(test_page(&gui), dark_theme(), 1, long)
 	bf.finish(&gui)
-	st := bf.kept(&gui, 1, Hex_State)
+	st := bf.kept(&gui, 1, ui_text.Hex_State)
 	st.pivot, st.at = 60, 63
 	hex_view(test_page(&gui), dark_theme(), 1, short)
 	bf.finish(&gui)

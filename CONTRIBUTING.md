@@ -14,6 +14,12 @@ We welcome AI-generated code, documentation and bug reports. If you submit a pat
 
 Include the commands you ran, the results and anything you couldn't check in the pull request.
 
+## Where to put a widget
+
+Start with the [widget families](README.md#widgets). Keep the implementation and its input tests together. A widget can use a lower-level package directly. Importing the root `ui` package from a family would create a cycle.
+
+For a new public control, export its name and option types in [aliases.odin](aliases.odin) so existing applications can use it through `ui`. Put tests that need several families at the root.
+
 ## Testing
 
 Use the [pinned Odin SDK](odin-version.txt). Set `ODIN` if the compiler is outside your path.

@@ -85,7 +85,7 @@ To deliver results from a worker, copy the mounted widget's `target` on the UI t
   <img src="docs/figures/stack@2x.png" width="100%" alt="Your Odin application calls ui, picker and viewport, which build on Bifröst through -collection:bifrost=vendor/bifrost. Optional Weave tasks handle background I/O and async Lister jobs.">
 </picture>
 
-The root package contains the [widgets](#widgets). Import [`picker`](picker/README.md) for file dialogs or [`viewport`](viewport/README.md) for mesh rendering, camera controls and picking. A custom `picker.Lister` can run directory scans in the background with [Weave](https://github.com/hectormiguel1/weave).
+The root `ui` package gives you all the [widget families](#widgets) through one import. In a file that only builds a tree, you can import `data "bifrost_ui:data"` and call `data.tree_view`. Both imports use the same theme, selection and row callback types. Import [`picker`](picker/README.md) for file dialogs or [`viewport`](viewport/README.md) for mesh rendering, camera controls and picking. A custom `picker.Lister` can run directory scans in the background with [Weave](https://github.com/hectormiguel1/weave).
 
 ## Themes and style overrides
 
@@ -105,7 +105,7 @@ ui.button(row, th, bf.sub(app.id, "delete"), "Delete", .Danger, {width = 120, ra
 ui.button(row, th, bf.sub(app.id, "clear"), "Clear", .Ghost, {bg = ui.CLEAR})
 ```
 
-See [theme.odin](theme.odin) for the color tones, button variants and style merge rules.
+See [the theme definitions](core/theme.odin) for the color tones, button variants and style merge rules.
 
 ![Light theme widget gallery with brand accent, open modal dialog and toast notification.](docs/gallery-light.png)
 
@@ -156,25 +156,20 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 
 ## Widgets
 
-| For | Start with |
+| Package | Start with |
 | --- | --- |
-| Buttons and toolbars | [`button`, `icon_button`, `segmented_button`, `toolbar`](button.odin) |
-| Forms | [`text_field`, `password_field`, `number_stepper`, `checkbox`, `animated_switch`](input.odin), [`slider`](slider.odin), [`color_picker`](color.odin) |
-| Validation and choices | [`validated_field`, `autocomplete_field`, `tag_input_field`, `multi_select_field`](forms.odin) |
-| Dates and times | [`calendar`, `time_field`](calendar.odin) |
-| Text | [`paragraph`](paragraph.odin), [`selectable_paragraph`, `text_area`](area.odin), [`rich_text`, `markdown_view`](rich.odin) |
-| Menus and search | [`dropdown`, `combobox`, `context_menu`, `command_palette`](dropdown.odin) |
-| Commands | [`commands_scope`, `menu_bar`, `shortcut_recorder`](commands.odin) |
-| Page history and steps | [`navigation_bar`, `wizard_stepper`, `carousel`](navigation.odin) |
-| Documents | [`document_tabs`, `dock_area`](dock.odin), [`code_editor`](editor.odin), [`diff_view`](rich.odin) |
-| Navigation and layout | [`tab_bar`, `split_pane`, `studio`](layout.odin), [`workbench_view`, `inspector_view`](workbench.odin) |
-| Panels and overlays | [`card`, `panel`, `scroll_view`](surface.odin), [`dialog`, `sheet`, `toast`](overlay.odin), [timed feedback](timing.odin) |
-| Feedback | [`popover`, `notification_center`](navigation.odin), [`circular_progress`, `skeleton`](plot.odin) |
-| Large datasets | [`list_view`, `tree_view`](tree.odin), [`data_table`, `keyed_table`](table.odin), [`data_grid`, `tree_table`](grid.odin) |
-| Images and collections | [`asset_grid`, `image_viewer`, `reorderable_list`](asset.odin) |
-| Charts and graphs | [`chart`, `node_editor`](plot.odin) |
-| Inspecting files | [`hex_view`](hex.odin), [`code_view`](code.odin), [`log_view`](log.odin) |
-| Animation editors | [`timeline`](timeline.odin), [`transport_bar`](transport.odin), [`curve_plot`](curve.odin) |
+| [core](core/) | `dark_theme`, `light_theme`, `row`, `column`, `fill` |
+| [controls](controls/) | `button`, `toolbar`, `text_field`, `password_field`, `number_stepper`, `checkbox`, `animated_switch`, `slider`, `color_picker` |
+| [forms](forms/) | `validated_field`, `autocomplete_field`, `tag_input_field`, `multi_select_field`, `calendar`, `time_field` |
+| [layout](layout/) | `tab_bar`, `split_pane`, `studio` |
+| [navigation](navigation/) | `navigation_bar`, `wizard_stepper`, `carousel`, `popover`, `notification_center` |
+| [overlays](overlays/) | `panel`, `dialog`, `sheet`, `toast`, `hover_tooltip`, `dropdown`, `combobox`, `context_menu`, `command_palette` |
+| [commands](commands/) | `commands_scope`, `menu_bar`, `shortcut_recorder` |
+| [data](data/) | `list_view`, `tree_view`, `data_table`, `keyed_table`, `data_grid`, `tree_table` |
+| [text](text/) | `paragraph`, `selectable_paragraph`, `text_area`, `rich_text`, `markdown_view`, `code_editor`, `diff_view`, `hex_view`, `code_view`, `log_view` |
+| [workspace](workspace/) | `document_tabs`, `dock_area`, `workbench_view`, `inspector_view`, `asset_grid`, `image_viewer`, `reorderable_list` |
+| [charts](charts/) | `chart`, `node_editor`, `circular_progress`, `skeleton` |
+| [animation](animation/) | `timeline`, `transport_bar`, `curve_plot` |
 
 Build children in the elements returned by a container. For example, `split_pane` returns `first, second` and `panel` returns `body, actions, open`. Check `open` before populating a collapsible panel.
 
@@ -291,7 +286,7 @@ Toggle **Mute** in the mixer. The value changes on click, and the thumb slides t
 
 While a save is in progress, call `ui.clock_spinner(box, th)` from the mixer view. It turns once per second and requests the next frame. Stop building it when the save finishes. To synchronize several indicators, calculate one phase from 0 to 1 and pass it to each `ui.spinner`.
 
-For custom motion, [`bf.animate`](https://github.com/hectormiguel1/bifrost/tree/next#animating-a-widget) moves a value toward a target. Switches, spinners, tooltips and toasts share the timestamp in `root.ui.frame_time`. For keyframes, [`ui.curve_eval`](curve.odin) samples a sorted set of keys with linear or cubic interpolation. Your app advances the playhead.
+For custom motion, [`bf.animate`](https://github.com/hectormiguel1/bifrost/tree/next#animating-a-widget) moves a value toward a target. Switches, spinners, tooltips and toasts share the timestamp in `root.ui.frame_time`. For keyframes, [`ui.curve_eval`](animation/curve.odin) samples a sorted set of keys with linear or cubic interpolation. Your app advances the playhead.
 
 To add a delayed hint to the mixer, import `"core:time"` and place this call after the switch. Use the same ID as the control.
 

@@ -3,6 +3,8 @@ package ui
 import bf "bifrost:."
 import "bifrost:edit"
 import "core:testing"
+import "core"
+import "overlays"
 
 @(private = "file")
 Dialog_Rig :: struct {
@@ -47,7 +49,7 @@ dialog_shrinks_and_clips_in_a_small_window :: proc(t: ^testing.T) {
 	testing.expect_value(t, rect_of(gui, 4).h, control_height(dark_theme()))
 	// The clipped lines are reached by the wheel.
 	bf.dispatch(gui, {kind = .Scroll, x = 150, y = body.y + 10, dy = -2})
-	testing.expect_value(t, bf.kept(gui, bf.sub(2, Part.Body), bf.Scroll).y, 72)
+	testing.expect_value(t, bf.kept(gui, bf.sub(2, core.Part.Body), bf.Scroll).y, 72)
 
 	// With room the card takes its width, or the caller's, and stays centered.
 	for c in ([]struct {size, want: f32}{{0, 480}, {360, 360}}) {
@@ -193,11 +195,11 @@ toast_snackbar_and_tooltip_float_over_a_live_page :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.hits, Hits{1, 1})
 	click(gui, 3)
 	testing.expect_value(t, r.hits, Hits{2, 3})
-	click(gui, bf.sub(2, Part.Close))
+	click(gui, bf.sub(2, core.Part.Close))
 	testing.expect(t, !r.top && r.bottom)
 	toast_build(&r)
 	testing.expect(t, !has(gui, 2) && !has(gui, 3) && has(gui, 4))
-	click(gui, bf.sub(4, Part.Close))
+	click(gui, bf.sub(4, core.Part.Close))
 	toast_build(&r)
 	testing.expect(t, !r.bottom && !has(gui, 4))
 
@@ -268,7 +270,7 @@ panel_collapses_and_small_surfaces_measure :: proc(t: ^testing.T) {
 	gui := &r.gui
 	th := dark_theme()
 	panel_build(&r)
-	testing.expect(t, r.kept_open && has(gui, 10) && has(gui, bf.sub(1, Part.Body)), "a panel starts open, and its body scrolls")
+	testing.expect(t, r.kept_open && has(gui, 10) && has(gui, bf.sub(1, core.Part.Body)), "a panel starts open, and its body scrolls")
 	testing.expect(t, !r.caller_open && r.caller.ui == nil, "the caller's flag closes the second")
 	testing.expect(t, r.bare.ui != nil && r.bare_actions.ui == nil && has(gui, 12), "no title, no title bar")
 	open_h := rect_of(gui, 1).h
@@ -278,8 +280,8 @@ panel_collapses_and_small_surfaces_measure :: proc(t: ^testing.T) {
 	glassy, _ := quad_of(gui.quads, rect_of(gui, 1))
 	testing.expect_value(t, glassy.color, th.colors.glass)
 
-	click(gui, bf.sub(1, Part.Toggle))
-	click(gui, bf.sub(2, Part.Toggle))
+	click(gui, bf.sub(1, core.Part.Toggle))
+	click(gui, bf.sub(2, core.Part.Toggle))
 	panel_build(&r)
 	testing.expect(t, !r.kept_open && r.kept.ui == nil && !has(gui, 10) && has(gui, 11), "collapsed: the title bar and its actions stay")
 	testing.expect(t, rect_of(gui, 1).h < open_h && rect_of(gui, 1).h == row_height(th) + 4)
@@ -326,7 +328,7 @@ panel_collapses_and_small_surfaces_measure :: proc(t: ^testing.T) {
 		{{kind = .Key_Down, ctrl = true}, false, false},
 		{{kind = .Text}, false, false},
 	}) {
-		testing.expectf(t, shield(nil, 0, c.ev) == c.glass && shield_keys(nil, 0, c.ev) == c.keys, "%v", c.ev)
+		testing.expectf(t, overlays.shield(nil, 0, c.ev) == c.glass && overlays.shield_keys(nil, 0, c.ev) == c.keys, "%v", c.ev)
 	}
 }
 
@@ -378,13 +380,13 @@ popup_menu_opens_from_a_callback_and_modal_card_fits_its_box :: proc(t: ^testing
 	testing.expect(t, body.h > 0 && body.h < 300 && body.w == 200 && footer.y >= body.y + body.h)
 	testing.expect(t, near(footer.y + footer.h, 32 + 150) && ok.y + ok.h <= 182 && ok.x + ok.w <= 200)
 	bf.dispatch(gui, {kind = .Scroll, x = 100, y = body.y + 5, dy = -1})
-	testing.expect_value(t, bf.kept(gui, bf.sub(4, Part.Body), bf.Scroll).y, 36)
+	testing.expect_value(t, bf.kept(gui, bf.sub(4, core.Part.Body), bf.Scroll).y, 36)
 
 	// The menu shows under the rectangle it was opened with, takes the keys, and gives the focus back.
 	testing.expect(t, !r.open)
 	click(gui, 1)
 	menu_build(&r)
-	panel, more := rect_of(gui, bf.sub(5, Part.Panel)), rect_of(gui, 1)
+	panel, more := rect_of(gui, bf.sub(5, core.Part.Panel)), rect_of(gui, 1)
 	testing.expect(t, r.open && panel.x == more.x && panel.y == more.y + more.h)
 	key(gui, .End) // the last option is disabled, so the one before it
 	key(gui, .Enter)
@@ -479,7 +481,7 @@ disabled_controls_in_a_dialog_keep_the_focus_inside :: proc(t: ^testing.T) {
 	defer edit.destroy(&r.text)
 	gui := &r.gui
 	edit.insert(&r.text, "fixed")
-	targets := [?]u64{6, 7, 8, bf.sub(12, Part.Plane), bf.sub(12, Part.Hue), 9, 10, 11, 13}
+	targets := [?]u64{6, 7, 8, bf.sub(12, core.Part.Plane), bf.sub(12, core.Part.Hue), 9, 10, 11, 13}
 	for target in targets {
 		r.open = true
 		r.color = {1, 0, 0, 1}
@@ -515,7 +517,7 @@ live_controls_in_a_dialog_answer_a_press :: proc(t: ^testing.T) {
 	defer bf.destroy(&r.gui)
 	defer edit.destroy(&r.text)
 	gui := &r.gui
-	targets := [?]u64{6, 8, bf.sub(12, Part.Plane), bf.sub(12, Part.Hue), 9, 10, 11, 13}
+	targets := [?]u64{6, 8, bf.sub(12, core.Part.Plane), bf.sub(12, core.Part.Hue), 9, 10, 11, 13}
 	for target in targets {
 		r.open = true
 		r.color = {1, 0, 0, 1}
@@ -535,7 +537,7 @@ live_controls_in_a_dialog_answer_a_press :: proc(t: ^testing.T) {
 overlay_focus_without_layers_takes_nothing :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	overlay_focus(&gui, 7)
+	overlays.overlay_focus(&gui, 7)
 	testing.expect_value(t, gui.state.focused, u64(0))
 }
 

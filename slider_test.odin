@@ -4,6 +4,8 @@ import bf "bifrost:."
 import "bifrost:input"
 import "core:math"
 import "core:testing"
+import "controls"
+import "core"
 
 // One slider 200 wide at the top left, so x / 200 is the value, and a range slider under it.
 @(private = "file")
@@ -319,7 +321,7 @@ key_that_finds_a_lost_drag_only_cancels_it :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.n, 2)
 	testing.expect_value(t, r.phases[1], Phase.Cancel)
 
-	track := bf.sub(2, Part.Item, u64(Transport_Part.Track))
+	track := bf.sub(2, core.Part.Item, u64(Transport_Part.Track))
 	for k in ([]input.Key{.Space, .Right}) {
 		build(&r)
 		r.actions = 0
@@ -346,7 +348,7 @@ range_slider_handles_id_previously_used_by_curve :: proc(t: ^testing.T) {
 	point(&gui, .Move, 200, 80)
 	point(&gui, .Down, 200, 80)
 	point(&gui, .Up, 200, 80)
-	testing.expect_value(t, bf.kept(&gui, 1, Drag).part, 2)
+	testing.expect_value(t, bf.kept(&gui, 1, controls.Drag).part, 2)
 
 	lo, hi := 0.25, 0.75
 	range_slider(test_page(&gui, 400, 300), th, 1, &lo, &hi, {key_step = 0.125})

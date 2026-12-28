@@ -2,6 +2,7 @@ package ui
 
 import bf "bifrost:."
 import "core:testing"
+import "core"
 
 @(test)
 scroll_thumb_paints_and_drags_across_frames :: proc(t: ^testing.T) {
@@ -47,7 +48,7 @@ scroll_thumb_does_not_select_rows :: proc(t: ^testing.T) {
 	testing.expect(t, len(gui.nodes) < 40)
 	click_at(&gui, 196, 50)
 	testing.expect_value(t, cursor, -1)
-	r := bf.kept(&gui, 42, Rows)
+	r := bf.kept(&gui, 42, core.Rows)
 	testing.expect(t, near(r.scroll.y, 9950))
 	point(&gui, .Down, 196, 50)
 	key(&gui, .Escape)
