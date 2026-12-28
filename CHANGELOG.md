@@ -16,21 +16,4 @@
 
 ## 0.1.0 · 2026-12-27
 
-Initial public release built on [Bifröst](https://github.com/hectormiguel1/bifrost) 0.1.1.
-
-### Root `ui` package
-
-- Light and dark themes, compact spacing and per-widget style overrides.
-- Layouts for application windows, split panes and floating tool panels.
-- Text and numeric inputs, sliders, color controls, menus, dialogs and notifications.
-- Virtualized tables, trees and lists, plus timelines, curves and viewers for code, logs and binary data.
-
-### `picker` package
-
-- Reusable open-file, save-file and directory picker usable as a standalone modal (`view`) or embedded inside an app dialog (`card_view`).
-- Pluggable `Lister` interface for synchronous or background directory loading, plus a built-in `os_lister` and `os_places`.
-
-### `viewport` package
-
-- Offscreen Vulkan 3D mesh renderer (`Context`, `Renderer`, `Stage`) drawing into Bifröst image slots with `Basic` and `Portrait` lighting, RGBA8/BGRA8 and BC1/BC2/BC3 texture uploads and descriptor caching.
-- Renderer-independent perspective and orthographic `Camera`, `f64` screen-space `picking`, and unified Orbit, Fly and Top input `Controller`.
+The first release includes themed controls, layouts, virtualized lists and tables, a [file picker](picker/README.md) and a [3D viewport](viewport/README.md). It uses [Bifröst](https://github.com/hectormiguel1/bifrost) 0.1.1.

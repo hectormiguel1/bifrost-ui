@@ -1,24 +1,22 @@
 # Bifröst UI
 
-Bifröst UI provides desktop controls, a file picker and a 3D viewport for [Bifröst](https://github.com/hectormiguel1/bifrost) applications written in Odin. Build a view from your model on each requested frame. The toolkit keeps focus, scroll positions and other interaction state between frames.
+Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormiguel1/bifrost). Use it to build a settings panel, browse a large table or put an inspector beside a live 3D scene.
 
-[Quick start](#quick-start) · [Stack](#how-the-packages-fit) · [Themes and styles](#themes-and-style-overrides) · [Layers and overlays](#layers-and-overlays) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Studio layout](#studio-layout) · [Verify](#verify-a-checkout) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [File picker](picker/README.md) · [3D viewport](viewport/README.md) · [Changelog](CHANGELOG.md)
 
 ![Dark theme widget gallery built with Bifröst UI, showing buttons, inputs, color picker, alerts, data table and an open dropdown menu.](docs/gallery-dark.png)
 
 ## Quick start
 
-Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use [Bifröst 1e9bd90](https://github.com/hectormiguel1/bifrost/commit/1e9bd90580af83e81607212777e1d556236c0f9c), the version pinned in `vendor/bifrost`.
+Use the [Odin version in this repository](odin-version.txt) with its matching SDK, GLFW 3 and a Vulkan driver. On macOS, install MoltenVK. Clone the library with its Bifröst submodule so your app and the widgets use the same Odin types.
 
 ```sh
 git clone --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
-cd bifrost-ui
-tools/verify.sh unit
+mkdir mixer
+cd mixer
 ```
 
-After pulling changes, run `git submodule update --init --recursive` to update the pinned dependency. Use the same Bifröst checkout for your app and the widget library so their Odin types match.
-
-This mixer keeps its controls live and caches the volume label. Save it as `main.odin` in a separate application directory.
+Save this as `main.odin` in the new directory.
 
 ```odin
 package main
@@ -63,63 +61,48 @@ main :: proc() {
 }
 ```
 
-The model gets its ID once. Each control derives a stable ID from it with `bf.sub`. Typing a name leaves the volume summary unchanged, so `bf.mount` can skip its builder. Moving the slider or toggling Mute changes the hash. The controls stay outside the cached subtree so their input handlers always see the current state.
-
-If you cloned `bifrost-ui` beside your application directory, run this command from the application directory.
+Run the mixer from that directory.
 
 ```sh
 odin run . -collection:bifrost=../bifrost-ui/vendor/bifrost -collection:bifrost_ui=../bifrost-ui
 ```
 
-Call `ui.layers` once per frame on the root element before adding widgets. It returns the page container and sets up the overlay stack above it.
+Try typing a name, then drag the slider. Only the slider and Mute change the summary, so those are the two values in `summary_hash`. Bifröst can skip `summary` while you type. Each control gets a stable ID from `bf.sub`.
 
-For a title bar drawn by Bifröst, replace the desktop import with `import desktop "bifrost:desktop/sdl"` and add `decorations = .Client` to the window options. SDL3 handles drag and resize gestures, including on Wayland. The widget code stays the same. See the [SDL3 setup and example](https://github.com/hectormiguel1/bifrost/tree/1e9bd90580af83e81607212777e1d556236c0f9c/desktop/sdl).
+When you update the library, run `git submodule update --init --recursive` inside `bifrost-ui` to get the matching Bifröst revision.
+
+For a custom title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. See [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/main/desktop/sdl).
 
 ## How the packages fit
 
-In an MVVM app, pass the view model to the view and let handlers call its commands. When data arrives outside input dispatch, update the model on the UI thread and call `bf.notify`. The next frame checks each mounted model's hash. Bifröst does not watch properties in the background. See [how Bifröst builds a frame](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/architecture.md).
+Bifröst handles input, layout and rendering. Your model owns the values you want to edit. When new data arrives from a worker, update the model on the UI thread and call `bf.notify` to request a frame.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/figures/stack.light@2x.png">
   <img src="docs/figures/stack@2x.png" width="100%" alt="Your Odin application calls ui, picker and viewport, which build on Bifröst through -collection:bifrost=vendor/bifrost. Optional Weave tasks handle background I/O and async Lister jobs.">
 </picture>
 
-Import the packages you need with the same two collections.
-
-| Package | Depends on | Role |
-| --- | --- | --- |
-| `ui` (root) | [Bifröst](https://github.com/hectormiguel1/bifrost), Odin `base:` and `core:` | Themes, controls, layouts, overlays, virtualized tables/trees/logs, timeline and curve editor |
-| [`picker`](picker/README.md) | `ui`, Bifröst, Odin `base:` and `core:` | Reusable open-file, save-file and folder picker with a pluggable `Lister` |
-| [`viewport`](viewport/README.md) | Bifröst, `vendor:vulkan`, Odin `base:` and `core:` | Offscreen Vulkan 3D mesh renderer, camera, `f64` picking and Orbit/Fly/Top controller |
-| [`examples/showcase`](examples/showcase/main.odin) | `ui`, Bifröst offscreen Vulkan path | Renders the dark gallery, light gallery and studio workspace to 1440x900 PNGs |
-
-For background tasks that should not block the UI thread, such as async directory scans behind a custom `picker.Lister` or parallel file loads, pair Bifröst UI with [Weave](https://github.com/hectormiguel1/weave).
+The root package contains the [widgets](#widgets). Import [`picker`](picker/README.md) for file dialogs or [`viewport`](viewport/README.md) for mesh rendering, camera controls and picking. A custom `picker.Lister` can run directory scans in the background with [Weave](https://github.com/hectormiguel1/weave).
 
 ## Themes and style overrides
 
-Create a `Theme` value and pass it to your widgets. To style one panel differently, copy the theme and change the fields you need. The examples below show individual calls you can use inside a view.
+Start with `ui.dark_theme()` or `ui.light_theme()`. To give one panel a different accent and tighter spacing, make a compact copy of the mixer theme.
 
 ```odin
-th := ui.dark_theme()           // or ui.light_theme()
-th.colors.accent = bf.rgb(0x7C4DFF)
-th.radii.medium = 2
-dense := ui.compact(th)         // smaller controls and 75% spacing
+dense := ui.compact(app.theme)
+dense.colors.accent = bf.rgb(0x7C4DFF)
+dense.radii.medium = 2
+ui.panel(page, dense, bf.sub(app.id, "layers"), "Layers", {style = {width = 260}})
 ```
 
-`Tone` names semantic colors (`Neutral`, `Accent`, `Success`, `Warning`, `Danger`, `Info`) returned by `ui.tone_color(th, tone)`. `Variant` selects button styling (`Flat`, `Filled`, `Tonal`, `Outlined`, `Danger`, `Ghost`).
-
-For widgets that accept a `bf.Style`, pass it directly or through the options struct. Nonzero fields override the defaults. Use the constants below to clear a default.
+A zero style field keeps the widget default. To remove a default, use `ui.NONE` for the border width, `ui.SQUARE` for the corner radius or `ui.CLEAR` for the background. For example, these buttons share a row but override different defaults.
 
 ```odin
 ui.button(row, th, bf.sub(app.id, "delete"), "Delete", .Danger, {width = 120, radius = ui.SQUARE, bold = true})
 ui.button(row, th, bf.sub(app.id, "clear"), "Clear", .Ghost, {bg = ui.CLEAR})
-ui.panel(side, th, bf.sub(app.id, "layers"), "Layers", {style = {width = 260, bg = th.colors.canvas}})
 ```
 
-- `ui.NONE` (`-1`) clears a default `border_width`.
-- `ui.SQUARE` (`-1`) clears a default corner `radius`.
-- `ui.CLEAR` is a transparent color that counts as set, preventing a default fill.
-- `ui.button_style(th, variant)` and `ui.style_merge(base, over)` let custom widgets reuse the same merge rules.
+See [theme.odin](theme.odin) for the color tones, button variants and style merge rules.
 
 ![Light theme widget gallery with brand accent, open modal dialog and toast notification.](docs/gallery-light.png)
 
@@ -170,35 +153,23 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 
 ## Widgets
 
-| File | Widgets and helpers |
+| For | Start with |
 | --- | --- |
-| `theme.odin` | `Theme`, `dark_theme`, `light_theme`, `compact`, `control_height`, `row_height`, `tone_color`, `style_merge`, `NONE`, `SQUARE`, `CLEAR` |
-| `surface.odin` | `surface`, `card`, `glass`, `panel`, `divider`, `badge`, `pill`, `status_banner`, `empty_state`, `progress_bar`, `spinner`, `tooltip`, `scroll_view` |
-| `paragraph.odin` | `paragraph`, `paragraph_clamped` |
-| `area.odin` | `text_area`, `selectable_paragraph` |
-| `timing.odin` | `timed_toast`, `hover_tooltip`, `clock_spinner` |
-| `button.odin` | `button`, `flat_button`, `filled_button`, `tonal_button`, `outlined_button`, `icon_button`, `toggle_button`, `segmented_button`, `split_button`, `chip`, `action_row`, `toolbar`, `icon` |
-| `input.odin` | `text_field`, `search_bar`, `number_stepper`, `vec_row`, `prop_row`, `path_row`, `checkbox`, `radio`, `toggle_switch` |
-| `dropdown.odin` | `dropdown` (`select_menu`), `combobox`, `popup_menu`, `context_menu`, `command_palette` |
-| `slider.odin` | `slider`, `range_slider`, `slider_paint` |
-| `color.odin` | `color_swatch`, `color_picker`, `hsv_to_rgb`, `rgb_to_hsv` |
-| `layout.odin` | `row`, `column`, `spacer`, `fill`, `FLEX_BASIS`, `scaffold`, `app_bar`, `tab_bar` (`Tabs`), `nav_rail`, `tab_view`, `breadcrumbs`, `expansion_tile`, `accordion`, `drawer`, `side_sheet`, `bottom_sheet`, `split_pane`, `pager`, `studio` |
-| `table.odin` | `data_table`, `keyed_table` |
-| `workbench.odin` | `workbench_view`, `inspector_view` |
-| `tree.odin` | `tree_view`, `list_view`, `list_tile`, `property_grid` |
-| `overlay.odin` | `layers`, `layer`, `sheet`, `dialog`, `modal_card`, `toast`, `snackbar` |
-| `transport.odin` | `transport_bar`, `transport_buttons`, `transport_track`, `transport_clock`, `transport_time` |
-| `timeline.odin` | `timeline` (multi-lane clips, zero-length key markers and `lane_head` slots) |
-| `curve.odin` | `curve_plot`, `curve_eval` |
-| `hex.odin` | `hex_view` |
-| `log.odin` | `log_view` |
-| `code.odin` | `code_view` |
+| Buttons and toolbars | [`button`, `icon_button`, `segmented_button`, `toolbar`](button.odin) |
+| Forms | [`text_field`, `number_stepper`, `checkbox`](input.odin), [`slider`](slider.odin), [`color_picker`](color.odin) |
+| Text | [`paragraph`](paragraph.odin), [`selectable_paragraph`, `text_area`](area.odin) |
+| Menus and search | [`dropdown`, `combobox`, `context_menu`, `command_palette`](dropdown.odin) |
+| Navigation and layout | [`tab_bar`, `split_pane`, `studio`](layout.odin), [`workbench_view`, `inspector_view`](workbench.odin) |
+| Panels and overlays | [`card`, `panel`, `scroll_view`](surface.odin), [`dialog`, `sheet`, `toast`](overlay.odin), [timed feedback](timing.odin) |
+| Large datasets | [`list_view`, `tree_view`](tree.odin), [`data_table`, `keyed_table`](table.odin) |
+| Inspecting files | [`hex_view`](hex.odin), [`code_view`](code.odin), [`log_view`](log.odin) |
+| Animation editors | [`timeline`](timeline.odin), [`transport_bar`](transport.odin), [`curve_plot`](curve.odin) |
 
 Build children in the elements returned by a container. For example, `split_pane` returns `first, second` and `panel` returns `body, actions, open`. Check `open` before populating a collapsible panel.
 
 `data_table`, `tree_view`, `list_view`, `hex_view`, `log_view` and `code_view` build the visible rows plus a small margin for scrolling. Pass a fixed `height` or leave it zero to fill a bounded parent. In the latter case, the first paint measures the available height for the next frame.
 
-Widgets keep internal UI state (open popups, active drags, scroll positions, cursors, split ratios, tree expansion) under their ID. Pass explicit pointers in options (`Split.ratio`, `Tree.expanded`, `List.cursor`, `Table.cursor`, `Panel.collapsed`, `Hex.selection`, `Timeline.view`) when the application owns that state.
+By default, widgets remember scroll positions, open panels and tree expansion by ID. To save a workspace across launches, keep those values in your model and pass pointers such as `Split.ratio`, `Tree.expanded` and `Panel.collapsed`.
 
 ## Reusable editor views
 
@@ -251,7 +222,7 @@ The command palette caches its ranking separately. Editing the query or searchab
 
 Selection, focus and scrolling stay live. A row that needs frame-local state can rebuild even if the revision matches. See the [row tests](row_cache_test.odin) for sorting, filtering and updating one record.
 
-For a larger group, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/1e9bd90580af83e81607212777e1d556236c0f9c/docs/views.md#mount-a-widget-model). Call `bf.notify` on the UI thread when new data arrives. To force a rebuild even when the hash is unchanged, pass the UI pointer and the mounted model's ID to `bf.set_state`.
+For a larger group, [mount a widget model](https://github.com/hectormiguel1/bifrost/blob/main/docs/views.md#mount-a-widget-model). Call `bf.notify` on the UI thread when new data arrives. To force a rebuild even when the hash is unchanged, pass the UI pointer and the mounted model's ID to `bf.set_state`.
 
 ### Navigation and commands
 
@@ -309,39 +280,11 @@ ui.timed_toast(root.ui, th, bf.sub(app.id, "saved"), &app.saved, "Saved", 2 * ti
 
 These helpers request redraws while a timer is waiting or a spinner is running. If the host schedules its own wakeups, use `tooltip`, `toast` and `spinner` to control timing from the application loop.
 
-## Platform support
+## Contributing
 
-| Target | Verification |
-| --- | --- |
-| Linux x86-64 | Tracked-memory unit tests, AddressSanitizer tests, live Vulkan `viewport` tests and offscreen PNG renders |
-| Windows x86-64 | Cross-target `odin check -vet -strict-style` for `ui`, `picker`, `viewport` and `examples/showcase` |
-| macOS Apple Silicon | Cross-target `odin check -vet -strict-style` for `ui`, `picker`, `viewport` and `examples/showcase` |
+[Hector R.](https://github.com/hectormiguel1) designed the widget library and directed its development. Language models generated the code with his engineering feedback and review.
 
-Windows and macOS coverage is limited to type checking.
-
-## Verify a checkout
-
-```sh
-tools/verify.sh unit
-tools/verify.sh asan
-tools/verify.sh gpu
-tools/verify.sh platforms
-tools/verify.sh bench
-tools/verify.sh all
-```
-
-- `unit` runs tracked-memory tests with `-vet -strict-style` for root `ui`, `picker` and `viewport` without a display.
-- `asan` runs the same three suites under AddressSanitizer.
-- `gpu` runs live Vulkan tests in `viewport` with `VIEWPORT_GPU=1` and one test thread.
-- `platforms` compiles strict cross-target checks for `linux_amd64`, `windows_amd64` and `darwin_arm64`.
-- `bench` runs the `-o:speed` frame benchmarks in `bench_test.odin`.
-- `all` runs `unit`, `asan`, `gpu` and `platforms`. Set `ODIN` if the pinned compiler is not the default `odin` on `PATH`.
-
-## Development and contributions
-
-[Hector R.](https://github.com/hectormiguel1) designed Bifröst UI's architecture, made the engineering decisions and guided development through review and feedback. Large language models generated the code under his direction.
-
-We welcome human-written, AI-assisted and AI-generated contributions, including bug reports, tests, documentation and code. The [contribution guide](CONTRIBUTING.md) explains how to report a problem, run checks and submit a change.
+If a widget misbehaves, a small view that reproduces it helps. See [Contributing](CONTRIBUTING.md) for bug reports, tests and pull requests.
 
 ## License
 
