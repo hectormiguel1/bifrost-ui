@@ -4,11 +4,14 @@ import bf "bifrost:."
 import bft "bifrost:text"
 
 Hex :: struct {
-	selection: ^[2]int, // first and last selected byte; empty when the last is before the first. nil keeps it inside.
+	selection: ^[2]int, // inclusive byte range. Last below first means empty.
+	cursor:    ^int,    // optional active byte. Write an offset to jump, or -1 to clear.
 	base:      int,     // address of the first byte
 	columns:   int,     // bytes per row; 0 is 16, at most 256
 	height:    f32,     // 0 fills the parent
 	style:     bf.Style,
+	on_select: proc(user: rawptr, sel: [2]int), // optional; called when the user changes the selection, never for the caller's own writes
+	user:      rawptr,                          // passed to on_select
 }
 
 @(private) HEX_PAD :: f32(8)
@@ -20,19 +23,24 @@ Hex :: struct {
 	using view: View,
 	sel:        [2]int,
 	pivot, at:  int, // where the selection started and where it ends now
+	reveal:     bool,
+	seen:       [2]int, // the selection the view last wrote or read; a different one came from the caller
 }
 
 @(private) Hex_Ctx :: struct {
-	ui:    ^bf.UI,
-	data:  []u8,
-	base:  int, // address of the first byte
-	st:    ^Hex_State,
-	sel:   ^[2]int,
-	el:    bf.Element,
-	th:    Theme,
-	cols:  int,
+	ui:        ^bf.UI,
+	data:      []u8,
+	base:      int, // address of the first byte
+	st:        ^Hex_State,
+	sel:       ^[2]int,
+	cursor:    ^int,
+	el:        bf.Element,
+	th:        Theme,
+	cols:      int,
 	built_scroll, left: f32,
 	cw, row_h: f32, // character advance and row height
+	on_select: proc(user: rawptr, sel: [2]int),
+	user:      rawptr,
 }
 
 @(private) Hex_Row :: struct {
@@ -41,16 +49,18 @@ Hex :: struct {
 }
 
 // Bytes as an address, hex pairs and text, in monospace. Only rows in view are built. Click or
-// drag to select, Shift click to extend; arrows move the selection and Shift arrows grow it.
+// drag to select, Shift click to extend. Arrows move the cursor by byte or row, PageUp and PageDown
+// by a view, Home and End to the ends of its row, Ctrl+Home and Ctrl+End to the ends of the data.
+// Shift extends the selection with any of them.
 hex_view :: proc(parent: bf.Element, th: Theme, id: u64, data: []u8, o := Hex{}) -> bf.Element {
 	ui, c := parent.ui, th.colors
 	st, created := bf.keep(ui, id, Hex_State)
-	if created do st.sel = {0, -1}
+	if created do st.sel, st.seen = {0, -1}, {0, -1}
 	// A buffer that shrank pulls the retained pivot and end onto its last byte.
 	last := max(len(data) - 1, 0)
 	st.pivot, st.at = min(st.pivot, last), min(st.at, last)
 	x := bf.frame_new(ui, Hex_Ctx)
-	x^ = {ui = ui, data = data, base = o.base, st = st, th = th, row_h = row_height(th) - 4}
+	x^ = {ui = ui, data = data, base = o.base, st = st, th = th, row_h = row_height(th) - 4, on_select = o.on_select, user = o.user, cursor = o.cursor}
 	x.sel = o.selection if o.selection != nil else &st.sel
 	x.cols = clamp(o.columns if o.columns > 0 else 16, 1, 256) // bounds the row buffers
 	s := style_merge({bg = c.inset, fg = c.text, font_size = th.font.body, focus = c.accent}, o.style)
@@ -59,9 +69,41 @@ hex_view :: proc(parent: bf.Element, th: Theme, id: u64, data: []u8, o := Hex{})
 	s.focusable = true
 	hook(ui, &s, x, on_event = hex_event)
 	if s.disabled do inert_disabled(&s)
+	// A selection the caller wrote since the last build: its end becomes the cursor, shown before this build.
+	previous := st.at if st.seen[1] >= st.seen[0] else -1
+	if o.cursor != nil && o.cursor^ != previous && x.sel^ == st.seen {
+		at := clamp(o.cursor^, -1, len(data) - 1)
+		x.sel^ = {max(0, at), at}
+	}
+	if x.sel^ != st.seen {
+		st.pivot, st.at = clamp(x.sel[0], 0, last), clamp(max(x.sel[1], x.sel[0]), 0, last) // empty keeps the cursor on its first byte
+		st.seen, st.reveal = x.sel^, true
+	}
+	if o.cursor != nil do o.cursor^ = st.at if x.sel[1] >= x.sel[0] && len(data) > 0 else -1
+	if st.reveal && len(data) > 0 {
+		h := o.height if o.height > 0 else s.height
+		if h <= 0 do h = st.view.h // fills the parent: the height the last paint measured
+		if h > 0 && h <= max(f32) {
+			hex_reveal(st, x.cols, x.row_h, h)
+			st.reveal = false
+		}
+	}
 	x.el = view_list(parent, id, &st.view, (len(data) + x.cols - 1) / x.cols, x.row_h, o.height, hex_row, x, s)
 	x.built_scroll = st.scroll.y - s.padding.top
 	return x.el
+}
+
+// Scrolls the least that shows the cursor's row in a viewport h high.
+@(private) hex_reveal :: proc(st: ^Hex_State, cols: int, row_h, h: f32) {
+	top := f32(st.at / cols) * row_h
+	st.scroll.y = clamp(st.scroll.y, top + row_h - h, top)
+}
+
+// Rows a page moves by, as bytes: the viewport height in rows, at least one row.
+@(private) hex_page :: proc(x: ^Hex_Ctx) -> int {
+	rows := f64(bf.bounds(x.el).h) / f64(x.row_h)
+	if !finite(rows) || rows < 1 do return x.cols
+	return int(min(rows, f64(len(x.data)))) * x.cols
 }
 
 @(private) hex_row :: proc(row: bf.Element, index: int, user: rawptr) {
@@ -122,21 +164,29 @@ hex_view :: proc(parent: bf.Element, th: Theme, id: u64, data: []u8, o := Hex{})
 		if ev.kind == .Down && !ev.shift do st.pivot = i
 		st.at = i
 	case .Key_Down:
-		if len(x.data) == 0 || ev.ctrl || ev.alt || ev.super do return false
-		step: int
+		// Ctrl only changes Home and End, which jump to the ends of the data.
+		if len(x.data) == 0 || ev.alt || ev.super || (ev.ctrl && ev.key != .Home && ev.key != .End) do return false
+		at, last := st.at, len(x.data) - 1
 		#partial switch ev.key {
-		case .Left:  step = -1
-		case .Right: step = 1
-		case .Up:    step = -x.cols
-		case .Down:  step = x.cols
+		case .Left:      at -= 1
+		case .Right:     at += 1
+		case .Up:        at -= x.cols
+		case .Down:      at += x.cols
+		case .Page_Up:   at -= hex_page(x)
+		case .Page_Down: at += hex_page(x)
+		case .Home:      at = 0 if ev.ctrl else at - at % x.cols
+		case .End:       at = last if ev.ctrl else min(at - at % x.cols + x.cols - 1, last)
 		case: return false
 		}
-		st.at = clamp(st.at + step, 0, len(x.data) - 1)
+		st.at = clamp(at, 0, last)
 		if !ev.shift do st.pivot = st.at
-		top := f32(st.at / x.cols) * x.row_h
-		st.scroll.y = clamp(st.scroll.y, top + x.row_h - bf.bounds(x.el).h, top)
+		if h := bf.bounds(x.el).h; h > 0 do hex_reveal(st, x.cols, x.row_h, h)
 	case: return false
 	}
-	x.sel^ = {min(st.pivot, st.at), max(st.pivot, st.at)}
+	next := [2]int{min(st.pivot, st.at), max(st.pivot, st.at)}
+	changed := next != x.sel^
+	x.sel^, st.seen = next, next
+	if x.cursor != nil do x.cursor^ = st.at
+	if changed && x.on_select != nil do x.on_select(x.user, next)
 	return true
 }

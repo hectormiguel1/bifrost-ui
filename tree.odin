@@ -11,6 +11,7 @@ TREE_INDENT :: f32(14)
 @(private) View :: struct {
 	scroll: bf.Scroll,
 	h:      f32,
+	follow: bool, // log_view was following its last entry
 }
 
 @(private) view_measure :: proc(c: bf.Canvas, user: rawptr) {
@@ -74,6 +75,9 @@ TREE_INDENT :: f32(14)
 	press:    proc(owner: rawptr, row: int, ev: bf.Event) -> bool, // true takes the press
 	pointer:  proc(owner: rawptr),                                 // before a pointer event reads rows
 	render:   bf.List_Row,
+	revision: Row_Revision,
+	revision_user: rawptr,
+	row_key: Row_Key,
 	owner:    rawptr,
 	th:       Theme,
 	disabled: bool,
@@ -161,7 +165,19 @@ TREE_INDENT :: f32(14)
 	}
 	if multi && index == c.cursor^ && bf.focused(c.ui) == c.id do s.border, s.border_width = col.accent, 1
 	if c.disabled do s.disabled, s.fg = true, col.text // keep caller cells disabled without double-dimming fg
-	c.render(bf.div(row, s), index, c.owner)
+	body := bf.div(row, s)
+	if c.revision != nil {
+		if rev := c.revision(c.revision_user, index); rev != 0 {
+			if c.row_key != nil do rev = bf.hash_values(c.row_key(c.revision_user, index), rev)
+			id := bf.sub(c.id, "ui.row", u64(index))
+			m, _ := bf.keep(c.ui, id, Row_Build)
+			m^ = {index, rev, c.render, c.owner}
+			bf.component(body, id, build_row, m, row_revision)
+			m.owner = nil // A table context is valid only for the current frame.
+			return
+		}
+	}
+	c.render(body, index, c.owner)
 }
 
 @(private) rows_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
@@ -171,7 +187,10 @@ TREE_INDENT :: f32(14)
 	#partial switch ev.kind {
 	case .Move:
 		r.hover = rows_at(c, ev.y)
-		if c.quick && rows_ok(c, r.hover) do c.cursor^, r.last_cursor = r.hover, r.hover
+		if c.quick && rows_ok(c, r.hover) {
+			c.cursor^, r.last_cursor = r.hover, r.hover
+			if c.moved != nil do c.moved(c.owner, r.hover)
+		}
 	case .Down:
 		// A press on an interactive child bubbles here without capturing the list.
 		if ev.button != .Primary || !bf.captured(c.ui, id) do return false
@@ -259,11 +278,32 @@ list_tile :: proc(
 	return
 }
 
+// A nonzero revision opts a row into reuse. Change it whenever the row's
+// content, identity, columns or styling changes. Return zero for a live row.
+// Only the row contents are reused. Selection, hover and scrolling stay live.
+Row_Revision :: #type proc(user: rawptr, row: int) -> u64
+
+@(private) Row_Build :: struct {
+	index:    int,
+	revision: u64,
+	render:   bf.List_Row,
+	owner:    rawptr,
+}
+
+@(private) build_row :: proc(parent: bf.Element, m: ^Row_Build) {
+	m.render(parent, m.index, m.owner)
+}
+
+@(private) row_revision :: proc(m: ^Row_Build) -> u64 {
+	return m.revision
+}
+
 List :: struct {
 	cursor:     ^int,   // the selected row; nil keeps it inside
 	selected:   []bool, // one flag per row turns on multi-select
 	activate:   proc(user: rawptr, row: int), // Enter or a double click
 	user:       rawptr, // for render and activate
+	revision:   Row_Revision,
 	height:     f32,    // 0 fills the parent, or style.height when that is set
 	row_height: f32,    // 0 is the theme's
 	quick:      bool,   // the pointer moves the cursor and one click activates
@@ -284,6 +324,7 @@ list_view :: proc(parent: bf.Element, th: Theme, id: u64, count: int, render: bf
 	c^ = {
 		r = r, count = count, row_h = o.row_height, cursor = o.cursor, selected = o.selected,
 		activate = o.activate, render = render, owner = o.user, quick = o.quick,
+		revision = o.revision, revision_user = o.user,
 	}
 	return rows(parent, th, id, c, o.height, o.style)
 }

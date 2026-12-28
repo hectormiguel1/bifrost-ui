@@ -4,6 +4,7 @@ import bf "bifrost:."
 import "bifrost:edit"
 import "base:intrinsics"
 import "core:simd"
+import "core:slice"
 import "core:unicode/utf8"
 
 // A choice in a dropdown, a menu or the command palette.
@@ -14,6 +15,8 @@ Option :: struct {
 	disabled:  bool,
 	separator: bool,   // a rule; label is ignored
 	checked:   bool,
+	description: string,
+	category:    string,
 }
 
 Menu :: struct {
@@ -25,6 +28,7 @@ Menu :: struct {
 	user:        rawptr,
 	open:        ^bool,    // the open flag: set it to open, and a pick or Escape clears it; nil keeps it inside. dropdown, combobox and split_button open under their trigger; context_menu opens at the pointer
 	style:       bf.Style, // of the trigger
+	fuzzy:       bool, // rank command palette options by subsequence score
 }
 
 // Options from plain labels, in frame memory.
@@ -45,7 +49,10 @@ options :: proc(ui: ^bf.UI, labels: []string) -> []Option {
 	armed_item:  int, // the option the press landed on; a rebuild that puts another under the row disarms it
 }
 
+@(private) Ranked_Option :: struct {index, score: int}
+
 @(private) Popup_Ctx :: struct {
+	ranked: []Ranked_Option,
 	using rc: Rows_Ctx,
 	p:        ^Popup,
 	menu:     u64, // the popup's id; rc.id is the list's
@@ -59,7 +66,7 @@ options :: proc(ui: ^bf.UI, labels: []string) -> []Option {
 	picked:   ^int,
 	filter:   ^edit.Edit, // the popup's search text, or a combobox's own text
 	field:    bool,       // a combobox: its field keeps the focus and takes the picked label
-	o:        Menu,
+		o:        Menu,
 }
 
 // What a trigger needs to open its popup. p is the popup's state, kept by the trigger for its paint.
@@ -146,6 +153,7 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 		return c
 	}
 	c.slots = bf.frame_slice(ui, int, len(items))
+	if o.fuzzy do c.ranked = bf.frame_slice(ui, Ranked_Option, len(items))
 	popup_filter(c)
 	c.built = bf.frame_slice(ui, int, c.count)
 	copy(c.built, c.visible)
@@ -159,13 +167,62 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 	f: Fold_Needle
 	fold_set(&f, needle)
 	n := 0
-	for item, i in c.items {
-		if f.n > 0 && (item.separator || !fold_contains(item.label, &f)) do continue
-		c.slots[n] = i
-		n += 1
+	if c.o.fuzzy && f.n > 0 {
+		entries := c.ranked
+		for item, i in c.items {
+			if item.separator do continue
+			best, matched := fuzzy_score(needle, item.label)
+			if item.description != "" {
+				if score, ok := fuzzy_score(needle, item.description); ok && (!matched || score > best) do best, matched = score, true
+			}
+			if item.category != "" {
+				if score, ok := fuzzy_score(needle, item.category); ok && (!matched || score > best) do best, matched = score, true
+			}
+			if matched {
+				entries[n] = {i, best}
+				n += 1
+			}
+		}
+		slice.sort_by(entries[:n], proc(a, b: Ranked_Option) -> bool {
+			if a.score != b.score do return a.score > b.score
+			return a.index < b.index
+		})
+		for e, i in entries[:n] do c.slots[i] = e.index
+	} else {
+		for item, i in c.items {
+			if f.n > 0 && (item.separator || !fold_contains(item.label, &f)) do continue
+			c.slots[n], n = i, n + 1
+		}
 	}
 	c.visible, c.count = c.slots[:n], n
 	popup_cursor(c)
+}
+
+@(private)
+fuzzy_score :: proc(query, candidate: string) -> (int, bool) {
+	qi, score, previous, run := 0, 0, -2, 0
+	for ci := 0; ci < len(candidate) && qi < len(query); ci += 1 {
+		if fold_byte(candidate[ci]) != fold_byte(query[qi]) do continue
+		score += 10
+		if ci == 0 do score += 16
+		if ci == qi do score += 8
+		if ci == previous + 1 {
+			run += 1
+			score += 12 + min(run, 4) * 2
+		} else {
+			run = 0
+			if ci > 0 && palette_word_boundary(candidate[ci - 1]) do score += 14
+			if previous >= 0 do score -= min(ci - previous - 1, 12)
+		}
+		previous, qi = ci, qi + 1
+	}
+	if qi < len(query) do return 0, false
+	return score - min(len(candidate) - len(query), 40), true
+}
+
+@(private)
+palette_word_boundary :: proc(c: u8) -> bool {
+	return c == ' ' || c == '\t' || c == '/' || c == '\\' || c == '_' || c == '-' || c == '.' || c == ':' || c == '('
 }
 
 // The cursor stays on a row that exists after the items or the search change.
@@ -340,7 +397,7 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 	case .Text:
 		if !c.o.search || ev.codepoint < ' ' do return false
 		bytes, n := utf8.encode_rune(ev.codepoint)
-		edit.insert(c.filter, string(bytes[:n]))
+		if edit.insert(c.filter, string(bytes[:n])) && c.o.fuzzy do c.p.cursor = -1
 		popup_filter(c)
 		return true
 	case .Key_Down:
@@ -349,6 +406,7 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 			return true
 		}
 		if ev.key == .Backspace && c.o.search {
+			if c.o.fuzzy && len(edit.value(c.filter)) > 0 do c.p.cursor = -1
 			edit.backspace(c.filter)
 			popup_filter(c)
 			return true
@@ -385,6 +443,8 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 		tone := col.muted if item.tone == .Neutral else tone_color(c.th, item.tone)
 		bf.label(cell, item.detail, {fg = fade(tone, ink.a), font_size = c.th.font.caption})
 	}
+	if item.description != "" do bf.label(cell, item.description, {shrink = 1, clip = true, fg = fade(col.muted, ink.a), font_size = c.th.font.caption})
+	if item.category != "" do bf.label(cell, item.category, {shrink = 1, clip = true, fg = fade(col.muted, ink.a), font_size = c.th.font.caption})
 }
 
 // Where a w by h box goes for an anchor: under it, above it when there is no room, inside the viewport.
@@ -590,6 +650,7 @@ command_palette :: proc(
 ) -> bool {
 	m := o
 	m.search, m.open = true, open
+	m.fuzzy = true
 	if m.placeholder == "" do m.placeholder = "Type a command"
 	if m.max_rows == 0 do m.max_rows = 10
 	return popup_build(popup(ui, th, id, commands, picked, m), centered = true)

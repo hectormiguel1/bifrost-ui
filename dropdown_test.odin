@@ -571,6 +571,51 @@ command_palette_width_stays_positive_in_an_empty_viewport :: proc(t: ^testing.T)
 }
 
 @(test)
+command_palette_fuzzy_ranks_maps_selection_and_restores_focus :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	open, picked := false, 1
+	items := []Option{
+		{label = "Gamma"},
+		{label = "Giant Map", category = "Sources"},
+		{label = "Alpha"},
+	}
+	root := test_page(&gui)
+	button(root, dark_theme(), 88, "Return focus")
+	bf.finish(&gui)
+	click(&gui, 88)
+	build_palette :: proc(gui: ^bf.UI, open: ^bool, items: []Option, picked: ^int) {
+		button(test_page(gui), dark_theme(), 88, "Return focus")
+		command_palette(gui, dark_theme(), 89, open, items, picked, {width = 410})
+		bf.finish(gui)
+	}
+	build_palette(&gui, &open, items, &picked)
+	open = true
+	build_palette(&gui, &open, items, &picked)
+	testing.expect_value(t, rect_of(&gui, bf.sub(89, Part.Panel)).w, f32(410))
+	type(&gui, "gma")
+	key(&gui, .Enter)
+	testing.expect(t, !open && picked == 1)
+	open = true
+	build_palette(&gui, &open, items, &picked)
+	type(&gui, "gma")
+	key(&gui, .Down)
+	key(&gui, .Enter)
+	testing.expect(t, !open && picked == 0)
+	open = true
+	build_palette(&gui, &open, items, &picked)
+	type(&gui, "src")
+	key(&gui, .Enter)
+	testing.expect(t, !open && picked == 1)
+	open = true
+	build_palette(&gui, &open, items, &picked)
+	key(&gui, .Escape)
+	build_palette(&gui, &open, items, &picked)
+	testing.expect(t, !open)
+	testing.expect_value(t, bf.focused(&gui), u64(88))
+}
+
+@(test)
 context_menu_receives_secondary_click_over_button :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)

@@ -1,6 +1,7 @@
 package ui
 
 import bf "bifrost:."
+import "bifrost:edit"
 
 Order :: enum {None, Ascending, Descending}
 
@@ -23,6 +24,7 @@ Table :: struct {
 	cell:     proc(user: rawptr, row, col: int) -> string, // a cell's text, borrowed through finish
 	render:   proc(cell: bf.Element, row, col: int, user: rawptr) -> bool, // optional: true when it filled the cell itself
 	filter:   proc(cell: bf.Element, col: int, user: rawptr), // optional: fills a slot under each header
+	revision: Row_Revision, // optional revision of the cells in a row
 	tone:     proc(user: rawptr, row: int) -> Tone, // optional: tints a row
 	cursor:   ^int,   // the keyboard row and the single selection; nil keeps it inside
 	selected: []bool, // one flag per row turns on multi-select
@@ -38,6 +40,7 @@ Table :: struct {
 @(private) Table_Ctx :: struct {
 	using rc: Rows_Ctx,
 	t:        Table,
+	selection: ^u64,
 }
 
 @(private) Sort_Click :: struct {
@@ -48,12 +51,58 @@ Table :: struct {
 // Rows under headers that stay put. Only rows in view are built. The rows take id and the focus:
 // click, Ctrl and Shift click, arrows, Home, End, PageUp, PageDown, Space and Ctrl+A select.
 data_table :: proc(parent: bf.Element, th: Theme, id: u64, t: Table) -> bf.Element {
+	return build_table(parent, th, id, t, nil, nil)
+}
+
+// Keys must be unique and nonzero. Zero denotes no selection.
+Row_Key :: #type proc(user: rawptr, row: int) -> u64
+
+// The caller supplies rows in display order, already filtered and sorted.
+// The selected key survives a filter that temporarily hides its row. The
+// optional search field edits the caller's filter. Table.cursor, if supplied,
+// receives the visible index. Multi-selection is exclusive to data_table.
+keyed_table :: proc(
+	parent: bf.Element, th: Theme, id: u64, t: Table, selection: ^u64, key: Row_Key,
+	filter: ^edit.Edit = nil, filter_id: u64 = 0,
+) -> bf.Element {
+	assert(selection != nil && key != nil && t.selected == nil)
+	if filter != nil {
+		fid := filter_id if filter_id != 0 else bf.sub(id, "filter")
+		text_field(parent, th, fid, filter, {style = {disabled = t.style.disabled}})
+	}
+	return build_table(parent, th, id, t, selection, key)
+}
+
+@(private) build_table :: proc(
+	parent: bf.Element, th: Theme, id: u64, t: Table, selection: ^u64, key: Row_Key,
+) -> bf.Element {
 	ui, c := parent.ui, th.colors
 	assert(t.cell != nil || t.render != nil, "data_table: cell or render is required")
 	r := rows_keep(ui, id)
 	x := bf.frame_new(ui, Table_Ctx)
 	x.t, x.r, x.count, x.cursor, x.selected, x.quick = t, r, t.rows, t.cursor, t.selected, t.quick
 	x.render, x.owner = table_row, x
+	x.revision, x.revision_user = t.revision, t.user
+	if selection != nil {
+		x.row_key, x.selection = key, selection
+		if x.cursor == nil do x.cursor = &r.cursor
+		i := x.cursor^
+		if selection^ == 0 {
+			x.cursor^ = -1
+		} else if i < 0 || i >= t.rows || key(t.user, i) != selection^ {
+			x.cursor^ = -1
+			for row in 0 ..< t.rows {
+				if key(t.user, row) == selection^ {
+					x.cursor^ = row
+					break
+				}
+			}
+		}
+		x.moved = proc(owner: rawptr, row: int) {
+			ctx := cast(^Table_Ctx)owner
+			ctx.selection^ = ctx.row_key(ctx.t.user, row)
+		}
+	}
 	x.activate = proc(owner: rawptr, row: int) {
 		t := &(cast(^Table_Ctx)owner).t
 		if t.activate != nil do t.activate(t.user, row)

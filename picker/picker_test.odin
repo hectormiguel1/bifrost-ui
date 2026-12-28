@@ -238,7 +238,7 @@ save_requires_name_and_escape_cancels :: proc(t: ^testing.T) {
 	log: Result_Log
 	open(&p, "/busy", .Directory, user = &log, on_result = record_result)
 	token := p.token
-	on_cancel(&Footer_Ctx{&p, p.generation}, 0)
+	on_cancel(&Footer_Ctx{&p, p.generation, nil}, 0)
 	testing.expect(t, m.cancelled == token && !p.open && log.called && !log.accepted, "Cancel closes and cancels pending request")
 }
 
@@ -342,9 +342,11 @@ double_click_folder_activation_navigates_once :: proc(t: ^testing.T) {
 	init(&p, 57, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
 	defer destroy(&p)
 	open(&p, "/root", .Directory)
+	m.ready_token = p.token
+	poll(&p)
 	p.entries = make([]Entry, 1, p.allocator)
 	p.entries[0] = owned_entry(p.allocator, "child", "/root/child", true)
-	ctx := Row_Ctx{picker = &p, visible = []int{0}}
+	ctx := Row_Ctx{picker = &p, visible = []int{0}, generation = p.generation}
 	row_activate(&ctx, 0)
 	row_activate(&ctx, 0)
 	testing.expect_value(t, m.dir, "/root/child")
@@ -449,11 +451,13 @@ identity_rows_handle_activation_and_callback_navigation :: proc(t: ^testing.T) {
 	init(&p, 61, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
 	defer destroy(&p)
 	open(&p, "/", .Open_File, user = &log, on_result = reopen_result)
-	ctx := Row_Ctx{picker = &p}
+	ctx := Row_Ctx{picker = &p, generation = p.generation}
 	testing.expect_value(t, filtered_count(&p), 0)
 	row_activate(&ctx, 0)
 	testing.expect_value(t, p.selected, -1)
 
+	m.ready_token = p.token
+	poll(&p)
 	p.entries = make([]Entry, 3, p.allocator)
 	p.entries[0] = owned_entry(p.allocator, "one.txt", "/one.txt", false)
 	p.entries[1] = owned_entry(p.allocator, "child", "/child", true)
@@ -475,8 +479,11 @@ identity_rows_handle_activation_and_callback_navigation :: proc(t: ^testing.T) {
 	testing.expect_value(t, m.dir, "/child")
 	testing.expect_value(t, p.selected, -1)
 
+	m.ready_token = p.token
+	poll(&p)
 	p.entries = make([]Entry, 1, p.allocator)
 	p.entries[0] = owned_entry(p.allocator, "two.dat", "/child/two.dat", false)
+	ctx = Row_Ctx{picker = &p, generation = p.generation} // navigate bumped the generation
 	row_activate(&ctx, 0)
 	testing.expect(t, log.called, "unfiltered file selection calls the result handler")
 	testing.expect_value(t, m.dir, "/")
@@ -634,4 +641,91 @@ filename_enter_opens_the_typed_file_after_row_selection :: proc(t: ^testing.T) {
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Enter})
 	testing.expect(t, result.accepted)
 	testing.expect_value(t, result.path, "/root/b")
+}
+
+@(test)
+card_title_list_height_and_stale_row_activation :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 91, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	open(&p, "/root", .Directory)
+	m.result = {path = strings.clone("/root", p.allocator), entries = make([]Entry, 1, p.allocator)}
+	m.result.entries[0] = owned_entry(p.allocator, "sub", "/root/sub", true)
+	m.ready_token = p.token
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
+	defer bf.destroy(&gui)
+	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme(), title = "Pick folder", list_height = 120)
+	bf.finish(&gui)
+	titled := false
+	for item in gui.items do if item.value == "Pick folder" do titled = true
+	testing.expect(t, titled, "custom card title is built")
+	list := bf.bounds({&gui, gui.indices[bf.sub(p.id, Picker_Part.List)]})
+	testing.expect_value(t, list.h, f32(120))
+
+	// A queued activation from a superseded listing must not navigate.
+	poll(&p)
+	stale := Row_Ctx{&p, ui.dark_theme(), []int{0}, p.generation - 1}
+	row_activate(&stale, 0)
+	testing.expect_value(t, m.dir, "/root")
+	current := Row_Ctx{&p, ui.dark_theme(), []int{0}, p.generation}
+	p.pending = true
+	testing.expect_value(t, row_source(&current, 0), -1)
+	row_activate(&current, 0)
+	testing.expect_value(t, m.dir, "/root")
+	p.pending = false
+	row_activate(&current, 0)
+	testing.expect_value(t, m.dir, "/root/sub")
+}
+
+@(test)
+enter_in_filename_is_ignored_while_listing_is_pending :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 92, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	result: Result_Log
+	open(&p, "/root", .Save_File, user = &result, on_result = record_result)
+	edit.destroy(&p.filename)
+	p.filename, _ = edit.init("new.txt", p.allocator)
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
+	defer bf.destroy(&gui)
+	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	bf.finish(&gui)
+	testing.expect(t, p.pending, "listing is still pending")
+	testing.expect(t, bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 2)))
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Enter})
+	testing.expect(t, p.open && !result.called, "Enter while pending keeps the picker open")
+	m.result = {path = strings.clone("/root", p.allocator)}
+	m.ready_token = p.token
+	poll(&p)
+	choose(&p)
+	testing.expect(t, result.accepted, "choose works once the listing lands")
+}
+
+@(test)
+down_in_path_focuses_list :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 93, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	open(&p, "/root", .Directory)
+	m.result = {path = strings.clone("/root", p.allocator), entries = make([]Entry, 2, p.allocator)}
+	m.result.entries[0] = owned_entry(p.allocator, "a", "/root/a", true)
+	m.result.entries[1] = owned_entry(p.allocator, "b", "/root/b", true)
+	m.ready_token = p.token
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
+	defer bf.destroy(&gui)
+	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	bf.finish(&gui)
+	testing.expect(t, bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 1)))
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Down})
+	testing.expect_value(t, bf.focused(&gui), bf.sub(p.id, Picker_Part.List))
+	testing.expect_value(t, p.selected, 0)
+	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	bf.finish(&gui)
+	testing.expect_value(t, bf.focused(&gui), bf.sub(p.id, Picker_Part.List))
 }

@@ -8,7 +8,7 @@ Desktop widgets, file pickers and a 3D Vulkan viewport for [Bifröst](https://gi
 
 ## Quick start
 
-Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use [Bifröst v0.1.2](https://github.com/hectormiguel1/bifrost/releases/tag/v0.1.2), the version pinned in `vendor/bifrost`.
+Use the [pinned Odin compiler](odin-version.txt) (`dev-2026-12-nightly:709b1cf`) with its matching SDK. Clone with submodules initialized to use [Bifröst f667b97](https://github.com/hectormiguel1/bifrost/commit/f667b97c1e84d219f25fdfd36c1084569f8a1ff5), the version pinned in `vendor/bifrost`.
 
 ```sh
 git clone --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
@@ -60,6 +60,8 @@ odin run . -collection:bifrost=vendor/bifrost -collection:bifrost_ui=vendor/bifr
 ```
 
 Call `ui.layers` once per frame on the root element before adding widgets. It returns the page container and sets up the overlay stack above it.
+
+For a title bar drawn by Bifröst, replace the desktop import with `import desktop "bifrost:desktop/sdl"` and add `decorations = .Client` to the window options. SDL3 handles drag and resize gestures, including on Wayland. The widget code stays the same. See the [SDL3 setup and example](https://github.com/hectormiguel1/bifrost/tree/f667b97c1e84d219f25fdfd36c1084569f8a1ff5/desktop/sdl).
 
 ## How the packages fit
 
@@ -161,7 +163,8 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 | `slider.odin` | `slider`, `range_slider`, `slider_paint` |
 | `color.odin` | `color_swatch`, `color_picker`, `hsv_to_rgb`, `rgb_to_hsv` |
 | `layout.odin` | `row`, `column`, `spacer`, `fill`, `FLEX_BASIS`, `scaffold`, `app_bar`, `tab_bar` (`Tabs`), `nav_rail`, `tab_view`, `breadcrumbs`, `expansion_tile`, `accordion`, `drawer`, `side_sheet`, `bottom_sheet`, `split_pane`, `pager`, `studio` |
-| `table.odin` | `data_table` |
+| `table.odin` | `data_table`, `keyed_table` |
+| `workbench.odin` | `workbench_view`, `inspector_view` |
 | `tree.odin` | `tree_view`, `list_view`, `list_tile`, `property_grid` |
 | `overlay.odin` | `layers`, `layer`, `sheet`, `dialog`, `modal_card`, `toast`, `snackbar` |
 | `transport.odin` | `transport_bar`, `transport_buttons`, `transport_track`, `transport_clock`, `transport_time` |
@@ -176,6 +179,58 @@ Container widgets return the child elements to build into (`scaffold` returns `t
 `data_table`, `tree_view`, `list_view`, `hex_view`, `log_view` and `code_view` build only visible rows. Pass an explicit `height`, or leave it zero to fill a bounded parent (measured on paint, settling on the next frame).
 
 Widgets keep internal UI state (open popups, active drags, scroll positions, cursors, split ratios, tree expansion) under their ID. Pass explicit pointers in options (`Split.ratio`, `Tree.expanded`, `List.cursor`, `Table.cursor`, `Panel.collapsed`, `Hex.selection`, `Timeline.view`) when the application owns that state.
+
+## Reusable editor views
+
+Use `workbench_view` for a list and an inspector. Pass the available width and height, two tab labels and a pointer to the selected tab index. At 760 pixels and above, both slots in `page` are available. Below that width, build only the populated slot. Set `narrow_w` to change the breakpoint and `side_w` to size the sidebar.
+
+`inspector_view` takes a slice of `Form_Row` values. Each row pairs a label with an editor owned by your model. Set `dirty` to enable Apply and Discard, and `busy` to lock the form during a save. The callbacks decide how to commit or revert the draft.
+
+### Keep selection across sorting and filtering
+
+`keyed_table` tracks a record by a unique nonzero key. A filter can hide the record without clearing the selection. Pass an optional `^edit.Edit` for the search field. Your model supplies the matching rows in display order.
+
+```odin
+Record :: struct {
+	id, revision: u64,
+	name: string,
+}
+
+Browser :: struct {
+	visible:  []Record,
+	selected: u64,
+	filter:   edit.Edit,
+}
+
+records_view :: proc(parent: bf.Element, th: ui.Theme, b: ^Browser) {
+	ui.keyed_table(parent, th, 42, {
+		columns = []ui.Column{{title = "Name"}}, rows = len(b.visible), user = b,
+		cell = proc(user: rawptr, row, _: int) -> string {
+			return (cast(^Browser)user).visible[row].name
+		},
+		revision = proc(user: rawptr, row: int) -> u64 {
+			return (cast(^Browser)user).visible[row].revision
+		},
+	}, &b.selected, proc(user: rawptr, row: int) -> u64 {
+		return (cast(^Browser)user).visible[row].id
+	}, &b.filter)
+}
+```
+
+Keep `Browser` and its visible rows alive through event dispatch. Recompute `visible` from `edit.value(&b.filter)` before building the table and call `edit.destroy(&b.filter)` on teardown.
+
+### Reuse unchanged cells
+
+`Table.revision` and `List.revision` opt visible rows into Bifröst subtree caching. Return zero or omit the callback to build live content every frame. A nonzero revision must change whenever the rendered content changes, including custom styles and column layout. `keyed_table` also checks the record key. For positional lists and tables, include the record identity in the revision yourself.
+
+The row background, focus and scrolling stay live. Bifröst can rebuild cells that depend on frame-local state even if the revision matches. Call `bf.notify` when data changes outside input dispatch. See the [selection and reuse tests](row_cache_test.odin) for examples of reordering, filtering and updating one record.
+
+### Navigation and commands
+
+- Write a byte offset to `Hex.cursor` or an inclusive range to `Hex.selection` to reveal it. Home and End move within a row, Ctrl+Home and Ctrl+End move across the buffer, and Page Up and Page Down move by one viewport. Hold Shift to extend the selection. Only user changes trigger `on_select`.
+- Set `Log.follow` back to true to jump to the latest entry. Use `matched` for the filtered count and `prefix` for timestamps or subsystem names. A custom `render` replaces the entire row. Both callbacks receive the original entry index.
+- `command_palette` ranks subsequence matches across the label, `description` and `category`. A pick returns the original option index. Set `Menu.width` to size the panel. Escape restores the previous focus.
+- The [file picker](picker/README.md) accepts a custom title and list height for both standalone and embedded dialogs.
 
 ## Text and input
 

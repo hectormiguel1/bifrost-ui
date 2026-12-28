@@ -369,14 +369,16 @@ on_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
 	if !p.open || ev.kind != .Key_Down do return false
 	#partial switch ev.key {
 	case .Escape: cancel_and_report(p); return true
-	case .Enter: navigate(p, edit.value(&p.path)); return true
+	case .Enter:
+		if !p.pending do navigate(p, edit.value(&p.path))
+		return true
 	case .Up: if p.selected > 0 do p.selected -= 1; return true
 	case .Down: p.selected = min(p.selected + 1, filtered_count(p)-1); return true
 	}
 	return false
 }
 
-view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Style{}, return_focus: u64 = 0) {
+view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Style{}, return_focus: u64 = 0, title := "Choose a location", list_height: f32 = 260) {
 	if !begin_view(parent, p, return_focus) {
 		if p.was_open do cancel_and_report(p)
 		p.was_open = false
@@ -384,13 +386,14 @@ view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Style{}, 
 	}
 	p.was_open = true
 	poll(p)
-	body, footer, visible := ui.dialog(parent.ui, th, p.id, &p.open, "Choose a location", ui.Sheet{size = 620, style = style})
+	body, footer, visible := ui.dialog(parent.ui, th, p.id, &p.open, title, ui.Sheet{size = 620, style = style})
 	if !visible do return
-	contents(body, footer, p, th)
+	contents(body, footer, p, th, list_height)
 }
 
-// card_view embeds the picker in a modal the caller owns.
-card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Style{}, return_focus: u64 = 0) {
+// card_view embeds the picker in a modal the caller owns. title "" keeps "Choose a location";
+// list_height defaults to 260. Pass zero to fill the available height in a bounded card.
+card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Style{}, return_focus: u64 = 0, title := "", list_height: f32 = 260) {
 	if !begin_view(parent, p, return_focus) do return
 	poll(p)
 	card_style := style
@@ -400,8 +403,21 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 	if style.paint != nil do card_style.paint = card_paint
 	if style.on_click != nil do card_style.on_click = card_click
 	card_style.id, card_style.focusable = p.id, true
-	body, footer := ui.modal_card(parent, th, p.id, "Choose a location", style = card_style)
-	contents(body, footer, p, th)
+	card_title := title if title != "" else "Choose a location"
+	body, footer := ui.modal_card(parent, th, p.id, card_title, style = card_style)
+	contents(body, footer, p, th, list_height)
+}
+
+// Focus immediately so another key in the same event batch reaches the list.
+@(private) path_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
+	c := cast(^Footer_Ctx)user
+	p := c.picker
+	if !p.open || p.generation != c.generation do return true
+	if ev.kind == .Key_Down && ev.key == .Down {
+		if !p.pending && bf.focus(c.ui, bf.sub(p.id, Picker_Part.List)) do p.selected = 0
+		return true
+	}
+	return on_event(p, id, ev)
 }
 
 @(private) Card_Ctx :: struct { picker: ^Picker, style: bf.Style }
@@ -427,7 +443,7 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 	p := c.picker
 	if !p.open || c.generation != p.generation do return true
 	if ev.kind == .Key_Down && ev.key == .Enter {
-		choose(p)
+		if !p.pending do choose(p) // entries are stale until the listing lands
 		return true
 	}
 	if ev.kind == .Text || (ev.kind == .Key_Down && (ev.key == .Backspace || ev.key == .Delete ||
@@ -437,10 +453,10 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 	return false
 }
 
-@(private) contents :: proc(body, footer: bf.Element, p: ^Picker, th: ui.Theme) {
+@(private) contents :: proc(body, footer: bf.Element, p: ^Picker, th: ui.Theme, list_height: f32) {
 	actions := bf.frame_new(footer.ui, Footer_Ctx)
-	actions^ = {p, p.generation}
-	ui.text_field(body, th, bf.sub(p.id, Picker_Part.Item, 1), &p.path, {label = "Path", style = {on_event = on_event, user = p}})
+	actions^ = {p, p.generation, body.ui}
+	ui.text_field(body, th, bf.sub(p.id, Picker_Part.Item, 1), &p.path, {label = "Path", style = {on_event = path_event, user = actions}})
 	if p.mode != .Directory {
 		style := bf.Style{on_event = filename_event, user = actions}
 		ui.text_field(body, th, bf.sub(p.id, Picker_Part.Item, 2), &p.filename, {label = "File name", style = style})
@@ -458,7 +474,7 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 	}
 	if p.error != "" do ui.status_banner(body, th, .Danger, p.error)
 	if p.truncated do ui.status_banner(body, th, .Warning, "Some entries were hidden")
-	enabled := p.mode != .Open_File
+	enabled := !p.pending && p.mode != .Open_File
 	if p.pending {
 		ui.empty_state(body, th, "Loading folder")
 	} else {
@@ -473,15 +489,16 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 			}
 			visible = visible[:count]
 		}
-		rows := Row_Ctx{p, th, visible}
+		rows := Row_Ctx{p, th, visible, p.generation}
 		enabled = choose_enabled_at(p, row_source(&rows, p.selected))
 		if count == 0 {
 			ui.empty_state(body, th, "Folder is empty")
 		} else {
 			ctx := bf.frame_new(body.ui, Row_Ctx)
 			ctx^ = rows
-			ui.list_view(body, th, bf.sub(p.id, Picker_Part.List), count, row_render,
-				{height = 260, user = ctx, cursor = &p.selected, activate = row_activate})
+			list_id := bf.sub(p.id, Picker_Part.List)
+			ui.list_view(body, th, list_id, count, row_render,
+				{height = max(0, list_height), user = ctx, cursor = &p.selected, activate = row_activate})
 		}
 	}
 	ui.button(footer, th, bf.sub(p.id, Picker_Part.Item, 5), "Cancel", .Flat, {on_click = on_cancel, user = actions})
@@ -516,8 +533,9 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 }
 
 Nav_Ctx :: struct { picker: ^Picker, index: int }
-Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int }
-@(private) Footer_Ctx :: struct { picker: ^Picker, generation: u64 }
+// generation guards queued activations and renders that outlive the listing they were built from.
+Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation: u64 }
+@(private) Footer_Ctx :: struct { picker: ^Picker, generation: u64, ui: ^bf.UI }
 @(private) Shortcut_Ctx :: struct { using nav: Nav_Ctx, generation: u64 }
 
 @(private) on_up :: proc(user: rawptr, _: u64) {
@@ -538,7 +556,7 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int }
 @(private) on_choose :: proc(user: rawptr, _: u64) {
 	c := cast(^Footer_Ctx)user
 	p := c.picker
-	if !p.open || c.generation != p.generation do return
+	if !p.open || p.pending || c.generation != p.generation do return
 	choose(p)
 }
 
@@ -567,6 +585,7 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int }
 }
 
 @(private) row_source :: proc(ctx: ^Row_Ctx, index: int) -> int {
+	if ctx.picker.pending || ctx.generation != ctx.picker.generation do return -1
 	source := index
 	if ctx.visible != nil {
 		if index < 0 || index >= len(ctx.visible) do return -1

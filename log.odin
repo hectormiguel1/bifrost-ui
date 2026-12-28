@@ -16,6 +16,13 @@ Log :: struct {
 	follow: bool,              // stays on the newest entry while the view is at the bottom
 	height: f32,               // 0 fills the parent
 	style:  bf.Style,
+	// Optional per-row prefix, suitable for timestamps or subsystem names.
+	prefix: proc(entry_index: int, user: rawptr) -> string,
+	// Receives the original entry index even when filtered. Replaces prefix and text.
+	render: bf.List_Row,
+	user:   rawptr,
+	// Receives the number of rows that pass show and filter, when non-nil.
+	matched: ^int,
 }
 
 @(private) LOG_ALL :: bit_set[Severity]{.Debug, .Info, .Warning, .Error}
@@ -29,17 +36,21 @@ Log :: struct {
 	want:    int, // match number of held[0]: the first row at the top of the scroll, less overscan
 	win:     int, // rows in each half of held
 	held:    []int, // the window of matches, then the last win matches as a ring; nil when every entry shows
+	prefix:  proc(entry_index: int, user: rawptr) -> string,
+	render:  bf.List_Row,
+	user:    rawptr,
 }
 
 // Log lines with a severity tag, filtered by severity and text. Only rows in view are built.
 log_view :: proc(parent: bf.Element, th: Theme, id: u64, entries: []Log_Entry, o := Log{}) -> bf.Element {
 	ui, c := parent.ui, th.colors
-	v, created := bf.keep(ui, id, View)
+	v, _ := bf.keep(ui, id, View)
 	x := bf.frame_new(ui, Log_Ctx)
-	x.entries, x.th, x.show = entries, th, o.show
+	x.entries, x.th, x.show, x.prefix, x.render, x.user = entries, th, o.show, o.prefix, o.render, o.user
 	rh := row_height(th) - 4
 	// At the bottom, stay there as entries arrive: bf.list clamps this to the new end.
-	if o.follow && (created || v.scroll.y >= v.scroll.limit) do v.scroll.y = max(f32)
+	if o.follow && (!v.follow || v.scroll.y >= v.scroll.limit) do v.scroll.y = max(f32)
+	v.follow = o.follow
 	n := len(entries)
 	s := style_merge({bg = c.inset, fg = c.text, font_size = th.font.body}, o.style)
 	if o.filter != "" || (o.show != {} && o.show != LOG_ALL) {
@@ -47,6 +58,7 @@ log_view :: proc(parent: bf.Element, th: Theme, id: u64, entries: []Log_Entry, o
 		n = log_scan(x, ui, v, max(o.height, s.height, v.h), rh, s.padding.top)
 	}
 	x.n = n
+	if o.matched != nil do o.matched^ = n
 	return view_list(parent, id, v, n, rh, o.height, log_row, x, s)
 }
 
@@ -109,10 +121,20 @@ log_view :: proc(parent: bf.Element, th: Theme, id: u64, entries: []Log_Entry, o
 
 @(private) log_row :: proc(row: bf.Element, index: int, user: rawptr) {
 	x := cast(^Log_Ctx)user
-	e := x.entries[log_index(x, index)]
+	entry_index := log_index(x, index)
+	if x.render != nil {
+		x.render(row, entry_index, x.user)
+		return
+	}
+	e := x.entries[entry_index]
 	sev := log_sev(e.severity)
 	ink := tone_color(x.th, LOG_TONE[sev])
 	line := bf.div(row, {direction = .Row, align = .Center, grow = 1, gap = x.th.space.md, padding = bf.xy(x.th.space.md, 0)})
+	if x.prefix != nil {
+		if prefix := x.prefix(entry_index, x.user); prefix != "" {
+			bf.label(line, prefix, {shrink = 1, clip = true, fg = x.th.colors.muted, mono = true})
+		}
+	}
 	bf.label(line, LOG_NAME[sev], {width = 48, fg = ink, bold = true, font_size = x.th.font.caption})
 	text_ink := ink if sev >= .Warning else x.th.colors.text
 	bf.label(line, e.text, {grow = 1, shrink = 1, clip = true, mono = true, fg = text_ink})

@@ -6,7 +6,9 @@ Reusable file and directory picker widgets for [Bifröst UI](../README.md). The 
 
 Call `init`, then `open` when the user needs to choose a path. Build `view` each frame for a full dialog, or `card_view` inside a modal owned by your application. Both poll for completed directory listings. Pass `return_focus` to either view procedure to restore keyboard focus to the trigger after dismissal. Call `destroy` when the picker is no longer needed.
 
-Press Enter in **Path** to navigate. In **File name**, typing clears the previous row selection and Enter confirms the filename. Open mode requires a file in the current listing that matches the active filter.
+Set `title` on either view to name the operation. The list defaults to 260 pixels. Set `list_height = 0` to fill a bounded container, or supply a positive height.
+
+Press Enter in **Path** to navigate or Down to focus the first available row. While a listing is pending, Enter and Choose cannot confirm a selection. The picker ignores callbacks from an earlier directory listing. In **File name**, typing clears the previous row selection and Enter confirms the filename. Open mode requires a file in the current listing that matches the active filter.
 
 ## Listing backends
 

@@ -33,6 +33,7 @@ BENCH_PROSE := "Scene camera and key light set the mood for the shot. The floor 
 // Each workload's data is built once, before the timed frames.
 @(private = "file")
 Bench_Data :: struct {
+	revision: Row_Revision,
 	nodes:  []Tree_Node,
 	open:   []bool,
 	log:    []Log_Entry,
@@ -82,12 +83,15 @@ bench_1000_buttons :: proc(t: ^testing.T) {
 
 @(test)
 bench_100k_row_data_table :: proc(t: ^testing.T) {
-	build :: proc(gui: ^bf.UI, _: ^Bench_Data) {
+	build :: proc(gui: ^bf.UI, d: ^Bench_Data) {
 		data_table(test_page(gui, 1280, 800), dark_theme(), 1, Table{
-			columns = BENCH_COLS[:], rows = 100000, cell = bench_cell, height = 600,
+			columns = BENCH_COLS[:], rows = 100000, cell = bench_cell, height = 600, revision = d.revision,
 		})
 	}
-	run(t, "100,000-row data_table", build, nil)
+	d: Bench_Data
+	run(t, "100,000-row data_table", build, &d)
+	d.revision = proc(_: rawptr, _: int) -> u64 {return 1} // Static cells.
+	run(t, "100,000-row data_table, reused cells", build, &d)
 }
 
 @(test)
