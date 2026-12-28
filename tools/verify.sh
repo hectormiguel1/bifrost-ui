@@ -12,7 +12,10 @@ if [[ ! -f "$BIFROST_DIR/bifrost.odin" ]]; then
 fi
 
 mode=${1:-unit}
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/bifrost-ui-verify-XXXXXX")
+# Compiler intermediates stay under this checkout's build/, not /tmp.
+mkdir -p build/tmp
+export TMPDIR="$PWD/build/tmp" TEMP="$PWD/build/tmp" TMP="$PWD/build/tmp"
+tmp=$(mktemp -d "$TMPDIR/bifrost-ui-verify-XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
 run_unit() {

@@ -76,7 +76,9 @@ For a client-drawn title bar, import `desktop "bifrost:desktop/sdl"` in place of
 
 ## How the packages fit
 
-The mixer imports Bifröst as `bf` for input, layout and rendering, and Bifröst UI as `ui` for the controls. Your application owns the model. If a worker has new data, [wake the desktop loop](https://github.com/hectormiguel1/bifrost/tree/next/desktop#requesting-a-frame) and apply the result on the UI thread.
+The mixer imports Bifröst as `bf` for input, layout and rendering, and Bifröst UI as `ui` for the controls. Your application owns the model. Use `bf.widget` with a hash when controls edit the model directly, as they do in the mixer. Use `bf.stateful` when every visible change goes through `set_state`.
+
+To deliver results from a worker, copy the mounted widget's `target` on the UI thread. The worker passes that copy, its result and a callback to `bf.set_state`. The [two-counter example](https://github.com/hectormiguel1/bifrost/tree/next/examples/updates) shows how to [wake the desktop loop](https://github.com/hectormiguel1/bifrost/tree/next/desktop#requesting-a-frame) and stop workers before closing the window.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/figures/stack.light@2x.png">
@@ -157,12 +159,20 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 | For | Start with |
 | --- | --- |
 | Buttons and toolbars | [`button`, `icon_button`, `segmented_button`, `toolbar`](button.odin) |
-| Forms | [`text_field`, `number_stepper`, `checkbox`, `animated_switch`](input.odin), [`slider`](slider.odin), [`color_picker`](color.odin) |
-| Text | [`paragraph`](paragraph.odin), [`selectable_paragraph`, `text_area`](area.odin) |
+| Forms | [`text_field`, `password_field`, `number_stepper`, `checkbox`, `animated_switch`](input.odin), [`slider`](slider.odin), [`color_picker`](color.odin) |
+| Validation and choices | [`validated_field`, `autocomplete_field`, `tag_input_field`, `multi_select_field`](forms.odin) |
+| Dates and times | [`calendar`, `time_field`](calendar.odin) |
+| Text | [`paragraph`](paragraph.odin), [`selectable_paragraph`, `text_area`](area.odin), [`rich_text`, `markdown_view`](rich.odin) |
 | Menus and search | [`dropdown`, `combobox`, `context_menu`, `command_palette`](dropdown.odin) |
+| Commands | [`commands_scope`, `menu_bar`, `shortcut_recorder`](commands.odin) |
+| Page history and steps | [`navigation_bar`, `wizard_stepper`, `carousel`](navigation.odin) |
+| Documents | [`document_tabs`, `dock_area`](dock.odin), [`code_editor`](editor.odin), [`diff_view`](rich.odin) |
 | Navigation and layout | [`tab_bar`, `split_pane`, `studio`](layout.odin), [`workbench_view`, `inspector_view`](workbench.odin) |
 | Panels and overlays | [`card`, `panel`, `scroll_view`](surface.odin), [`dialog`, `sheet`, `toast`](overlay.odin), [timed feedback](timing.odin) |
-| Large datasets | [`list_view`, `tree_view`](tree.odin), [`data_table`, `keyed_table`](table.odin) |
+| Feedback | [`popover`, `notification_center`](navigation.odin), [`circular_progress`, `skeleton`](plot.odin) |
+| Large datasets | [`list_view`, `tree_view`](tree.odin), [`data_table`, `keyed_table`](table.odin), [`data_grid`, `tree_table`](grid.odin) |
+| Images and collections | [`asset_grid`, `image_viewer`, `reorderable_list`](asset.odin) |
+| Charts and graphs | [`chart`, `node_editor`](plot.odin) |
 | Inspecting files | [`hex_view`](hex.odin), [`code_view`](code.odin), [`log_view`](log.odin) |
 | Animation editors | [`timeline`](timeline.odin), [`transport_bar`](transport.odin), [`curve_plot`](curve.odin) |
 
@@ -173,6 +183,10 @@ Build children in the elements returned by a container. For example, `split_pane
 By default, widgets remember scroll positions, open panels and tree expansion by ID. To save a workspace across launches, keep those values in your model and pass pointers such as `Split.ratio`, `Tree.expanded` and `Panel.collapsed`.
 
 ## Reusable editor views
+
+Use `data_grid` when each cell has its own editor. Supply a `Grid.cell` callback that returns the corresponding `^edit.Edit` and keep those editors alive through input dispatch. Pass `widths` to let users drag column boundaries. For a hierarchy with extra columns, give `tree_table` the nodes in preorder with a depth for each node.
+
+To share an action between a menu and a keyboard shortcut, create a registry with `commands_new` each frame. Register the same action pointer with `commands_add` for each binding. Pass the registry to `menu_bar` and build the editor inside `commands_scope`. A shortcut for the current scope takes precedence over an `.All` binding. Keep the actions and their callback data alive until the next frame.
 
 Use `workbench_view` for a list and an inspector. Pass the available width and height, two tab labels and a pointer to the selected tab index. At 760 logical units and above, both slots in `page` are available. Below that width, build only the populated slot. Set `narrow_w` to change the breakpoint and `side_w` to size the sidebar.
 
@@ -233,6 +247,12 @@ For larger views, [mount a widget model](https://github.com/hectormiguel1/bifros
 - The [file picker](picker/README.md) accepts a custom title and list height for both standalone and embedded dialogs.
 
 ## Text and input
+
+`password_field` masks the displayed characters and blocks copy and cut. Your editor still holds the original text.
+
+`markdown_view` supports headings up to level three, unordered lists, bold and inline code. For a side-by-side comparison, classify lines in your application and give each `diff_view` a slice of context, added or removed lines.
+
+`code_editor` adds line numbers and undo history to the same line array used by `text_area`. Highlight callbacks return UTF-8 byte ranges within a line. Each history entry stores a copy of the document and selection. Set `Code_Editor.history_limit` to cap the number of entries in each direction. The default is 100.
 
 Use `paragraph` for wrapped prose, `paragraph_clamped` for a short preview, and `selectable_paragraph` for text the reader can select and copy. A fixed width or a stretched column with a known width lets text wrap on the first frame. When the width depends on layout, the widget measures it during paint and requests another frame.
 

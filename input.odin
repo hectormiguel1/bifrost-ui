@@ -27,7 +27,17 @@ Field_Parts :: struct {
 
 // One line of editable text in a box. The caller owns the editor, which is the value. prefix and
 // suffix are slots inside the box, either side of the text.
-text_field :: proc(parent: bf.Element, th: Theme, id: u64, editor: ^edit.Edit, o := Field{}) -> (p: Field_Parts) {
+text_field :: proc(parent: bf.Element, th: Theme, id: u64, editor: ^edit.Edit, o := Field{}) -> Field_Parts {
+	return field_parts(parent, th, id, editor, o, false)
+}
+
+// Masks the displayed value even when disabled. The editor still holds plaintext.
+password_field :: proc(parent: bf.Element, th: Theme, id: u64, editor: ^edit.Edit, o := Field{}) -> Field_Parts {
+	return field_parts(parent, th, id, editor, o, true)
+}
+
+@(private)
+field_parts :: proc(parent: bf.Element, th: Theme, id: u64, editor: ^edit.Edit, o: Field, masked: bool) -> (p: Field_Parts) {
 	ui, c, sm := parent.ui, th.colors, th.space.sm
 	host := parent
 	if o.label != "" || o.hint != "" {
@@ -51,7 +61,7 @@ text_field :: proc(parent: bf.Element, th: Theme, id: u64, editor: ^edit.Edit, o
 	box.on_event, box.on_click, box.aux_buttons = nil, nil, false // user stays for a caller's paint
 	if off {
 		// The box stands in for the field, so a press on it still stops here, and no edit can reach the text.
-		box.id = id
+		if !masked do box.id = id
 		inert_disabled(&box)
 	}
 	p.box = bf.div(host, box)
@@ -65,7 +75,10 @@ text_field :: proc(parent: bf.Element, th: Theme, id: u64, editor: ^edit.Edit, o
 	}
 	cell := bf.div(p.box, {direction = .Row, align = .Stretch, grow = 1, shrink = 1, gap = -under, clip = true})
 	if under > 0 do bf.label(cell, o.placeholder, {width = under, padding = bf.xy(sm, 0), fg = c.muted, mono = box.mono})
-	if off {
+	if masked {
+		inner.disabled = off
+		p.field = bf.masked_field(cell, id, editor, inner)
+	} else if off {
 		p.field = bf.label(cell, edit.value(editor), {padding = bf.xy(sm, 0), mono = box.mono, bold = box.bold})
 	} else {
 		p.field = bf.field(cell, id, editor, inner)

@@ -3,6 +3,7 @@ package ui
 import bf "bifrost:."
 import "bifrost:edit"
 import bft "bifrost:text"
+import "core:fmt"
 import "core:strings"
 import "core:unicode/utf8"
 
@@ -22,6 +23,10 @@ import "core:unicode/utf8"
 	runs:      [dynamic]Text_Run,
 	line:      bf.Style,
 	selection: bf.Color,
+	history:   ^Editor_History,
+	highlight: proc(user: rawptr, row: int, text: string) -> []Editor_Span,
+	highlight_user: rawptr,
+	gutter: bool,
 	read_only, changed: bool,
 }
 @(private) Text_Run :: struct {
@@ -39,6 +44,15 @@ text_area :: proc(parent: bf.Element, th: Theme, id: u64, lines: ^[dynamic]edit.
 		border_width = 1, radius = th.radii.medium, font_size = th.font.body,
 	}, style)
 	return text_block(parent, th, id, lines, s, false)
+}
+
+@(private)
+editor_text_block :: proc(
+	parent: bf.Element, th: Theme, id: u64, lines: ^[dynamic]edit.Edit, style: bf.Style,
+	history: ^Editor_History, highlight: proc(user: rawptr, row: int, text: string) -> []Editor_Span,
+	highlight_user: rawptr, gutter: bool,
+) -> bf.Element {
+	return text_block(parent, th, id, lines, style, false, history, highlight, highlight_user, gutter)
 }
 
 // Read-only wrapped text with pointer selection, Shift+arrows and Ctrl/Cmd+C.
@@ -61,14 +75,15 @@ selectable_paragraph :: proc(parent: bf.Element, th: Theme, id: u64, value: stri
 		text = text[i + 1:]
 	}
 	s := style_merge({align = .Stretch, fg = th.colors.text, font_size = th.font.body}, style)
-	return text_block(parent, th, id, lines, s, true)
+ return text_block(parent, th, id, lines, s, true)
 }
 
-@(private) text_block :: proc(parent: bf.Element, th: Theme, id: u64, lines: ^[dynamic]edit.Edit, style: bf.Style, read_only: bool) -> bf.Element {
+@(private) text_block :: proc(parent: bf.Element, th: Theme, id: u64, lines: ^[dynamic]edit.Edit, style: bf.Style, read_only: bool, history: ^Editor_History = nil, highlight: proc(user: rawptr, row: int, text: string) -> []Editor_Span = nil, highlight_user: rawptr = nil, gutter: bool = false) -> bf.Element {
 	ui := parent.ui
 	st, created := bf.keep(ui, id, Area)
 	x := bf.frame_new(ui, Area_View)
 	x.ui, x.id, x.lines, x.state, x.read_only = ui, id, lines, st, read_only
+	x.history, x.highlight, x.highlight_user, x.gutter = history, highlight, highlight_user, gutter
 	x.runs.allocator = bf.frame_allocator(ui)
 	s := style
 	if s.disabled do inert_disabled(&s)
@@ -98,14 +113,28 @@ selectable_paragraph :: proc(parent: bf.Element, th: Theme, id: u64, value: stri
 	x.selection = fade(th.colors.accent, 0.35)
 	x.line = {clip = true, font_size = s.font_size, mono = s.mono, bold = s.bold}
 	m := para_metrics(&ui.font, &x.line)
+	cw, _ := bft.measure(&ui.font, "0", s.font_size, s.bold, s.mono)
+	gutter_width := f32(0)
+	if gutter {
+		digits := 1
+		for n := len(lines); n >= 10; n /= 10 do digits += 1
+		gutter_width = f32(digits + 2) * cw
+		width -= gutter_width
+	}
 	for &line, i in lines {
 		row := bf.Style{align = .Stretch, padding = bf.xy(pad, 1), focus = CLEAR}
+		if gutter do row.direction = .Row
 		if !s.disabled {
 			row.id, row.focusable = area_id(x, i), i == st.caret.row
 			row.user, row.on_event = x, area_event
 		}
 		container := bf.div(box, row)
+		if gutter do bf.label(container, fmt.aprintf("%d", i+1, allocator = bf.frame_allocator(ui)), {width = gutter_width, text_align = .End, padding = {right = th.space.sm}, fg = th.colors.muted, mono = s.mono, font_size = s.font_size})
+		content := container
+		if gutter do content = bf.div(container, {direction = .Column, align = .Stretch, grow = 1, shrink = 1})
 		value := edit.value(&line)
+		spans := ([]Editor_Span)(nil)
+		if highlight != nil do spans = highlight(highlight_user, i, value)
 		start := 0
 		for {
 			end := len(value)
@@ -113,9 +142,28 @@ selectable_paragraph :: proc(parent: bf.Element, th: Theme, id: u64, value: stri
 				_, n := para_break(&m, value[start:], width)
 				end = start + n
 			}
-			part := value[start:end]
-			el := bf.label(container, part if len(part) > 0 else " ", x.line)
-			append(&x.runs, Text_Run{x, el, i, start, end})
+			if len(spans) == 0 {
+				el := bf.label(content, value[start:end] if end > start else " ", x.line)
+				append(&x.runs, Text_Run{x, el, i, start, end})
+			} else {
+				at := start
+				for span in spans {
+					lo, hi := max(start, span.start), min(end, span.end)
+					if hi <= lo do continue
+					if at < lo {
+						el := bf.label(content, value[at:lo], x.line)
+						append(&x.runs, Text_Run{x, el, i, at, lo})
+					}
+					st := x.line; st.fg = span.color
+					el := bf.label(content, value[lo:hi], st)
+					append(&x.runs, Text_Run{x, el, i, lo, hi})
+					at = hi
+				}
+				if at < end {
+					el := bf.label(content, value[at:end], x.line)
+					append(&x.runs, Text_Run{x, el, i, at, end})
+				}
+			}
 			if end >= len(value) do break
 			start = end
 		}
@@ -276,6 +324,12 @@ selectable_paragraph :: proc(parent: bf.Element, th: Theme, id: u64, value: stri
 	}
 	a, b := area_range(st)
 	at := st.caret
+	if !x.read_only && x.history != nil && (ev.ctrl || ev.super) && ev.key == .Z {
+		return editor_history_apply(x, ev.shift)
+	}
+	if !x.read_only && x.history != nil && (ev.ctrl || ev.super) && ev.key == .Y {
+		return editor_history_apply(x, true)
+	}
 	#partial switch ev.key {
 	case .A, .C, .X, .V:
 		if !ev.ctrl && !ev.super do return false
@@ -352,7 +406,10 @@ selectable_paragraph :: proc(parent: bf.Element, th: Theme, id: u64, value: stri
 	if a.row == b.row && strings.index_byte(text, '\n') < 0 && strings.index_byte(text, '\r') < 0 {
 		e := &lines[a.row]
 		e.anchor, e.cursor = a.col, b.col
-		if edit.insert(e, text) do area_move(x, {a.row, e.cursor}, false)
+		if x.history != nil do editor_history_push(x)
+		if edit.insert(e, text) {
+			area_move(x, {a.row, e.cursor}, false)
+		}
 		return
 	}
 	if !utf8.valid_string(text) || strings.index_byte(text, 0) >= 0 do return
@@ -378,6 +435,7 @@ selectable_paragraph :: proc(parent: bf.Element, th: Theme, id: u64, value: stri
 		}
 	}
 	if reserve(lines, n) != nil do return
+	if x.history != nil do editor_history_push(x)
 	for i in a.row ..= b.row do edit.destroy(&lines[i])
 	previous := len(lines)
 	if n > previous do resize(lines, n)

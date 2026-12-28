@@ -12,7 +12,7 @@ Branch from `next` and open your pull request against `next`. We merge release c
 
 We welcome AI-generated code, documentation and bug reports. If you submit a patch, you're responsible for it. Review the entire diff, run the tests yourself and be ready to explain your choices, including what happens on failure and who owns any new resources. We may review unverified patches more closely or decline them pending validation.
 
-Open the pull request against `main`. Include the commands you ran, the results and anything you couldn't check.
+Include the commands you ran, the results and anything you couldn't check in the pull request.
 
 ## Testing
 
