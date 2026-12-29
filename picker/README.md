@@ -2,19 +2,21 @@
 
 Use `picker.view` for a dialog or `picker.card_view` inside a modal. Both use the same `Picker` and listing code.
 
+The picker UI works in native and JavaScript builds. Native builds default to `os_lister` and provide `os_places`. In browser builds, `os_lister` is empty and `os_places` returns no shortcuts. Supply a `Lister` backed by your virtual or remote files in web builds. The [Files gallery](../examples/gallery/files.odin) demonstrates an in-memory project.
+
 ![File picker showing project folders, a Places sidebar and file sizes.](../docs/files.png)
 
 Try the **Files** page in the [widget gallery](../README.md#widget-gallery) to switch between opening a file, choosing a folder and saving a file.
 
 ## Open a dialog
 
-Keep a `picker.Picker` in your model. Call `picker.init(&p, id)` once with a nonzero ID, then call `picker.open(&p, path, .Open_File, on_result = picked)` when the user clicks Open.
+Keep a `picker.Picker` in your model at a stable address for as long as it is in use. Call `picker.init(&p, id)` once with a nonzero, UI-unique ID, then call `picker.open(&p, path, .Open_File, on_result = picked)` when the user clicks Open. `open` copies filter and shortcut strings into the picker allocator. Call it again to start a new selection.
 
 Build `picker.view(root, &p, th, return_focus = button_id)` every frame, including after dismissal, to return focus to the button. Pass `title` to change the heading. The list height adapts from 120 to 260 pixels by default. Set `list_height` to override it. Zero fills a bounded container.
 
-`picked` has the signature `proc(user: rawptr, result: picker.Result)`. The picker closes before the callback runs, so it can open another dialog. Copy `result.path` before returning if you need it later because it uses the temporary allocator. Escape and Cancel return `accepted = false`.
+`picked` has the signature `proc(user: rawptr, result: picker.Result)`. The picker closes before the callback runs, so it can open another dialog. Copy `result.path` before returning if you need it later because it uses the temporary allocator. Escape, Cancel, and dismissal of the dialog return `accepted = false`. Keep the picker model and callback `user` data alive through the callback.
 
-Call `picker.destroy(&p)` when the model goes away. Closing cancels a pending listing and frees the filter and shortcut copies.
+Call `picker.destroy(&p)` when the model goes away. `close` cancels a pending listing and retires picker-owned state. Normal view building releases retired allocations on a later frame. `destroy` releases all remaining state. If you use a background lister, destroy the picker before stopping and joining its worker.
 
 ## What the picker returns
 
@@ -52,6 +54,8 @@ Back and Forward revisit folders. Up opens the parent of the current folder, eve
 
 ## Directory listings
 
+### Native filesystems
+
 The default `os_lister` reads the directory before `start` returns. Its `poll` collects the result immediately. Both bundled listers follow directory symlinks and return up to 4,096 entries. A banner appears when more entries exist. Set `p.lister.show_hidden = true` after initialization to show dotfiles.
 
 Use `os_places(allocator)` for shortcuts to Home, Downloads, Desktop and the system root. If Home cannot be resolved, only the root remains. The caller owns the returned paths.
@@ -60,9 +64,9 @@ If a folder cannot be read, click Retry or press F5. You can navigate away durin
 
 ### Background scans
 
-For slow disks, use the bundled background lister. `background_init` starts a worker thread, and `background_lister` wraps it for `picker.init`. `background_destroy` stops and joins the thread.
+On native hosts with slow disks, use the bundled background lister. `background_init` starts a worker thread, and `background_lister` wraps it for `picker.init`. `background_destroy` stops and joins the thread.
 
-Give `picker.init` a thread-safe allocator because the worker uses it for result data. Pass `open` an absolute folder path to avoid a file system lookup on the UI thread. Relative paths may still trigger that lookup. Resolve any initial file name yourself before opening.
+Give `picker.init` a thread-safe allocator because the worker uses it for result data. Pass `open` an absolute folder path with the bundled background lister to avoid host path resolution and `stat` calls on the UI thread. Relative paths may still trigger that lookup. Resolve any initial file name yourself before opening. Direct paths are treated as folders and do not prefill a file name.
 
 The worker calls your wake procedure when a result is ready. Request a frame on the UI thread so the picker can poll it. Keep the `Picker` and `Background_Lister` at fixed addresses after initialization.
 
@@ -86,8 +90,8 @@ Destroy the picker before the background lister on shutdown. That leaves no pend
 
 Implement `Lister` to list from another source. [Weave](https://github.com/hectormiguel1/weave) can run the job. Wake the UI thread when a scan finishes so the next frame polls the result.
 
-For virtual folders, pass `direct_path = true` to `picker.open`. The picker sends the starting folder straight to your lister. It skips the local filesystem lookup and leaves the filename blank. The [gallery browser](../examples/gallery/files.odin) uses this option to open its sample project.
+For virtual folders, pass `direct_path = true` to `picker.open`. The picker sends the starting folder straight to your lister. It skips the local filesystem lookup and leaves the filename blank. The lister must validate the path and return failures through `List_Result`. Set `truncated` to warn about an incomplete listing. The [gallery browser](../examples/gallery/files.odin) uses this option to open its sample project.
 
 * `start(user, dir, allocator, show_hidden)` starts a scan and returns a token. Allocate jobs and results with the supplied allocator.
 * `poll(user, token)` reports completion. When done, ownership of the `List_Result` passes to the picker.
-* `cancel(user, token)` stops a pending scan when the user changes folders or closes the dialog.
+* `cancel(user, token)` tells the lister to discard the request when the user changes folders or closes the dialog. The background worker can finish an in-progress disk read. It frees obsolete results without publishing them.

@@ -1,6 +1,6 @@
 # Bifröst UI
 
-Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormiguel1/bifrost). Use it to build a settings panel, browse a large table or put an inspector beside a live 3D scene.
+Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormiguel1/bifrost/tree/next). Use it to build a settings panel, browse a large table or put an inspector beside a live 3D scene.
 
 [Quick start](#quick-start) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Animation](#animation-and-timers) · [File picker](picker/README.md) · [3D viewport](viewport/README.md) · [Changelog](CHANGELOG.md)
 
@@ -18,7 +18,11 @@ The browser and desktop apps share all 12 gallery pages. Try expanding a folder,
 
 ### Desktop
 
-Run the [gallery](examples/gallery/) from the repository root with SDL3 and Vulkan installed. Pick a page in the sidebar, switch themes at the bottom or press F11 for fullscreen. In **Trees**, try folding a folder in one view and watch the other follow. **Files** uses a sample project so you can try opening and saving files without changing anything on disk.
+Use the [pinned Odin SDK](odin-version.txt) and clone with `--recurse-submodules`. In an existing checkout, run `git submodule update --init --recursive` first.
+
+The [desktop gallery](examples/gallery/desktop.odin) uses SDL3 and Vulkan. On macOS, this executable needs MoltenVK. The [browser gallery](https://hectormiguel1.github.io/bifrost-ui/) needs no desktop dependencies.
+
+Run these commands from the repository root.
 
 ```sh
 mkdir -p build/tmp
@@ -26,6 +30,8 @@ export TMPDIR="$PWD/build/tmp" TMP="$PWD/build/tmp" TEMP="$PWD/build/tmp"
 odin build examples/gallery -collection:bifrost=vendor/bifrost -out:build/widget-gallery
 build/widget-gallery
 ```
+
+Pick a page in the sidebar, switch themes at the bottom or press F11 for fullscreen. In **Trees**, fold a folder in one view and watch the other follow. **Files** uses a sample project so you can try opening and saving files without changing anything on disk.
 
 Run `build/widget-gallery --capture build/shots` to save a 1440 × 900 PNG of each page in both themes. Capture uses an offscreen Vulkan target and needs no desktop window.
 
@@ -37,7 +43,11 @@ Both versions call the same [gallery view](examples/gallery/main.odin). The [bro
 
 ## Quick start
 
-Use the [Odin version in this repository](odin-version.txt) with its matching SDK, GLFW 3 and a Vulkan driver. On macOS, install MoltenVK. Clone the library with its Bifröst submodule so your app and the widgets use the same Odin types.
+The mixer below uses Bifröst's `desktop.run` host. Install the [matching Odin SDK](odin-version.txt), GLFW 3 and Vulkan. On macOS this Vulkan host uses MoltenVK.
+
+The widget packages build elements independently of the renderer. For native Metal on macOS, follow Bifröst's [experimental Metal example](https://github.com/hectormiguel1/bifrost/blob/next/docs/renderers.md#experimental-metal-on-macos). It uses a separate frame loop without MoltenVK. To reuse the mixer controls, keep your model and `view` procedure and call the view between `bf.begin` and `bf.finish` in that loop. The host must translate keyboard and text events and provide clipboard access for editing. The [3D viewport](viewport/README.md) still requires Vulkan.
+
+Clone the library with its Bifröst submodule so your app and the widgets use the same Odin types. If you already cloned the gallery, start in its parent directory and skip the clone command.
 
 ```sh
 git clone --branch next --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
@@ -94,18 +104,20 @@ main :: proc() {
 Run the mixer from that directory.
 
 ```sh
-odin run . -collection:bifrost=../bifrost-ui/vendor/bifrost -collection:bifrost_ui=../bifrost-ui
+mkdir -p build/tmp
+export TMPDIR="$PWD/build/tmp" TMP="$PWD/build/tmp" TEMP="$PWD/build/tmp"
+odin run . -out:build/mixer -collection:bifrost=../bifrost-ui/vendor/bifrost -collection:bifrost_ui=../bifrost-ui
 ```
 
 Type a name, then drag the slider. The view builds the live controls on each update. Only the summary is mounted. Its hash includes volume and mute, so typing in the name field can reuse the summary. The controls keep their IDs because `bf.sub` derives them from the same `app.id` each time.
 
 When you update the library, run `git submodule update --init --recursive` inside `bifrost-ui` to get the matching Bifröst revision.
 
-For a client-drawn title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. See [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/next/desktop/sdl).
+For a client-drawn title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. This changes the window host and keeps Vulkan. For menus anchored in window coordinates, see the manual title bar instructions in [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/next/desktop/sdl).
 
 ## How the packages fit
 
-The mixer imports Bifröst as `bf` for input, layout and rendering, and Bifröst UI as `ui` for the controls. Your application owns the model. Use `bf.widget` with a hash when controls edit the model directly, as they do in the mixer. Use `bf.stateful` when every visible change goes through `set_state`.
+The mixer uses `bf` for input, layout and painting, `ui` for the controls and `desktop` for the window and Vulkan presentation. Your application owns the model. Use `bf.widget` with a hash when controls edit the model directly, as they do in the mixer. Use `bf.stateful` when every visible change goes through `set_state`.
 
 To deliver results from a worker, copy the mounted widget's `target` on the UI thread. The worker passes that copy, its result and a callback to `bf.set_state`. The [two-counter example](https://github.com/hectormiguel1/bifrost/tree/next/examples/updates) shows how to [wake the desktop loop](https://github.com/hectormiguel1/bifrost/tree/next/desktop#requesting-a-frame) and stop workers before closing the window.
 
@@ -130,6 +142,7 @@ ui.panel(page, dense, bf.sub(app.id, "layers"), "Layers", {style = {width = 260}
 A zero style field keeps the widget default. To remove a default, use `ui.NONE` for the border width, `ui.SQUARE` for the corner radius or `ui.CLEAR` for the background. For example, these buttons share a row but override different defaults.
 
 ```odin
+row := ui.row(box, th)
 ui.button(row, th, bf.sub(app.id, "delete"), "Delete", .Danger, {width = 120, radius = ui.SQUARE, bold = true})
 ui.button(row, th, bf.sub(app.id, "clear"), "Clear", .Ghost, {bg = ui.CLEAR})
 ```
@@ -176,7 +189,7 @@ Strings and slices passed into widgets are borrowed until the next `bf.begin` ca
 
 ![Studio workspace built with Bifröst UI, combining a scene tree, transform inspector, hex viewer, code viewer, transport bar, multi-lane timeline, curve editor and log console.](docs/studio.png)
 
-The smaller [showcase](examples/showcase/) renders three fixed scenes, including the studio layout above.
+The smaller [showcase](examples/showcase/) uses offscreen Vulkan to render three fixed scenes, including the studio layout above. Run it from the library root.
 
 ```sh
 mkdir -p build/shots
@@ -185,36 +198,38 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 
 ## Widgets
 
-| Package | Start with |
+| Package | Widgets and helpers |
 | --- | --- |
 | [core](core/) | `dark_theme`, `light_theme`, `row`, `column`, `fill` |
-| [controls](controls/) | `button`, `toolbar`, `text_field`, `password_field`, `number_stepper`, `checkbox`, `animated_switch`, `slider`, `color_picker` |
+| [controls](controls/) | `button`, `flat_button`, `filled_button`, `tonal_button`, `outlined_button`, `icon`, `file_icon`, `icon_button`, `toggle_button`, `segmented_button`, `chip`, `toolbar`, `action_row` |
+| [controls](controls/) | `text_field`, `password_field`, `search_bar`, `number_stepper`, `vec_row`, `prop_row`, `path_row`, `checkbox`, `radio`, `toggle_switch`, `animated_switch`, `slider`, `range_slider`, `color_swatch`, `color_picker` |
 | [forms](forms/) | `validated_field`, `autocomplete_field`, `tag_input_field`, `multi_select_field`, `calendar`, `time_field` |
-| [layout](layout/) | `tab_bar`, `split_pane`, `studio` |
+| [layout](layout/) | `scaffold`, `app_bar`, `tab_bar`, `tab_view`, `nav_rail`, `breadcrumbs`, `expansion_tile`, `accordion`, `drawer`, `side_sheet`, `bottom_sheet`, `split_pane`, `pager`, `studio` |
 | [navigation](navigation/) | `navigation_bar`, `wizard_stepper`, `carousel`, `popover`, `notification_center` |
-| [overlays](overlays/) | `panel`, `dialog`, `sheet`, `toast`, `hover_tooltip`, `dropdown`, `combobox`, `context_menu`, `command_palette` |
+| [overlays](overlays/) | `layers`, `surface`, `card`, `glass`, `panel`, `scroll_view`, `divider`, `badge`, `pill`, `status_banner`, `empty_state`, `progress_bar`, `spinner`, `clock_spinner` |
+| [overlays](overlays/) | `dialog`, `modal_card`, `sheet`, `toast`, `timed_toast`, `snackbar`, `tooltip`, `hover_tooltip`, `split_button`, `dropdown`, `select_menu`, `combobox`, `popup_menu`, `context_menu`, `command_palette` |
 | [commands](commands/) | `commands_scope`, `menu_bar`, `shortcut_recorder` |
-| [data](data/) | `list_view`, `tree_view`, `data_table`, `keyed_table`, `data_grid`, `tree_table` |
-| [text](text/) | `paragraph`, `selectable_paragraph`, `text_area`, `rich_text`, `markdown_view`, `code_editor`, `diff_view`, `hex_view`, `code_view`, `log_view` |
+| [data](data/) | `list_view`, `list_tile`, `property_grid`, `tree_view`, `data_table`, `keyed_table`, `data_grid`, `tree_table` |
+| [text](text/) | `paragraph`, `paragraph_clamped`, `selectable_paragraph`, `text_area`, `rich_text`, `markdown_view`, `code_editor`, `diff_view`, `hex_view`, `code_view`, `log_view` |
 | [workspace](workspace/) | `document_tabs`, `dock_area`, `workbench_view`, `inspector_view`, `asset_grid`, `image_viewer`, `reorderable_list` |
 | [charts](charts/) | `chart`, `node_editor`, `circular_progress`, `skeleton` |
-| [animation](animation/) | `timeline`, `transport_bar`, `curve_plot` |
+| [animation](animation/) | `timeline`, `transport_bar`, `transport_buttons`, `transport_track`, `transport_clock`, `transport_time`, `curve_plot`, `curve_eval` |
 
 Build children in the elements returned by a container. For example, `split_pane` returns `first, second` and `panel` returns `body, actions, open`. Check `open` before populating a collapsible panel.
 
 `data_table`, `tree_view`, `list_view`, `hex_view`, `log_view` and `code_view` build the visible rows plus a small margin for scrolling. Pass a fixed `height` or leave it zero to fill a bounded parent. In the latter case, the first paint measures the available height for the next frame.
 
-By default, widgets remember scroll positions, open panels and tree expansion by ID. To save a workspace across launches, keep those values in your model and pass pointers such as `Split.ratio`, `Tree.expanded` and `Panel.collapsed`.
+By default, widgets remember scroll positions, open panels and tree expansion by ID. To save a workspace across launches, keep those values in your model. Pass pointers for `Split.ratio` and `Panel.collapsed`. For `Tree.expanded`, supply a `[]bool` with one flag per node in source order.
 
 `tree_view` and `tree_table` draw lines between parents and children. A chevron opens or closes a branch. Both views use `file_icon` by default. For a scene graph or another hierarchy, pass `Tree.icon` or the `icon` argument to `tree_table`. The callback gets an 18 × 18 slot, the theme, your user pointer, the original node index and its expanded state.
 
 ## Reusable editor views
 
-The [Assets page](examples/gallery/assets.odin) shows how to draw thumbnails without uploading textures. Set `Asset_Grid.count` and `Asset_Grid.render` to build the visible tiles. Pass `Image_Viewer.paint` to draw the selected item on a canvas that follows zoom and pan. For GPU textures, use `Asset_Grid.images` and `Image_Viewer.image`.
+The [Assets page](examples/gallery/assets.odin) shows how to draw thumbnails without uploading textures. Set `Asset_Grid.count` and `Asset_Grid.render` to build the visible tiles. Pass `Image_Viewer.paint` to draw the selected item on a canvas that follows zoom and pan. For GPU textures, use `Asset_Grid.images` and `Image_Viewer.image`. These hold one-based image IDs. The host must bind the matching textures and keep them alive until the GPU finishes drawing. See [Vulkan image bindings](https://github.com/hectormiguel1/bifrost/blob/next/docs/embedding.md#external-images) or the [WebGPU and Metal guides](https://github.com/hectormiguel1/bifrost/blob/next/docs/renderers.md).
 
-Use `data_grid` when each cell has its own editor. Supply a `Grid.cell` callback that returns the corresponding `^edit.Edit` and keep those editors alive through input dispatch. Pass `widths` to let users drag column boundaries. For a hierarchy with extra columns, give `tree_table` the nodes in preorder with a depth for each node.
+Use `data_grid` when each cell has its own editor. Supply a `Grid.cell` callback that returns the corresponding `^edit.Edit` and keep those editors alive through input dispatch. To let users drag column boundaries, supply one `Grid.widths` entry per column. Otherwise leave the slice empty. For a hierarchy with extra columns, give `tree_table` the nodes in preorder with a depth for each node.
 
-To share an action between a menu and a keyboard shortcut, create a registry with `commands_new` each frame. Register the same action pointer with `commands_add` for each binding. Pass the registry to `menu_bar` and build the editor inside `commands_scope`. A shortcut for the current scope takes precedence over an `.All` binding. Keep the actions and their callback data alive until the next frame.
+To share an action between a menu and a keyboard shortcut, create a registry with `commands_new` each frame. Register the same action pointer with `commands_add` for each binding. Pass the registry to `menu_bar` and build the editor inside `commands_scope`. A shortcut for the current scope takes precedence over an `.All` binding. To show a shortcut in the menu, register a `.Menu` binding for the action. Keep the actions and their callback data alive until the next frame.
 
 Use `workbench_view` for a list and an inspector. Pass the available width and height, two tab labels and a pointer to the selected tab index. At 760 logical units and above, both slots in `page` are available. Below that width, build only the populated slot. Set `narrow_w` to change the breakpoint and `side_w` to size the sidebar.
 
@@ -255,9 +270,9 @@ Keep `Browser` and its visible rows alive through event dispatch. Recompute `vis
 
 ### What gets cached
 
-Bifröst UI uses `bf.mount` for wrapped paragraph text and for the contents of visible rows in hex, code, tree, log and picker views. For example, moving a hex selection repaints the highlight while reusing unchanged byte labels. Rows leave the cache when they leave the built range.
+Bifröst UI uses `bf.mount` for wrapped paragraph text and for the contents of visible rows in hex, code, diff, tree, log and picker views. For example, moving a hex selection repaints the highlight while reusing unchanged byte labels. Rows leave the cache when they leave the built range.
 
-The command palette caches its ranking separately. Editing the query or searchable options invalidates that ranking. Filtered logs scan the entries on each build so edits are visible. Custom log renderers and prefix callbacks run for each row the view builds.
+The command palette caches its ranking separately. Editing the query or searchable options invalidates that ranking. Filtered logs scan the entries on each build so edits are visible. A custom `Log.render` replaces the whole row and bypasses `Log.prefix`. With the default renderer, `prefix` runs for each built row, even when the message text comes from the cache.
 
 ### Reuse custom rows
 
@@ -272,13 +287,13 @@ For larger views, [mount a widget model](https://github.com/hectormiguel1/bifros
 - Write a byte offset to `Hex.cursor` or an inclusive range to `Hex.selection` to reveal it. Home and End move within a row, Ctrl+Home and Ctrl+End move across the buffer, and Page Up and Page Down move by one viewport. Hold Shift to extend the selection. Only user changes trigger `on_select`.
 - Set `Log.follow` back to true to jump to the latest entry. Use `matched` for the filtered count and `prefix` for timestamps or subsystem names. A custom `render` replaces the entire row. Both callbacks receive the original entry index.
 - `command_palette` ranks subsequence matches across the label, `description` and `category`. A pick returns the original option index. Set `Menu.width` to size the panel. Escape restores the previous focus.
-- The [file picker](picker/README.md) works as a dialog or inside an existing modal. Users can revisit folders, search by name and sort by size. For slow disks, enable background scanning so the dialog stays responsive.
+- The [file picker](picker/README.md) works as a dialog or inside an existing modal. Users can revisit folders, search by name and sort by size. On native hosts, use `picker.background_lister` for slow disks. In WebAssembly, supply a `picker.Lister` for the files your application exposes.
 
 ## Text and input
 
 `password_field` masks the displayed characters and blocks copy and cut. Your editor still holds the original text.
 
-`markdown_view` supports headings up to level three, unordered lists, bold and inline code. For a side-by-side comparison, classify lines in your application and give each `diff_view` a slice of context, added or removed lines.
+`markdown_view` supports headings up to level three, unordered lists, bold and inline code. `diff_view` shows one virtualized column. Supply context, added and removed lines in display order. To compare two columns, build a separate view for each side.
 
 `code_editor` adds line numbers and undo history to the same line array used by `text_area`. Highlight callbacks return UTF-8 byte ranges within a line. Each history entry stores a copy of the document and selection. Set `Code_Editor.history_limit` to cap the number of entries in each direction. The default is 100.
 
@@ -289,7 +304,7 @@ ui.paragraph_clamped(page, th, bf.sub(app.id, "preview"), excerpt, 3, {width = 3
 ui.selectable_paragraph(page, th, bf.sub(app.id, "details"), details, {width = 360})
 ```
 
-For editable text, keep a `[dynamic]edit.Edit` in the application model. Each entry holds one logical line. Resizing the editor changes the visual wraps and preserves the underlying lines. The editor accepts LF, CRLF and CR line endings on paste. Drag or hold Shift with the arrow keys to select across lines. Ctrl or Command with A, C, X and V uses the editor selection and the host clipboard.
+For editable text, keep a `[dynamic]edit.Edit` in the application model. Each entry holds one logical line. Resizing the editor changes the visual wraps and preserves the underlying lines. The editor accepts LF, CRLF and CR line endings from a host clipboard. The [browser gallery](docs/input.js) sends printable characters individually and drops pasted line breaks. Drag or hold Shift with the arrow keys to select across lines. Ctrl or Command with A, C, X and V uses the editor selection and the host clipboard.
 
 ```odin
 // In the view, with notes stored on the application model
@@ -307,11 +322,11 @@ delete(app.notes)
 
 - Scroll with the wheel, Page Up and Page Down, or drag the scrollbar. Scrolling columns reserve at least eight logical pixels of right padding for the thumb. Virtual lists reserve this space when their content overflows.
 - Use Left and Right in horizontal tab bars or Up and Down in vertical bars. The selection wraps. Home and End jump to the first and last tabs. With `on_close` set, Delete or Ctrl+W closes the focused tab.
-- Tab and Shift+Tab cycle inside an open dialog or sheet. A text area occupies one Tab stop regardless of line count.
+- Tab and Shift+Tab cycle inside an open dialog or sheet. In the browser, click the canvas to give it keyboard focus. The browser can reserve some shortcuts. A text area occupies one Tab stop regardless of line count.
 - A secondary click on a button or field inside `context_menu` opens the menu. A child with its own `aux_buttons` capture takes precedence.
 - `code_view` expands tabs to four-column stops on visible lines. Each Unicode code point counts as one column.
 
-Widget handlers run before callbacks supplied in `style`. An event handled by the widget stops there. Caller callbacks receive the caller's `style.user`.
+When a widget forwards `style.on_event`, its own handler runs first. Only unhandled events reach the caller with `style.user`. Some controls own the trigger callbacks. For example, use `on_pick` and `user` on `multi_select_field` to receive selection changes.
 
 ### Animation and timers
 

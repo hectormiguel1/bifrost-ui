@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.1.0-next
+## Unreleased (next)
 
 - The [browser gallery](https://hectormiguel1.github.io/bifrost-ui/) runs the desktop gallery's Odin views in WebAssembly. It uses WebGPU with a WebGL 2 fallback.
 
-- The [widget gallery](README.md#widget-gallery) lets you try controls and capture each page in light and dark themes.
+- The [desktop gallery](README.md#widget-gallery) uses SDL3 and Vulkan. It can capture each page in light and dark themes.
 - Trees and tree tables now draw branch guides, chevrons and file icons. Supply your own icons for other kinds of trees.
 - The file picker highlights the current place and shows file types beside names. Press Ctrl or Super + H to toggle dotfiles, or Backspace in the list to go up a folder.
 
@@ -20,7 +20,7 @@
 - Added optional row revisions to lists and tables, key-based table selection, a responsive workbench and an inspector with Apply and Discard actions.
 - Hex views can reveal an external cursor or selection. Log views support custom prefixes, row rendering, match counts and resuming follow mode.
 - Command palettes rank matches across labels, descriptions and categories. Escape restores focus.
-- The file picker adds folder history, search, sorting by name or size, keyboard shortcuts and save validation. You can set the title and list height, retry failed listings and load folders in the background.
+- The [file picker](picker/README.md) adds history, search, sorting, shortcuts, save validation, configurable titles and list heights, and retry on failure. Native apps can list folders in the background. Browser apps supply a virtual lister.
 - Text areas wrap, select across lines, and accept multiline paste. Added selectable paragraphs and previews with a line limit.
 - Added draggable scrollbars, arrow-key navigation for tabs, reverse focus wrapping in dialogs, and four-column tab stops in code views.
 - Added optional delayed tooltips, timed toasts and clock-driven spinners. Tooltips and context menus work over child controls.

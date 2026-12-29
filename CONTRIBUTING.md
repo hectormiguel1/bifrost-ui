@@ -4,7 +4,7 @@
 
 A small reproducer is enough to [open an issue](https://github.com/hectormiguel1/bifrost-ui/issues/new). Tell us what you expected, what happened, which revision you used, your OS and the output of `odin version`. Remove private data from examples and logs.
 
-For focus or layout bugs, show the order of clicks and keystrokes. A short view and a screenshot at the affected display scale help. For a picker issue, mention the mode and listing backend. For viewport issues, include your GPU, driver and whether you use `Stage` or call `render` directly.
+For focus or layout bugs, show the order of clicks and keystrokes. A short view and a screenshot at the affected display scale help. For a picker issue, mention the mode and listing backend. For gallery issues, include the page and theme. For a browser report, include the browser version and the rendering backend shown in the gallery header. For viewport issues, include your GPU, driver and whether you use `Stage` or call `render` directly.
 
 ## Send a patch
 
@@ -30,5 +30,7 @@ tools/verify.sh unit
 ```
 
 Run `tools/verify.sh all` before submitting widget, memory, renderer or platform changes. It runs the unit tests, AddressSanitizer, Vulkan viewport tests and cross-target checks. Use `asan`, `gpu` or `platforms` to run one part.
+
+The native suite imports [the widget families, picker and viewport](tests/all.odin). It does not exercise the gallery. For [gallery changes](README.md#widget-gallery), check `examples/gallery` with `-collection:bifrost=vendor/bifrost` and run `tools/web.sh check`. Regenerate browser assets with `tools/web.sh build` before running `node tools/test-web.mjs` against changed Odin views. Check the affected controls in a browser as well.
 
 If you're changing how a widget caches content, include a test that changes the data after a cache hit. For a speedup, compare `tools/verify.sh bench` on both revisions and check that the same rows are visible.
