@@ -1,3 +1,4 @@
+#+build !js
 package charts
 
 import bf "bifrost:."

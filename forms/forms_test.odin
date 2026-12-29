@@ -1,3 +1,4 @@
+#+build !js
 package forms
 
 import bf "bifrost:."

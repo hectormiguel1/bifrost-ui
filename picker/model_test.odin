@@ -1,3 +1,4 @@
+#+build !js
 package picker
 
 import "core:testing"

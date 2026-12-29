@@ -1,3 +1,4 @@
+#+build !js
 package ui_navigation
 
 import bf "bifrost:."

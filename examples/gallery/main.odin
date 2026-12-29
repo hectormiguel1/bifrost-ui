@@ -2,10 +2,7 @@
 package gallery
 
 import bf "bifrost:."
-import sdl "bifrost:desktop/sdl"
 import ui "../.."
-import "core:fmt"
-import "core:os"
 
 WINDOW_W :: 1440
 WINDOW_H :: 900
@@ -351,34 +348,5 @@ gallery_view :: proc(root: bf.Element, user: rawptr) {
 	case 9:  charts_page(content, th, &g.charts)
 	case 10: motion_page(content, th, &g.motion)
 	case 11: assets_page(content, th, &g.assets)
-	}
-}
-
-main :: proc() {
-	if len(os.args) >= 2 && os.args[1] == "--capture" {
-		if len(os.args) != 3 || os.args[2] == "" {
-			fmt.eprintln("usage: gallery [--capture <output-dir>]")
-			os.exit(2)
-		}
-		if !capture_all(os.args[2]) do os.exit(1)
-		return
-	}
-	if len(os.args) != 1 {
-		fmt.eprintln("usage: gallery [--capture <output-dir>]")
-		os.exit(2)
-	}
-	g: Gallery
-	gallery_init(&g)
-	defer gallery_destroy(&g)
-	result := sdl.run({
-		title               = "Bifröst UI Gallery",
-		width               = WINDOW_W,
-		height              = WINDOW_H,
-		fullscreen_shortcut = true,
-		root                = {align = .Stretch},
-	}, gallery_view, &g)
-	if result != .SUCCESS {
-		fmt.eprintln("Could not run Bifröst UI Gallery:", result)
-		os.exit(1)
 	}
 }

@@ -1,3 +1,5 @@
+#+build !js
+
 package picker
 
 import "base:runtime"

@@ -6,8 +6,6 @@ import "bifrost:edit"
 import ui ".."
 import "../controls"
 import "../core"
-import "core:os"
-import "core:slice"
 import "core:strings"
 
 Entry :: struct { name, path: string, is_dir: bool, size: i64 }
@@ -78,27 +76,6 @@ Picker :: struct {
 	last_filled_source: int,
 }
 
-// os_lister uses Odin's synchronous directory reader behind the same poll interface.
-os_lister :: Lister{start = os_start, poll = os_poll, cancel = os_cancel}
-
-os_places :: proc(allocator: runtime.Allocator) -> []Shortcut {
-	places := make([dynamic]Shortcut, 0, allocator)
-	home, err := os.user_home_dir(allocator)
-	if err == nil {
-		append(&places, Shortcut{"Home", home})
-		downloads, derr := os.user_downloads_dir(allocator)
-		if derr == nil do append(&places, Shortcut{"Downloads", downloads})
-		desktop, desktop_err := os.user_desktop_dir(allocator)
-		if desktop_err == nil do append(&places, Shortcut{"Desktop", desktop})
-	}
-	root := Shortcut{"System", "C:\\"} if ODIN_OS == .Windows else Shortcut{"Root", "/"}
-	if path, err := strings.clone(root.path, allocator); err == nil {
-		root.path = path
-		append(&places, root)
-	}
-	return places[:]
-}
-
 @(private) clone_options :: proc(p: ^Picker, filter: []string, shortcuts: []Shortcut) -> (owned_filter: []string, owned_shortcuts: []Shortcut) {
 	if len(filter) > 0 {
 		if values, err := make([]string, len(filter), p.allocator); err == nil {
@@ -124,29 +101,6 @@ os_places :: proc(allocator: runtime.Allocator) -> []Shortcut {
 	for value in p.shortcuts { delete(value.label, p.allocator); delete(value.path, p.allocator) }
 	delete(p.shortcuts, p.allocator)
 	p.filter, p.shortcuts = nil, nil
-}
-
-@(private) is_dir :: proc(path: string) -> bool {
-	if path == "" do return false
-	info, err := os.stat(path, context.temp_allocator)
-	if err == nil do os.file_info_delete(info, context.temp_allocator)
-	return err == nil && info.type == .Directory
-}
-
-@(private) resolve_start :: proc(path: string, shortcuts: []Shortcut) -> string {
-	candidate := path
-	if os.exists(candidate) {
-		if !is_dir(candidate) do candidate = os.dir(candidate)
-	} else if os.is_absolute_path(candidate) {
-		for candidate != "" && !is_dir(candidate) {
-			parent := os.dir(candidate)
-			if parent == candidate || parent == "" do break
-			candidate = parent
-		}
-	}
-	if is_dir(candidate) do return candidate
-	if len(shortcuts) > 0 do return shortcuts[0].path
-	return "C:\\" if ODIN_OS == .Windows else "/"
 }
 
 @(private) valid_filename :: proc(name: string) -> bool {
@@ -229,7 +183,7 @@ open :: proc(p: ^Picker, path: string, mode := Mode.Directory, filter: []string 
 	p.filter, p.shortcuts = clone_options(p, filter, shortcuts)
 	p.user, p.on_result = user, on_result
 	retire(&p.retired_paths, p.allocator, &p.path)
-	direct := direct_path || (p.lister.start == background_start && os.is_absolute_path(path))
+	direct := is_direct_open(p, path, direct_path)
 	resolved := path if direct else resolve_start(path, p.shortcuts)
 	p.path, _ = edit.init(resolved, p.allocator)
 	owned := edit.value(&p.path)
@@ -238,11 +192,7 @@ open :: proc(p: ^Picker, path: string, mode := Mode.Directory, filter: []string 
 	history_push(p, owned)
 	name: string
 	retire(&p.retired_paths, p.allocator, &p.filename)
-	if mode != .Directory && !direct {
-		info, err := os.stat(path, context.temp_allocator)
-		if err == nil && info.type != .Directory do _, name = os.split_path(path)
-		os.file_info_delete(info, context.temp_allocator)
-	}
+	if mode != .Directory && !direct do name = initial_filename(path)
 	p.filename, _ = edit.init(name, p.allocator)
 	request(p)
 }
@@ -331,7 +281,7 @@ navigate :: proc(p: ^Picker, path: string) {
 parent_path :: proc(path: string) -> string {
 	parts := path_parts(path, context.temp_allocator)
 	if len(parts) <= 1 do return path
-	parent := os.dir(path)
+	parent := path_parent(path)
 	return path if parent == "" else parent
 }
 
@@ -369,8 +319,8 @@ choose :: proc(p: ^Picker) {
 			if name == "" { set_error(p, "Enter a file name"); return }
 			if !valid_filename(name) { set_error(p, "Enter a valid file name"); return }
 			if has_folder_collision(p, name) { set_error(p, "A folder with that name already exists"); return }
-			joined, _ := os.join_path({path, name}, context.temp_allocator)
-			if p.lister.start == os_start && is_dir(joined) { set_error(p, "A folder with that name already exists"); return }
+			joined := path_join(path, name, context.temp_allocator)
+			if p.lister.start == os_lister.start && is_dir(joined) { set_error(p, "A folder with that name already exists"); return }
 			path = joined
 		}
 	}
@@ -662,67 +612,6 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation
 		set_filename(p, e.name)
 		p.last_filled_source = source
 	}
-}
-
-@(private) os_start :: proc(_: rawptr, dir: string, a: runtime.Allocator, show_hidden: bool) -> (u64, bool) {
-	job, err := new(OS_Result, a)
-	if err != nil do return 0, false
-	job.allocator = a
-	defer job.result.path, _ = strings.clone(dir, a)
-	token := u64(uintptr(rawptr(job)))
-	infos, read_err := os.read_all_directory_by_path(dir, a)
-	defer os.file_info_slice_delete(infos, a)
-	if read_err != nil {
-		job.result.error, _ = strings.clone(os.error_string(read_err), a)
-		return token, true
-	}
-	count := 0
-	for info in infos {
-		if !os_entry_visible(info.name, show_hidden) do continue
-		if count == MAX_ENTRIES { job.result.truncated = true; break }
-		count += 1
-	}
-	if count == 0 do return token, true
-	entries, alloc_err := make([]Entry, count, a)
-	if alloc_err != nil {
-		job.result.error, _ = strings.clone("Out of memory", a)
-		return token, true
-	}
-	at := 0
-	for &info in infos {
-		if at == len(entries) do break
-		if !os_entry_visible(info.name, show_hidden) do continue
-		name, _ := strings.clone(info.name, a)
-		directory := info.type == .Directory || (info.type == .Symlink && is_dir(info.fullpath))
-		entries[at] = {name, info.fullpath, directory, info.size}
-		info.fullpath = "" // Ownership moved to entries.
-		at += 1
-	}
-	job.result.entries = entries
-	slice.sort_by(job.result.entries, proc(a, b: Entry) -> bool {
-		return a.is_dir if a.is_dir != b.is_dir else name_compare_fold(a.name, b.name) < 0
-	})
-	return token, true
-}
-
-@(private) os_entry_visible :: proc(name: string, show_hidden: bool) -> bool {
-	return name != "." && name != ".." && (show_hidden || len(name) == 0 || name[0] != '.')
-}
-
-@(private) OS_Result :: struct { result: List_Result, allocator: runtime.Allocator }
-
-@(private) os_poll :: proc(_: rawptr, token: u64) -> (List_Result, bool) {
-	job := cast(^OS_Result)rawptr(uintptr(token))
-	if job == nil do return {}, true
-	defer free(job, job.allocator)
-	return job.result, true
-}
-
-@(private) os_cancel :: proc(_: rawptr, token: u64) {
-	job := cast(^OS_Result)rawptr(uintptr(token))
-	if job == nil do return
-	result_destroy(job.result, job.allocator)
-	free(job, job.allocator)
 }
 
 @(private) result_destroy :: proc(r: List_Result, allocator: runtime.Allocator) {

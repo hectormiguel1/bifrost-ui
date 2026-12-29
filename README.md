@@ -4,9 +4,19 @@ Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormi
 
 [Quick start](#quick-start) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Animation](#animation-and-timers) · [File picker](picker/README.md) · [3D viewport](viewport/README.md) · [Changelog](CHANGELOG.md)
 
-![A project tree and a tree table sharing the same selection in the Bifröst UI gallery.](docs/trees.png)
+**[Try the interactive gallery in your browser](https://hectormiguel1.github.io/bifrost-ui/)** · [Gallery source](examples/gallery/)
+
+[![A project tree and a tree table sharing the same selection in the Bifröst UI gallery.](docs/trees.png)](https://hectormiguel1.github.io/bifrost-ui/)
 
 ## Widget gallery
+
+The browser and desktop apps share all 12 gallery pages. Try expanding a folder, editing a table cell or dragging a clip along the timeline. The browser runs the Odin widgets in WebAssembly and draws them with Bifröst's WebGPU renderer. When WebGPU is unavailable, the gallery uses WebGL 2.
+
+| [File picker](docs/files.png) | [Controls](docs/controls.png) | [Asset browser](docs/assets.png) |
+| --- | --- | --- |
+| [![Places, project files and sizes](docs/files.png)](docs/files.png) | [![Buttons, switches and a color picker](docs/controls.png)](docs/controls.png) | [![Thumbnail grid, image preview and layers](docs/assets.png)](docs/assets.png) |
+
+### Desktop
 
 Run the [gallery](examples/gallery/) from the repository root with SDL3 and Vulkan installed. Pick a page in the sidebar, switch themes at the bottom or press F11 for fullscreen. In **Trees**, try folding a folder in one view and watch the other follow. **Files** uses a sample project so you can try opening and saving files without changing anything on disk.
 
@@ -18,6 +28,12 @@ build/widget-gallery
 ```
 
 Run `build/widget-gallery --capture build/shots` to save a 1440 × 900 PNG of each page in both themes. Capture uses an offscreen Vulkan target and needs no desktop window.
+
+### WebAssembly
+
+Run `tools/web.sh check` to check the browser target or `tools/web.sh build` to regenerate the [GitHub Pages site](docs/index.html) with the pinned SDK. Run `node tools/test-web.mjs` to check the module, sidebar navigation and theme switch. GitHub Pages publishes the checked-in `docs/` directory on `next`. Regenerate and commit the browser assets when the views or renderer change.
+
+Both versions call the same [gallery view](examples/gallery/main.odin). The [browser host](examples/gallery/web_js.odin) passes pointer, keyboard and text events to Bifröst. The file picker uses an in-memory project. It cannot read or change files on your computer.
 
 ## Quick start
 

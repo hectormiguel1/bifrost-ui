@@ -2,6 +2,8 @@
 
 ## 0.1.0-next
 
+- The [browser gallery](https://hectormiguel1.github.io/bifrost-ui/) runs the desktop gallery's Odin views in WebAssembly. It uses WebGPU with a WebGL 2 fallback.
+
 - The [widget gallery](README.md#widget-gallery) lets you try controls and capture each page in light and dark themes.
 - Trees and tree tables now draw branch guides, chevrons and file icons. Supply your own icons for other kinds of trees.
 - The file picker highlights the current place and shows file types beside names. Press Ctrl or Super + H to toggle dotfiles, or Backspace in the list to go up a folder.

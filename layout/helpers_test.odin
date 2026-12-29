@@ -1,3 +1,4 @@
+#+build !js
 package ui_layout
 
 import bf "bifrost:."

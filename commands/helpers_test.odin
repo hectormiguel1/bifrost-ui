@@ -1,3 +1,4 @@
+#+build !js
 package commands
 
 import bf "bifrost:."

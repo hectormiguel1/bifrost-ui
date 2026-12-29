@@ -1,3 +1,4 @@
+#+build !js
 package gallery
 
 import bf "bifrost:."

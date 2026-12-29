@@ -1,3 +1,4 @@
+#+build !js
 package overlays
 
 import bf "bifrost:."
