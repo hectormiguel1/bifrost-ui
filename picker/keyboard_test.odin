@@ -175,3 +175,72 @@ escape_clears_search_then_cancels :: proc(t: ^testing.T) {
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Escape})
 	testing.expect(t, !p.open && log.called && !log.accepted, "Escape on an empty search cancels")
 }
+
+@(test)
+backspace_in_list_navigates_to_parent :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 98, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	open(&p, "/")
+	navigate(&p, "/root/child")
+	path, _ := strings.clone("/root/child", p.allocator)
+	m.result = {path = path, entries = make([]Entry, 1, p.allocator)}
+	m.result.entries[0] = owned_entry(p.allocator, "alpha", "/root/child/alpha", true)
+	m.ready_token = p.token
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui), "UI init") do testing.fail_now(t)
+	defer bf.destroy(&gui)
+	keyboard_frame(&gui, &p)
+	bf.focus(&gui, bf.sub(p.id, Picker_Part.List))
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Backspace})
+	testing.expect_value(t, edit.value(&p.path), "/root")
+	testing.expect_value(t, m.dir, "/root")
+}
+
+@(test)
+backspace_in_text_fields_does_not_navigate_up :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 99, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	open(&p, "/", .Open_File)
+	navigate(&p, "/root/child")
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui), "UI init") do testing.fail_now(t)
+	defer bf.destroy(&gui)
+	keyboard_frame(&gui, &p)
+	starts := m.next
+	for item in ([3]u64{1, 10, 2}) {
+		bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, item))
+		bf.dispatch(&gui, {kind = .Key_Down, key = .Backspace})
+	}
+	testing.expect_value(t, m.next, starts)
+	testing.expect_value(t, m.dir, "/root/child")
+}
+
+@(test)
+ctrl_and_super_h_toggle_hidden :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 100, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	open(&p, "/")
+	keyboard_listing(&p, &m)
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui), "UI init") do testing.fail_now(t)
+	defer bf.destroy(&gui)
+	keyboard_frame(&gui, &p)
+	first := p.token
+	bf.focus(&gui, bf.sub(p.id, Picker_Part.List))
+	bf.dispatch(&gui, {kind = .Key_Down, key = .H, ctrl = true})
+	testing.expect(t, p.lister.show_hidden, "Ctrl+H enables hidden files")
+	testing.expect(t, p.token != first && p.pending, "Ctrl+H refreshes the listing")
+	second := p.token
+	keyboard_frame(&gui, &p)
+	bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 10))
+	bf.dispatch(&gui, {kind = .Key_Down, key = .H, super = true})
+	testing.expect(t, !p.lister.show_hidden, "Super+H disables hidden files")
+	testing.expect_value(t, m.cancelled, second)
+	testing.expect(t, p.token != second && p.pending, "Super+H refreshes the listing")
+}

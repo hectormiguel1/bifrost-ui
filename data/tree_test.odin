@@ -415,3 +415,58 @@ list_view_takes_the_theme_row_for_a_bad_row_height :: proc(t: ^testing.T) {
 	build(&gui)
 	testing.expect(t, testutil.shown(&gui, "row") > 0)
 }
+
+@(test)
+tree_custom_icon_uses_slot_node_state_and_safe_depths :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	th := core.dark_theme()
+	marker := th.colors.accent
+	Rec :: struct {
+		count:    int,
+		nodes:    [3]int,
+		expanded: [3]bool,
+		slots:    [3]bf.Element,
+		color:    bf.Color,
+	}
+	draw := proc(slot: bf.Element, _: core.Theme, user: rawptr, node: int, expanded: bool) {
+		r := cast(^Rec)user
+		if r.count < len(r.nodes) {
+			r.nodes[r.count] = node
+			r.expanded[r.count] = expanded
+			r.slots[r.count] = slot
+		}
+		r.count += 1
+		bf.div(slot, {width = 10, height = 10, bg = r.color})
+	}
+
+	items := [3]Tree_Node{{label = "Root"}, {label = "Bad", depth = max(int)}, {label = "Other"}}
+	open := [3]bool{false, true, true}
+
+	r := Rec{color = marker}
+	tree_view(test_page(&gui), th, 10, items[:], Tree{height = 140, expanded = open[:], icon = draw, user = &r})
+	bf.finish(&gui)
+	testing.expect(t, r.count == 2 && r.nodes[0] == 0 && r.nodes[1] == 2)
+	testing.expect(t, !r.expanded[0] && !r.expanded[1])
+	for i in 0 ..< r.count {
+		b := bf.bounds(r.slots[i])
+		testing.expect(t, b.w == TREE_ICON_SIZE && b.h == TREE_ICON_SIZE)
+	}
+	testing.expect_value(t, testutil.count_color(gui.quads, marker), 2)
+	st := bf.kept(&gui, 10, Tree_State)
+	testing.expect(t, st != nil && st.branches.nodes == nil && st.branches.visible == nil)
+
+	open[0] = true
+	r = Rec{color = marker}
+	tree_table(test_page(&gui), th, 11, items[:], open[:], nil, 140, {}, nil, nil, &r, draw)
+	bf.finish(&gui)
+	testing.expect(t, r.count == 3 && r.nodes[0] == 0 && r.nodes[1] == 1 && r.nodes[2] == 2)
+	testing.expect(t, r.expanded[0] && !r.expanded[1] && !r.expanded[2])
+	for i in 0 ..< r.count {
+		b := bf.bounds(r.slots[i])
+		testing.expect(t, b.w == TREE_ICON_SIZE && b.h == TREE_ICON_SIZE)
+	}
+	testing.expect_value(t, testutil.count_color(gui.quads, marker), 3)
+	tst := bf.kept(&gui, 11, Tree_Table_State)
+	testing.expect(t, tst != nil && tst.branches.nodes == nil && tst.branches.visible == nil)
+}

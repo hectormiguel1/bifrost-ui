@@ -133,7 +133,7 @@ status_banner :: proc(parent: bf.Element, th: core.Theme, tone: core.Tone, messa
 		padding = {right = th.space.sm}, bg = fill, fg = th.colors.text, font_size = th.font.body,
 		border = border, border_width = 1, radius = th.radii.small, clip = true,
 	}, style))
-	bf.div(strip, {width = 3, bg = ink})
+	bf.div(strip, {width = 3, bg = ink, radius = 1.5})
 	bf.label(strip, message, {grow = 1, shrink = 1, clip = true})
 	return bf.div(strip, {direction = .Row, align = .Center, gap = th.space.sm})
 }
@@ -154,9 +154,11 @@ progress_bar :: proc(
 	parent: bf.Element, th: core.Theme, fraction: f32, tone := core.Tone.Accent, style := bf.Style{},
 ) -> bf.Element {
 	f := clamp(fraction, 0, 1) if fraction == fraction else 0
-	track := bf.div(parent, core.style_merge({direction = .Row, align = .Stretch, height = 6, radius = 3, bg = th.colors.inset, clip = true}, style))
+	s := core.style_merge({direction = .Row, align = .Stretch, height = 6, radius = 3, bg = th.colors.inset, clip = true}, style)
+	track := bf.div(parent, s)
 	// Two near-zero bases split the width by their grow factors, so no width is needed at build.
-	bf.div(track, {width = core.FLEX_BASIS, grow = f * 1000, bg = core.tone_color(th, tone)})
+	// The fill takes the track's radius, so its ends round like the track's.
+	bf.div(track, {width = core.FLEX_BASIS, grow = f * 1000, bg = core.tone_color(th, tone), radius = s.radius})
 	bf.div(track, {width = core.FLEX_BASIS, grow = (1 - f) * 1000})
 	return track
 }

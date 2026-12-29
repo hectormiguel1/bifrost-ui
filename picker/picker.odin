@@ -4,6 +4,8 @@ import "base:runtime"
 import bf "bifrost:."
 import "bifrost:edit"
 import ui ".."
+import "../controls"
+import "../core"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -214,9 +216,9 @@ destroy :: proc(p: ^Picker) {
 	p^ = {}
 }
 
-// With background_lister, an absolute path is passed directly to start without os.exists or os.stat,
-// so pass a folder path rather than a file path (no filename prefill; missing paths fail on poll).
-open :: proc(p: ^Picker, path: string, mode := Mode.Directory, filter: []string = nil, shortcuts: []Shortcut = nil, user: rawptr = nil, on_result: proc(user: rawptr, result: Result) = nil) {
+// Pass direct_path = true (or an absolute path with background_lister) to pass path straight to
+// start as a folder without host resolution or stat (no filename prefill; missing paths fail on poll).
+open :: proc(p: ^Picker, path: string, mode := Mode.Directory, filter: []string = nil, shortcuts: []Shortcut = nil, user: rawptr = nil, on_result: proc(user: rawptr, result: Result) = nil, direct_path := false) {
 	owned_options_destroy(p)
 	retire(&p.retired_errors, p.allocator, &p.error)
 	p.mode, p.open, p.selected, p.truncated = mode, true, -1, false
@@ -227,7 +229,7 @@ open :: proc(p: ^Picker, path: string, mode := Mode.Directory, filter: []string 
 	p.filter, p.shortcuts = clone_options(p, filter, shortcuts)
 	p.user, p.on_result = user, on_result
 	retire(&p.retired_paths, p.allocator, &p.path)
-	direct := p.lister.start == background_start && os.is_absolute_path(path)
+	direct := direct_path || (p.lister.start == background_start && os.is_absolute_path(path))
 	resolved := path if direct else resolve_start(path, p.shortcuts)
 	p.path, _ = edit.init(resolved, p.allocator)
 	owned := edit.value(&p.path)
@@ -622,13 +624,9 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation
 	if source < 0 do return 0
 	e := ctx.picker.entries[source]
 	th := &ctx.theme
-	c := th.colors
-	return bf.hash_values(ctx.generation, source, e.name, e.is_dir, e.size, th.density, th.space.md,
-		th.space.sm, th.space.xs, th.radii.small, th.font.body, th.font.caption,
-		c.text.r, c.text.g, c.text.b, c.text.a,
-		c.muted.r, c.muted.g, c.muted.b, c.muted.a,
-		c.accent.r, c.accent.g, c.accent.b, c.accent.a,
-		c.raised.r, c.raised.g, c.raised.b, c.raised.a)
+	// core.row_theme_key hashes the whole palette, so a theme switch re-renders cached rows.
+	return bf.hash_values(ctx.generation, source, e.name, e.is_dir, e.size, core.row_theme_key(th^),
+		th.density, th.space.sm, th.space.xs, th.radii.small, th.font.body)
 }
 
 @(private) row_render :: proc(row: bf.Element, index: int, user: rawptr) {
@@ -638,19 +636,12 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation
 	e := ctx.picker.entries[source]
 	th := &ctx.theme
 	c := th.colors
-	// Pure div icon avoids frame_allocator and user hooks so row caching stays active.
-	icon_box := bf.div(row, {width = 14, height = 12, shrink = 0, align = .Center, justify = .End if e.is_dir else .Center})
-	if e.is_dir {
-		tab_row := bf.div(icon_box, {direction = .Row, align = .Start, width = 14, height = 3})
-		bf.div(tab_row, {width = 6, height = 3, bg = c.accent, radius = 1})
-		bf.div(icon_box, {width = 14, height = 9, bg = c.accent, radius = 1.5})
-	} else {
-		bf.div(icon_box, {width = 10, height = 12, bg = c.raised, border = c.muted, border_width = 1, radius = 1.5})
-	}
+	// core/rows already adds md horizontal padding and md gap to the row element.
+	controls.file_icon(row, ctx.theme, e.name, e.is_dir, false)
 	bf.label(row, e.name, {grow = 1, shrink = 1, clip = true, fg = c.text, font_size = th.font.body})
 	if !e.is_dir && e.size >= 0 {
 		bf.label(row, format_size(e.size, context.temp_allocator), {
-			shrink = 0, text_align = .End, fg = c.muted, font_size = th.font.caption,
+			shrink = 0, min_width = SIZE_COLUMN, text_align = .End, fg = c.muted, font_size = th.font.caption,
 		})
 	}
 }

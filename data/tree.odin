@@ -1,13 +1,12 @@
 package data
 
 import bf "bifrost:."
-import "core:bytes"
 import "core:hash"
 import "../controls"
 import "../core"
 import "../overlays"
 
-TREE_INDENT :: f32(14)
+TREE_INDENT :: f32(18)
 
 Tile :: struct {
 	row, leading, trailing: bf.Element,
@@ -76,6 +75,7 @@ Tree :: struct {
 	expanded: []bool, // one per node; nil keeps the flags inside
 	cursor:   ^int,   // the selected node; nil keeps it inside
 	activate: proc(user: rawptr, node: int), // Enter or a double click
+	icon:     proc(slot: bf.Element, th: core.Theme, user: rawptr, node: int, expanded: bool), // nil uses file_icon
 	user:     rawptr,
 	height:   f32,    // 0 fills the parent
 	style:    bf.Style,
@@ -86,18 +86,21 @@ Tree :: struct {
 	node:       int,
 	open:       [dynamic]bool,
 	visible:    [dynamic]int,
+	branches:   Tree_Branches,
 	last_node:  int, // the node the cursor last revealed; a cursor on a new node reveals even on the row it had
 }
 
 @(private) Tree_Ctx :: struct {
-	using rc: core.Rows_Ctx,
-	nodes:    []Tree_Node,
-	badge_key: u64,
-	open:     []bool,
-	visible:  []int, // row to node
-	node:     ^int,
-	row:      int,   // the cursor in rows
+	using rc:    core.Rows_Ctx,
+	nodes:       []Tree_Node,
+	badge_key:   u64,
+	open:        []bool,
+	visible:     []int, // row to node
+	branches:    ^Tree_Branches,
+	node:        ^int,
+	row:         int, // the cursor in rows
 	on_activate: proc(user: rawptr, node: int),
+	icon:        proc(slot: bf.Element, th: core.Theme, user: rawptr, node: int, expanded: bool),
 	user:        rawptr,
 }
 
@@ -109,13 +112,15 @@ tree_view :: proc(parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Nod
 		st := cast(^Tree_State)p
 		delete(st.open)
 		delete(st.visible)
+		tree_branches_destroy(&st.branches)
 	})
 	if created {
 		st.node, st.last_node = -1, -1
 		st.open.allocator, st.visible.allocator = ui.allocator, ui.allocator
+		tree_branches_init(&st.branches, ui.allocator)
 	}
 	c := bf.frame_new(ui, Tree_Ctx)
-	c.nodes, c.on_activate, c.user, c.open = nodes, o.activate, o.user, o.expanded
+	c.nodes, c.on_activate, c.icon, c.user, c.open = nodes, o.activate, o.icon, o.user, o.expanded
 	c.badge_key = core.row_theme_key(th)
 	if c.open == nil {
 		resize(&st.open, len(nodes))
@@ -123,33 +128,19 @@ tree_view :: proc(parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Nod
 	}
 	assert(len(c.open) == len(nodes), "tree_view: one expanded flag per node")
 	c.node = o.cursor if o.cursor != nil else &st.node
-	target := c.node^
-	n := len(nodes)
-	c.row = -1
-	#assert(size_of(bool) == 1) // the flags are read as bytes below
-	if bytes.index_byte(transmute([]u8)c.open, 0) < 0 {
-		if target >= 0 && target < n do c.row = target
-	} else {
-		err := non_zero_resize(&st.visible, n)
-		assert(err == nil)
-		// Nodes deeper than `closed` sit inside a collapsed node.
-		closed := max(int)
-		n = 0
-		for &node, i in nodes {
-			if node.depth > closed do continue
-			closed = max(int) if c.open[i] else node.depth
-			if i == target do c.row = n
-			st.visible[n] = i
-			n += 1
-		}
-		c.visible = st.visible[:n]
-	}
+	n: int
+	c.visible, n, c.row = tree_visible_rows(nodes, c.open, &st.visible, c.node^)
+	vh := o.height if o.height > 0 else o.style.height
+	if vh <= 0 do vh = st.rows.h
+	tree_branches_reset(&st.branches, nodes, c.visible, n, core.row_height(th), vh)
+	c.branches = &st.branches
 	c.r, c.count, c.cursor = &st.rows, n, &c.row
 	c.moved, c.activate, c.keys, c.press, c.render, c.owner = tree_moved, tree_activate, tree_keys, tree_press, tree_row, c
 	// Rows reveal when the cursor's row changes. Here a row change alone does not count: only a new node
 	// does, so the cursor's old row is compared as the row of the node it had.
 	st.rows.last_cursor = c.row if c.node^ == st.last_node else -1
 	el := core.rows(parent, th, id, &c.rc, o.height, o.style)
+	tree_branches_clear(&st.branches)
 	if c.row >= 0 && st.rows.last_cursor == c.row do st.last_node = tree_node_at(c, c.row) // rows revealed it, or it was already shown
 	return el
 }
@@ -159,7 +150,7 @@ tree_view :: proc(parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Nod
 }
 
 @(private) tree_parent :: proc(c: ^Tree_Ctx, node: int) -> bool {
-	return node + 1 < len(c.nodes) && c.nodes[node + 1].depth > c.nodes[node].depth
+	return tree_is_parent(c.nodes, node)
 }
 
 // The rows change, so the finished tree no longer matches the nodes.
@@ -203,8 +194,7 @@ tree_view :: proc(parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Nod
 @(private) tree_press :: proc(owner: rawptr, row: int, ev: bf.Event) -> bool {
 	c := cast(^Tree_Ctx)owner
 	node := tree_node_at(c, row)
-	x := bf.bounds(c.el).x + c.th.space.md + f32(c.nodes[node].depth) * TREE_INDENT
-	if !tree_parent(c, node) || ev.x < x || ev.x >= x + 16 do return false
+	if !tree_parent(c, node) || !tree_chevron_hit(c.el, c.th, c.nodes[node].depth, ev.x) do return false
 	core.rows_select(&c.rc, row)
 	tree_toggle(c, node)
 	return true
@@ -214,8 +204,7 @@ tree_view :: proc(parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Nod
 	c := cast(^Tree_Ctx)user
 	i := tree_node_at(c, index)
 	node := c.nodes[i]
-	arrow := bf.div(cell, {direction = .Row, justify = .End, width = f32(node.depth) * TREE_INDENT + 16, min_width = 16})
-	if tree_parent(c, i) do controls.icon(arrow, .Down if c.open[i] else .Right, c.th.colors.muted)
+	tree_prefix(cell, c.th, c.branches, index, i, c.open[i], c.icon, c.user)
 	key := hash.fnv64a(transmute([]byte)node.label)
 	if node.badge != "" do key = bf.hash_values(key, node.badge, node.tone, c.badge_key)
 	core.cached_row(cell, c.id, index, key, tree_content, c)

@@ -270,11 +270,11 @@ slider_pos :: proc(c: bf.Canvas, v: ^Slider_View, value: f64) -> f32 {
 }
 
 // A bar from one track position to another, size thick, centered on the track.
-slider_bar :: proc(c: bf.Canvas, v: ^Slider_View, from, to, size: f32, color: bf.Color, radius: f32 = 0) {
+slider_bar :: proc(c: bf.Canvas, v: ^Slider_View, from, to, size: f32, color: bf.Color, radius: f32 = 0, border := bf.Color{}, stroke: f32 = 0) {
 	if v.vertical {
-		bf.quad(c, {(c.bounds.w - size) / 2, c.bounds.h - to, size, to - from}, color, radius)
+		bf.quad(c, {(c.bounds.w - size) / 2, c.bounds.h - to, size, to - from}, color, radius, border, stroke)
 	} else {
-		bf.quad(c, {from, (c.bounds.h - size) / 2, to - from, size}, color, radius)
+		bf.quad(c, {from, (c.bounds.h - size) / 2, to - from, size}, color, radius, border, stroke)
 	}
 }
 
@@ -284,16 +284,18 @@ slider_paint :: proc(c: bf.Canvas, v: ^Slider_View) {
 	a, b := slider_pos(c, v, v.value[0]), slider_pos(c, v, v.value[1])
 	slider_bar(c, v, 0, long, 4, v.track, 2)
 	slider_bar(c, v, a, b, 4, v.fill, 2)
+	// Ticks center on their value and stay inside the track at both ends.
 	for m in v.markers {
 		if m < v.range[0] || m > v.range[1] do continue
-		at := min(slider_pos(c, v, m), long - 2)
-		slider_bar(c, v, at, at + 2, 10, v.mark)
+		from := clamp(slider_pos(c, v, m) - 1, 0, long - 2)
+		slider_bar(c, v, from, from + 2, 10, v.mark, 1)
 	}
-	knob := min(10, long)
+	// Round thumbs with a thin ring in the track color, so they separate from the fill.
+	knob := min(f32(14), long)
 	for at, i in ([2]f32{a, b}) {
 		if i == 0 && !v.ranged do continue
 		from := clamp(at - knob / 2, 0, long - knob)
-		slider_bar(c, v, from, from + knob, 14, v.thumb, 3)
+		slider_bar(c, v, from, from + knob, 14, v.thumb, 7, v.track, 1)
 	}
 }
 

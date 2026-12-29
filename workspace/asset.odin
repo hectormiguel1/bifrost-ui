@@ -5,22 +5,25 @@ import "../core"
 
 Asset_Grid :: struct {
 	images: []u32, // Bifröst's one-based sampled image IDs
+	count: int, // tile count for custom render content
 	selected: []bool, // optional caller-owned selection flags
 	columns: int, // zero chooses from the available width
 	tile: f32, // zero uses 112 logical pixels
 	gap: f32, // zero uses theme spacing
 	height: f32,
 	user: rawptr,
+	render: bf.List_Row, // optional custom tile content; nil renders images[index]
 	on_select: proc(user: rawptr, index: int, selected: bool),
 	style: bf.Style,
 }
 
-@(private) Asset_Grid_Ctx :: struct { g: Asset_Grid, th: core.Theme, id: u64, cols: int, tile, gap, row_h: f32 }
+@(private) Asset_Grid_Ctx :: struct { g: Asset_Grid, th: core.Theme, id: u64, count, cols: int, tile, gap, row_h: f32 }
 
 // Only visible thumbnail rows are built. Selection is stored in the caller's bool slice.
 asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -> bf.Element {
 	x := bf.frame_new(parent.ui, Asset_Grid_Ctx)
 	x.g, x.th, x.id = g, th, id
+	x.count = max(g.count, 0) if g.render != nil && g.count > 0 else len(g.images)
 	x.tile = g.tile if g.tile > 0 else 112
 	x.gap = g.gap if g.gap > 0 else th.space.sm
 	w := g.style.width
@@ -28,7 +31,7 @@ asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -
 	x.cols = g.columns
 	if x.cols < 1 { x.cols = max(1, int((w + x.gap) / (x.tile + x.gap))) }
 	x.row_h = x.tile + x.gap
-	return bf.list(parent, id, &asset_grid_scroll(parent.ui, id).scroll, (len(g.images)+x.cols-1)/x.cols, x.row_h, g.height, asset_grid_row, x,
+	return bf.list(parent, id, &asset_grid_scroll(parent.ui, id).scroll, (x.count+x.cols-1)/x.cols, x.row_h, g.height, asset_grid_row, x,
 		{clip = true, bg = th.colors.surface, fg = th.colors.text, width = g.style.width, height = g.style.height})
 }
 
@@ -43,15 +46,22 @@ asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -
 	line := bf.div(row, {direction = .Row, gap = x.gap, height = x.tile, align = .Stretch})
 	for col in 0..<x.cols {
 		i := ri*x.cols+col
-		if i >= len(x.g.images) do break
+		if i >= x.count do break
 		sel := i < len(x.g.selected) && x.g.selected[i]
 		ctx := bf.frame_new(row.ui, Asset_Tile_Ctx)
 		ctx.x, ctx.index = x, i
 		s := bf.Style{id = bf.sub(x.id, core.Part.Item, u64(i)), grow = 1, shrink = 1, clip = true, radius = x.th.radii.small,
 			bg = x.th.colors.inset, hover = x.th.colors.hover, pressed = x.th.colors.pressed, border = x.th.colors.accent,
 			border_width = 2 if sel else 0, focusable = true, user = ctx, on_click = asset_tile_click}
+		if x.g.render != nil {
+			s.direction, s.align = .Column, .Stretch
+		}
 		cell := bf.div(line, s)
-		bf.image(cell, x.g.images[i], {grow = 1, shrink = 1, align = .Center, justify = .Center, clip = true})
+		if x.g.render != nil {
+			x.g.render(cell, i, x.g.user)
+		} else {
+			bf.image(cell, x.g.images[i], {grow = 1, shrink = 1, align = .Center, justify = .Center, clip = true})
+		}
 	}
 }
 @(private) Asset_Tile_Ctx :: struct { x: ^Asset_Grid_Ctx, index: int }
@@ -63,7 +73,14 @@ asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -
 }
 
 Image_Viewer_State :: struct { zoom: f32, pan_x, pan_y: f32, dragging: bool, pointer_x, pointer_y: f32 }
-Image_Viewer :: struct { image: u32, width, height: f32, state: ^Image_Viewer_State, style: bf.Style }
+Image_Viewer :: struct {
+	image: u32,
+	width, height: f32,
+	state: ^Image_Viewer_State,
+	user: rawptr,
+	paint: proc(c: bf.Canvas, user: rawptr), // optional custom content drawn in zoomed/panned bounds
+	style: bf.Style,
+}
 
 // A clipped image canvas. Wheel zooms around the pointer; primary drag pans; fit resets it.
 image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewer) -> bf.Element {
@@ -81,7 +98,13 @@ image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewe
 	bf.div(line, {height = max(s.pan_y, 0), shrink = 0})
 	row := bf.div(line, {direction = .Row, gap = min(s.pan_x, 0), height = h, shrink = 0})
 	bf.div(row, {width = max(s.pan_x, 0), shrink = 0})
-	bf.image(row, v.image, {width = w, height = h, shrink = 0, clip = true})
+	slot := bf.Style{width = w, height = h, shrink = 0, clip = true}
+	if v.paint != nil {
+		slot.paint, slot.user = v.paint, v.user
+		bf.div(row, slot)
+	} else {
+		bf.image(row, v.image, slot)
+	}
 	return root
 }
 @(private) Viewer_Ctx :: struct { state: ^Image_Viewer_State, th: core.Theme, root: bf.Element, image_w, image_h: f32 }

@@ -10,6 +10,7 @@ import "bifrost:edit"
 		#partial switch ev.key {
 		case .L: focus_text(gui, p, 1, &p.path); return true
 		case .F: focus_text(gui, p, 10, &p.search); return true
+		case .H: toggle_hidden(p); return true
 		}
 		return false
 	}

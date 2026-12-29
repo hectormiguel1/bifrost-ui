@@ -2,6 +2,10 @@
 
 Use `picker.view` for a dialog or `picker.card_view` inside a modal. Both use the same `Picker` and listing code.
 
+![File picker showing project folders, a Places sidebar and file sizes.](../docs/files.png)
+
+Try the **Files** page in the [widget gallery](../README.md#widget-gallery) to switch between opening a file, choosing a folder and saving a file.
+
 ## Open a dialog
 
 Keep a `picker.Picker` in your model. Call `picker.init(&p, id)` once with a nonzero ID, then call `picker.open(&p, path, .Open_File, on_result = picked)` when the user clicks Open.
@@ -34,6 +38,8 @@ Back and Forward revisit folders. Up opens the parent of the current folder, eve
 | --- | --- |
 | Ctrl or Super + L | Focus Path |
 | Ctrl or Super + F | Focus Search |
+| Ctrl or Super + H | Show or hide dotfiles |
+| Backspace in the file list | Visit the parent |
 | Alt + Left or Right | Walk history |
 | Alt + Up | Visit the parent |
 | F5 | Refresh |
@@ -79,6 +85,8 @@ Destroy the picker before the background lister on shutdown. That leaves no pend
 ### Custom listers
 
 Implement `Lister` to list from another source. [Weave](https://github.com/hectormiguel1/weave) can run the job. Wake the UI thread when a scan finishes so the next frame polls the result.
+
+For virtual folders, pass `direct_path = true` to `picker.open`. The picker sends the starting folder straight to your lister. It skips the local filesystem lookup and leaves the filename blank. The [gallery browser](../examples/gallery/files.odin) uses this option to open its sample project.
 
 * `start(user, dir, allocator, show_hidden)` starts a scan and returns a token. Allocate jobs and results with the supplied allocator.
 * `poll(user, token)` reports completion. When done, ownership of the `List_Result` passes to the picker.

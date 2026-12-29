@@ -84,3 +84,70 @@ reorderable_list_moves_after_drag_events :: proc(t: ^testing.T) {
 	testutil.point(&r.gui, .Up, 80, 72)
 	testing.expect(t, r.moved_from == 0 && r.moved_to == 2, "drag reports source and insertion row")
 }
+
+@(test)
+asset_grid_custom_render_uses_count_and_selects :: proc(t: ^testing.T) {
+	Custom_Rig :: struct {
+		gui:      bf.UI,
+		selected: [5]bool,
+		rendered: int,
+		last_idx: int,
+		last_sel: bool,
+	}
+	r := Custom_Rig{gui = testutil.test_ui(t), last_idx = -1}
+	defer bf.destroy(&r.gui)
+	render := proc(cell: bf.Element, index: int, user: rawptr) {
+		x := cast(^Custom_Rig)user
+		x.rendered += 1
+		bf.label(cell, "tile")
+	}
+	on_select := proc(user: rawptr, index: int, selected: bool) {
+		x := cast(^Custom_Rig)user
+		x.last_idx, x.last_sel = index, selected
+	}
+	asset_grid(test_page(&r.gui, 300, 180), core.dark_theme(), 93, {
+		count = len(r.selected), selected = r.selected[:], columns = 3, tile = 60, height = 140,
+		render = render, on_select = on_select, user = &r,
+	})
+	bf.finish(&r.gui)
+	testing.expect(t, r.rendered == 5, "custom render runs for count without images")
+	testutil.click(&r.gui, bf.sub(93, core.Part.Item, 2))
+	testing.expect(t, r.selected[2] && r.last_idx == 2 && r.last_sel, "click toggles custom tile and reports selection")
+	asset_grid(test_page(&r.gui, 300, 180), core.dark_theme(), 94, {count = 5, columns = 3, tile = 60, height = 140})
+	bf.finish(&r.gui)
+	testing.expect(t, !testutil.has(&r.gui, bf.sub(94, core.Part.Item, 0)), "image mode ignores count when images is empty")
+}
+
+@(test)
+image_viewer_custom_paint_tracks_zoom_and_pan :: proc(t: ^testing.T) {
+	Paint_Probe :: struct {
+		calls:  int,
+		bounds: bf.Rect,
+	}
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	state := Image_Viewer_State{}
+	probe := Paint_Probe{}
+	paint := proc(c: bf.Canvas, user: rawptr) {
+		p := cast(^Paint_Probe)user
+		p.calls += 1
+		p.bounds = c.bounds
+	}
+	build := proc(gui: ^bf.UI, state: ^Image_Viewer_State, probe: ^Paint_Probe, paint: proc(c: bf.Canvas, user: rawptr)) {
+		image_viewer(test_page(gui, 100, 80), core.dark_theme(), 95, {
+			width = 160, height = 120, state = state, user = probe, paint = paint,
+			style = {width = 100, height = 80, grow = 0, shrink = 0},
+		})
+		bf.finish(gui)
+	}
+	build(&gui, &state, &probe, paint)
+	testing.expect(t, probe.calls == 1 && probe.bounds == {0, 0, 160, 120}, "paint receives unzoomed image bounds")
+	viewport := testutil.rect_of(&gui, 95)
+	testing.expect(t, viewport.w == 100 && viewport.h == 80, "viewport is 100x80")
+	bf.dispatch(&gui, {kind = .Scroll, x = 50, y = 40, dy = 1})
+	build(&gui, &state, &probe, paint)
+	testing.expect(t, probe.calls == 2, "rebuild invokes custom paint")
+	testing.expect(t, probe.bounds.x < 0 && probe.bounds.y < 0, "zoom pans custom paint origin")
+	testing.expect(t, testutil.near(probe.bounds.x, state.pan_x) && testutil.near(probe.bounds.y, state.pan_y), "paint origin matches viewer pan")
+	testing.expect(t, testutil.near(probe.bounds.w, 160 * state.zoom) && testutil.near(probe.bounds.h, 120 * state.zoom), "paint size matches zoomed image")
+}

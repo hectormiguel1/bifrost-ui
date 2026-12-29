@@ -4,7 +4,20 @@ Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormi
 
 [Quick start](#quick-start) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Animation](#animation-and-timers) · [File picker](picker/README.md) · [3D viewport](viewport/README.md) · [Changelog](CHANGELOG.md)
 
-![Dark theme widget gallery built with Bifröst UI, showing buttons, inputs, color picker, alerts, data table and an open dropdown menu.](docs/gallery-dark.png)
+![A project tree and a tree table sharing the same selection in the Bifröst UI gallery.](docs/trees.png)
+
+## Widget gallery
+
+Run the [gallery](examples/gallery/) from the repository root with SDL3 and Vulkan installed. Pick a page in the sidebar, switch themes at the bottom or press F11 for fullscreen. In **Trees**, try folding a folder in one view and watch the other follow. **Files** uses a sample project so you can try opening and saving files without changing anything on disk.
+
+```sh
+mkdir -p build/tmp
+export TMPDIR="$PWD/build/tmp" TMP="$PWD/build/tmp" TEMP="$PWD/build/tmp"
+odin build examples/gallery -collection:bifrost=vendor/bifrost -out:build/widget-gallery
+build/widget-gallery
+```
+
+Run `build/widget-gallery --capture build/shots` to save a 1440 × 900 PNG of each page in both themes. Capture uses an offscreen Vulkan target and needs no desktop window.
 
 ## Quick start
 
@@ -147,7 +160,7 @@ Strings and slices passed into widgets are borrowed until the next `bf.begin` ca
 
 ![Studio workspace built with Bifröst UI, combining a scene tree, transform inspector, hex viewer, code viewer, transport bar, multi-lane timeline, curve editor and log console.](docs/studio.png)
 
-To render the three screenshots locally, run the gallery from the repository root with a Vulkan device.
+The smaller [showcase](examples/showcase/) renders three fixed scenes, including the studio layout above.
 
 ```sh
 mkdir -p build/shots
@@ -177,7 +190,11 @@ Build children in the elements returned by a container. For example, `split_pane
 
 By default, widgets remember scroll positions, open panels and tree expansion by ID. To save a workspace across launches, keep those values in your model and pass pointers such as `Split.ratio`, `Tree.expanded` and `Panel.collapsed`.
 
+`tree_view` and `tree_table` draw lines between parents and children. A chevron opens or closes a branch. Both views use `file_icon` by default. For a scene graph or another hierarchy, pass `Tree.icon` or the `icon` argument to `tree_table`. The callback gets an 18 × 18 slot, the theme, your user pointer, the original node index and its expanded state.
+
 ## Reusable editor views
+
+The [Assets page](examples/gallery/assets.odin) shows how to draw thumbnails without uploading textures. Set `Asset_Grid.count` and `Asset_Grid.render` to build the visible tiles. Pass `Image_Viewer.paint` to draw the selected item on a canvas that follows zoom and pan. For GPU textures, use `Asset_Grid.images` and `Image_Viewer.image`.
 
 Use `data_grid` when each cell has its own editor. Supply a `Grid.cell` callback that returns the corresponding `^edit.Edit` and keep those editors alive through input dispatch. Pass `widths` to let users drag column boundaries. For a hierarchy with extra columns, give `tree_table` the nodes in preorder with a depth for each node.
 

@@ -46,6 +46,7 @@ Row_Revision :: core.Row_Revision
 Icon :: controls.Icon
 Chip_Kind :: controls.Chip_Kind
 icon :: controls.icon
+file_icon :: controls.file_icon
 button_style :: controls.button_style
 button :: controls.button
 flat_button :: controls.flat_button

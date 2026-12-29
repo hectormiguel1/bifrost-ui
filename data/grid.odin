@@ -286,40 +286,34 @@ tree_table :: proc(
 	parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Node, expanded: []bool,
 	cursor: ^int = nil, height: f32 = 0, style := bf.Style{},
 	columns: []Column = nil, cell: Tree_Cell = nil, user: rawptr = nil,
+	icon: proc(slot: bf.Element, th: core.Theme, user: rawptr, node: int, expanded: bool) = nil,
 ) -> bf.Element {
 	ui := parent.ui
 	st, created := bf.keep(ui, id, Tree_Table_State, proc(p: rawptr) {
 		st := cast(^Tree_Table_State)p
 		delete(st.open)
 		delete(st.visible)
+		tree_branches_destroy(&st.branches)
 	})
 	if created {
 		st.node, st.last_node = -1, -1
 		st.open.allocator, st.visible.allocator = ui.allocator, ui.allocator
+		tree_branches_init(&st.branches, ui.allocator)
 	}
 	c := bf.frame_new(ui, Tree_Table_Ctx)
-	c.nodes, c.open, c.columns, c.cell, c.user = nodes, expanded, columns, cell, user
+	c.nodes, c.open, c.columns, c.cell, c.user, c.icon = nodes, expanded, columns, cell, user, icon
 	if c.open == nil {
 		resize(&st.open, len(nodes))
 		c.open = st.open[:]
 	}
 	assert(len(c.open) == len(nodes), "tree_table: one expanded flag per node")
 	c.node = cursor if cursor != nil else &st.node
-	target := c.node^
-	n := len(nodes)
-	c.row = -1
-	err := non_zero_resize(&st.visible, n)
-	assert(err == nil)
-	closed := max(int)
-	visible := 0
-	for &node, i in nodes {
-		if node.depth > closed do continue
-		closed = max(int) if c.open[i] else node.depth
-		if i == target do c.row = visible
-		st.visible[visible] = i
-		visible += 1
-	}
-	c.visible = st.visible[:visible]
+	visible: int
+	c.visible, visible, c.row = tree_visible_rows(nodes, c.open, &st.visible, c.node^)
+	vh := height if height > 0 else (f32(0) if len(columns) > 0 else style.height)
+	if vh <= 0 do vh = st.rows.h
+	tree_branches_reset(&st.branches, nodes, c.visible, visible, core.row_height(th), vh)
+	c.branches = &st.branches
 	c.r, c.count, c.cursor = &st.rows, visible, &c.row
 	c.moved, c.activate, c.keys = tree_table_moved, tree_table_activate, tree_table_keys
 	c.press, c.render, c.owner = tree_table_press, tree_table_row, c
@@ -341,7 +335,7 @@ tree_table :: proc(
 			s := table_cell(col)
 			s.direction, s.align = .Row, .Center
 			h := bf.div(head, s)
-			pad := bf.xy(16, 0) if i == 0 else bf.xy(0, 0)
+			pad := bf.Insets{left = TREE_CHEVRON_W + TREE_ICON_GAP} if i == 0 else bf.Insets{}
 			bf.label(h, col.title, {
 				bold = true, fg = colors.muted, font_size = th.font.caption,
 				grow = 1, shrink = 1, clip = true, padding = pad,
@@ -352,6 +346,7 @@ tree_table :: proc(
 	}
 	rows_style := bf.Style{} if len(columns) > 0 else style
 	el := core.rows(host, th, id, &c.rc, height, rows_style)
+	tree_branches_clear(&st.branches)
 	if c.row >= 0 && st.rows.last_cursor == c.row do st.last_node = tree_table_node_at(c, c.row)
 	return el
 }
@@ -362,6 +357,7 @@ tree_table :: proc(
 	last_node: int,
 	open:      [dynamic]bool,
 	visible:   [dynamic]int,
+	branches:  Tree_Branches,
 }
 
 @(private) Tree_Table_Ctx :: struct {
@@ -369,19 +365,22 @@ tree_table :: proc(
 	nodes:    []Tree_Node,
 	open:     []bool,
 	visible:  []int,
+	branches: ^Tree_Branches,
 	columns:  []Column,
 	cell:     Tree_Cell,
+	icon:     proc(slot: bf.Element, th: core.Theme, user: rawptr, node: int, expanded: bool),
 	user:     rawptr,
 	node:     ^int,
 	row:      int,
 }
 
 @(private) tree_table_node_at :: proc(c: ^Tree_Table_Ctx, row: int) -> int {
+	if c.visible == nil do return row if row >= 0 && row < len(c.nodes) else -1
 	return c.visible[row] if row >= 0 && row < len(c.visible) else -1
 }
 
 @(private) tree_table_parent :: proc(c: ^Tree_Table_Ctx, node: int) -> bool {
-	return node >= 0 && node + 1 < len(c.nodes) && c.nodes[node + 1].depth > c.nodes[node].depth
+	return tree_is_parent(c.nodes, node)
 }
 
 @(private) tree_table_toggle :: proc(c: ^Tree_Table_Ctx, node: int) {
@@ -424,9 +423,7 @@ tree_table :: proc(
 @(private) tree_table_press :: proc(owner: rawptr, row: int, ev: bf.Event) -> bool {
 	c := cast(^Tree_Table_Ctx)owner
 	node := tree_table_node_at(c, row)
-	if node < 0 || !tree_table_parent(c, node) do return false
-	x := bf.bounds(c.el).x + c.th.space.md + f32(c.nodes[node].depth) * TREE_INDENT
-	if ev.x < x || ev.x >= x + 16 do return false
+	if node < 0 || !tree_table_parent(c, node) || !tree_chevron_hit(c.el, c.th, c.nodes[node].depth, ev.x) do return false
 	core.rows_select(&c.rc, row)
 	tree_table_toggle(c, node)
 	return true
@@ -438,24 +435,16 @@ tree_table :: proc(
 	if node_i < 0 do return
 	node := c.nodes[node_i]
 	if len(c.columns) == 0 {
-		arrow := bf.div(row, {
-			direction = .Row, justify = .End, width = f32(node.depth) * TREE_INDENT + 16, min_width = 16, shrink = 0,
-		})
-		if tree_table_parent(c, node_i) do controls.icon(arrow, .Down if c.open[node_i] else .Right, c.th.colors.muted)
+		tree_prefix(row, c.th, c.branches, index, node_i, c.open[node_i], c.icon, c.user)
 		bf.label(row, node.label, {grow = 1, shrink = 1, clip = true})
 		if node.badge != "" do overlays.pill(row, c.th, node.badge, node.tone)
 		return
 	}
 	for col, ci in c.columns {
 		s := table_cell(col)
-		s.direction, s.align, s.gap = .Row, .Center, c.th.space.xs
+		s.direction, s.align, s.gap = .Row, .Center, c.th.space.md if ci == 0 else c.th.space.xs
 		cell := bf.div(row, s)
-		if ci == 0 {
-			arrow := bf.div(cell, {
-				direction = .Row, justify = .End, width = f32(node.depth) * TREE_INDENT + 16, min_width = 16, shrink = 0,
-			})
-			if tree_table_parent(c, node_i) do controls.icon(arrow, .Down if c.open[node_i] else .Right, c.th.colors.muted)
-		}
+		if ci == 0 do tree_prefix(cell, c.th, c.branches, index, node_i, c.open[node_i], c.icon, c.user)
 		text := ""
 		if c.cell != nil do text = c.cell(c.user, node_i, ci)
 		if ci == 0 && text == "" do text = node.label
