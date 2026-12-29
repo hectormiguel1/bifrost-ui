@@ -69,6 +69,20 @@ header{
   white-space:nowrap;
 }
 #fullscreen:hover{border-color:var(--accent-line)}
+.engine-link{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:14px;
+  color:var(--text);
+  background:var(--btn);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:6px 12px;
+  white-space:nowrap;
+}
+.engine-link svg{flex:none;width:12px;height:12px}
+.engine-link:hover{color:var(--accent);border-color:var(--accent-line);text-decoration:none}
 #fullscreen:focus-visible,a:focus-visible{
   outline:2px solid var(--accent);
   outline-offset:2px;
@@ -137,6 +151,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:6px 14px}
 @media (max-width:760px){
   header{padding:8px 12px;flex-wrap:wrap;row-gap:8px}
   .brand span{display:none}
+  .engine-link{font-size:13px;padding:4px 8px}
   #status{max-width:16ch;font-size:12px}
   main{padding:8px 10px 16px}
   .rotate-hint{display:block}
@@ -156,6 +171,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:6px 14px}
     <b>Bifröst UI</b>
     <span>Component gallery</span>
   </div>
+  <a class="engine-link" href="https://hectormiguel1.github.io/bifrost/" target="_blank" rel="noopener">Engine playground<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M4 2h6v6M10 2 2 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   <div class="spacer"></div>
   <span id="status" role="status">Loading gallery</span>
   <button id="fullscreen" type="button" aria-controls="stage">Fullscreen</button>
