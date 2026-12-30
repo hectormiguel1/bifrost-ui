@@ -2,8 +2,8 @@ package picker
 
 import "base:runtime"
 import bf "bifrost:."
+import "../core"
 import "bifrost:edit"
-import "../overlays"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -170,12 +170,12 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 	cmp := 0
 	#partial switch p.sort {
 	case .Name:
-		cmp = name_compare_fold(a.name, b.name)
+		cmp = core.fold_compare(a.name, b.name)
 	case .Size:
 		if !a.is_dir {
 			cmp = -1 if a.size < b.size else (1 if a.size > b.size else 0)
 		}
-		if cmp == 0 do cmp = name_compare_fold(a.name, b.name)
+		if cmp == 0 do cmp = core.fold_compare(a.name, b.name)
 	}
 	if p.descending do cmp = -cmp
 	return cmp < 0 if cmp != 0 else ia < ib
@@ -265,10 +265,10 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 		buf := &p.view_bufs[next_slot]
 		if buf.allocator.procedure == nil do buf.allocator = p.allocator
 		clear(buf)
-		f: overlays.Fold_Needle
-		overlays.fold_set(&f, query)
+		f: core.Fold_Needle
+		core.fold_set(&f, query)
 		for e, i in p.entries {
-			if filtered(p, e) && (len(query) == 0 || overlays.fold_contains(e.name, &f)) do append(buf, i)
+			if filtered(p, e) && (len(query) == 0 || core.fold_contains(e.name, &f)) do append(buf, i)
 		}
 		if p.sort != .Default {
 			slice.sort_by_with_data(buf[:], compare_entry_index, p)

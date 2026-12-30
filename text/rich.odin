@@ -37,18 +37,6 @@ Diff :: struct {
 	style:  bf.Style,
 }
 
-@(private) Rich_State :: struct {
-	width: f32,
-}
-
-@(private) rich_measure :: proc(c: bf.Canvas, user: rawptr) {
-	p := cast(^Rich_State)user
-	if p.width != c.bounds.w {
-		p.width = c.bounds.w
-		bf.notify(c.ui)
-	}
-}
-
 @(private) Rich_Piece :: struct {
 	src_idx: int,
 	start:   int,
@@ -66,14 +54,14 @@ Diff :: struct {
 
 @(private) rich_box :: proc(parent: bf.Element, id: u64, base, style: bf.Style) -> (box: bf.Element, s: bf.Style, inner_w: f32) {
 	ui := parent.ui
-	state, _ := bf.keep(ui, id, Rich_State)
+	state, _ := bf.keep(ui, id, core.Measured)
 	s = core.style_merge(base, style)
-	core.hook(ui, &s, state, paint = rich_measure)
+	core.hook(ui, &s, state, paint = core.measure_hook)
 	box = core.widget_box(parent, id, s)
-	width := s.width if s.width > 0 else state.width
+	width := s.width if s.width > 0 else state.w
 	if width <= 0 {
 		width = para_first_width(parent, s)
-		state.width = width
+		state.w = width
 	}
 	return box, s, max(0, width - s.padding.left - s.padding.right)
 }

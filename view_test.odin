@@ -6,7 +6,6 @@ import bft "bifrost:text"
 import "core:math"
 import "core:testing"
 import "core"
-import "overlays"
 import ui_text "text"
 
 @(private = "file")
@@ -157,7 +156,7 @@ log_index_finds_each_match_at_every_scroll :: proc(t: ^testing.T) {
 			v := core.View{h = height}
 			v.scroll.y = top
 			x := ui_text.Log_Ctx{entries = entries, th = dark_theme()}
-			overlays.fold_set(&x.filter, "keep")
+			core.fold_set(&x.filter, "keep")
 			x.n = ui_text.log_scan(&x, &gui, &v, height, 24)
 			testing.expect_value(t, x.n, len(keep))
 			for k in 0 ..< x.n {

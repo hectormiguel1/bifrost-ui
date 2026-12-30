@@ -133,18 +133,6 @@ Picker :: struct {
 	return a == b
 }
 
-@(private) name_compare_fold :: proc(a, b: string) -> int {
-	n := min(len(a), len(b))
-	for i in 0..<n {
-		x, y := a[i], b[i]
-		if x >= 'A' && x <= 'Z' do x += 'a'-'A'
-		if y >= 'A' && y <= 'Z' do y += 'a'-'A'
-		if x < y do return -1
-		if x > y do return 1
-	}
-	return -1 if len(a) < len(b) else (1 if len(a) > len(b) else 0)
-}
-
 @(private) open_match :: proc(p: ^Picker, name: string) -> ^Entry {
 	if name == "" do return nil
 	for &e in p.entries do if !e.is_dir && filename_equal(e.name, name) && filtered(p, e) do return &e

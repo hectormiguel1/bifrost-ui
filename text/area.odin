@@ -13,7 +13,7 @@ import "../overlays"
 @(private) Position :: struct {row, col: int}
 @(private) Area :: struct {
 	anchor, caret: Position,
-	measured:      Para,
+	measured:      core.Measured,
 	restore:       u64, // focused row before a structural edit
 	reveal:        bool,
 	dragging:      bool, // primary press started in this area and has not been replaced
@@ -136,7 +136,7 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 		ui.state.focused = area_id(x, st.caret.row)
 	}
 	st.restore = 0
-	width := st.measured.width
+	width := st.measured.w
 	if width <= 0 do width = para_first_width(parent, s)
 	p := ui.nodes[box.index].style.padding
 	pad := f32(0) if read_only else th.space.sm
@@ -258,7 +258,7 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 @(private) area_layout :: proc(c: bf.Canvas, user: rawptr) {
 	x := cast(^Area_View)user
 	st := x.state
-	para_measure(c, &st.measured)
+	core.measure_hook(c, &st.measured)
 	if !st.reveal || x.read_only || x.disabled do return
 	st.reveal = false
 	sc := bf.kept(c.ui, bf.sub(x.id, core.Part.Body), bf.Scroll)

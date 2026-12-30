@@ -123,33 +123,22 @@ file_kind :: proc(name: string) -> File_Kind {
 	if dot < 0 || dot + 1 >= len(name) do return .Generic
 	ext := name[dot + 1:]
 	for suffix in ([]string{"odin", "go", "rs", "c", "h", "cpp", "js", "ts", "py", "lua", "java", "cs", "zig", "sh"}) {
-		if ext_eq(ext, suffix) do return .Source
+		if core.fold_equal(ext, suffix) do return .Source
 	}
 	for suffix in ([]string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "tif", "tiff"}) {
-		if ext_eq(ext, suffix) do return .Image
+		if core.fold_equal(ext, suffix) do return .Image
 	}
 	for suffix in ([]string{"zip", "7z", "rar", "tar", "gz", "bz2", "xz", "tgz"}) {
-		if ext_eq(ext, suffix) do return .Archive
+		if core.fold_equal(ext, suffix) do return .Archive
 	}
 	for suffix in ([]string{"mp3", "wav", "flac", "ogg", "m4a", "aac", "mid", "midi"}) {
-		if ext_eq(ext, suffix) do return .Music
+		if core.fold_equal(ext, suffix) do return .Music
 	}
 	for suffix in ([]string{"json", "toml", "yaml", "yml", "csv", "db", "sqlite", "xml"}) {
-		if ext_eq(ext, suffix) do return .Data
+		if core.fold_equal(ext, suffix) do return .Data
 	}
 	for suffix in ([]string{"txt", "md", "log", "rst", "pdf", "doc", "docx"}) {
-		if ext_eq(ext, suffix) do return .Text
+		if core.fold_equal(ext, suffix) do return .Text
 	}
 	return .Generic
-}
-
-@(private)
-ext_eq :: proc(a, b: string) -> bool {
-	if len(a) != len(b) do return false
-	for i in 0 ..< len(a) {
-		c := a[i]
-		if c >= 'A' && c <= 'Z' do c += 'a' - 'A'
-		if c != b[i] do return false
-	}
-	return true
 }

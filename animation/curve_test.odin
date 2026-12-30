@@ -4,7 +4,6 @@ package ui_animation
 import bf "bifrost:."
 import "core:math"
 import "core:testing"
-import "../controls"
 import "../core"
 import "../testutil"
 import "../overlays"
@@ -58,14 +57,6 @@ curve_eval_holds_ends_and_passes_through_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, curve_eval(interior[:], 2, .Cubic), 3)
 	testing.expect_value(t, curve_eval(interior[:], 3), 8)
 
-	for c in ([]struct {range: [2]f64, lo, hi: f64, want: [2]f64} {
-		{{1, 5}, 2, 6, {1, 5}},
-		{{0, 0}, 2, 6, {2, 6}},
-		{{5, 1}, 4, 4, {4, 5}},
-		{{nan, 1}, max(f64), -max(f64), {0, 1}},
-	}) {
-		testing.expect_value(t, curve_range(c.range, c.lo, c.hi), c.want)
-	}
 }
 
 @(test)
@@ -269,7 +260,7 @@ curve_paint_handles_empty_bounds_and_unsorted_keys :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	keys := [4]Curve_Key{{0, 0, 0}, {2, 1, 0}, {1, 0, 0}, {3, 1, 0}}
-	drag: controls.Drag
+	drag: core.Drag
 	x := Curve_Ctx{pts = keys[:], o = {range_t = {0, 3}, range_v = {0, 1}}, th = core.dark_theme()}
 	x.d = &drag
 	_ = bf.begin(&gui, 80, 80)
@@ -285,13 +276,6 @@ curve_paint_handles_empty_bounds_and_unsorted_keys :: proc(t: ^testing.T) {
 	for q in gui.quads {
 		testing.expect(t, core.finite(f64(q.bounds.x)) && core.finite(f64(q.bounds.y)), "curve geometry is finite")
 	}
-}
-
-@(test)
-curve_infers_span_for_large_constant :: proc(t: ^testing.T) {
-	span := curve_range({}, 1e20, 1e20)
-	testing.expect(t, controls.valid_span(span) && span[0] < 1e20 && span[1] > 1e20)
-	testing.expect_value(t, curve_range({}, -1e308, 1e308), [2]f64{0, 1})
 }
 
 @(private) test_page :: proc(gui: ^bf.UI, w: f32 = 640, h: f32 = 480) -> bf.Element {

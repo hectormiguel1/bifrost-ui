@@ -4,7 +4,6 @@ package ui_animation
 import bf "bifrost:."
 import "core:math"
 import "core:testing"
-import "../controls"
 import "../core"
 import "../overlays"
 import "../testutil"
@@ -587,5 +586,5 @@ timeline_clamps_view_after_length_shrinks :: proc(t: ^testing.T) {
 	defer bf.destroy(&r.gui)
 	timeline_build(&r)
 	testing.expect_value(t, r.view, [2]f64{99.9, 100})
-	testing.expect(t, controls.valid_span(r.view))
+	testing.expect(t, core.valid_span(r.view))
 }

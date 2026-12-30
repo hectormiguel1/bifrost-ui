@@ -127,8 +127,8 @@ color_picker :: proc(parent: bf.Element, th: core.Theme, id: u64, color: ^bf.Col
 
 @(private) picker_seek :: proc(g: ^Dragger, ev: bf.Event, _: bool) -> bool {
 	b := bf.bounds(g.el)
-	s := axis(ev.x, b.x, b.w) or_return
-	v := axis(ev.y, b.y, b.h) or_return
+	s := core.axis(ev.x, b.x, b.w) or_return
+	v := core.axis(ev.y, b.y, b.h) or_return
 	g.d.value[0], g.d.value[1] = s, 1 - v
 	return true
 }

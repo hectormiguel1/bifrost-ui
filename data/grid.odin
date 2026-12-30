@@ -62,7 +62,7 @@ Tree_Cell :: #type proc(user: rawptr, node, column: int) -> string
 }
 
 @(private) Grid_Resize :: struct {
-	using g: controls.Dragger,
+	using g: core.Dragger,
 	widths:      []f32,
 	column:      int,
 	column_key:  u64,
@@ -178,12 +178,12 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 			// Column descriptors may be frame-local. Keep a value key, never their titles.
 			d.column_key = bf.hash_values(col.title, col.width, col.align, col.sortable, col.mono)
 			d.take, d.seek, d.apply, d.same = grid_resize_take, grid_resize_seek, grid_resize_apply, grid_resize_same
-			controls.drag_keep(ui, hid, d)
-			if d.d.active && controls.drag_moved(d) do controls.drag_cancel(d)
+			core.drag_keep(ui, hid, d)
+			if d.d.active && core.drag_moved(d) do core.drag_cancel(d)
 			rs := bf.Style{
 				id = hid, width = 6, grow = 0, shrink = 0, height = core.row_height(th),
 			}
-			controls.drag_style(&rs, hid, d)
+			core.drag_style(&rs, hid, d)
 			rs.focusable = false // Tab enters the rows, skipping pointer-only resize handles.
 			rs.hover, rs.pressed = c.hover, c.pressed
 			bf.div(h, rs)
@@ -200,13 +200,13 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	return box
 }
 
-@(private) grid_resize_same :: proc(g: ^controls.Dragger) -> bool {
+@(private) grid_resize_same :: proc(g: ^core.Dragger) -> bool {
 	d := cast(^Grid_Resize)g
 	return g.d.id == u64(uintptr(raw_data(d.widths))) &&
 	       g.d.count == len(d.widths) && g.d.tag == d.column_key
 }
 
-@(private) grid_resize_take :: proc(g: ^controls.Dragger, _: bf.Event) -> bool {
+@(private) grid_resize_take :: proc(g: ^core.Dragger, _: bf.Event) -> bool {
 	d := cast(^Grid_Resize)g
 	if d.column < 0 || d.column >= len(d.widths) do return false
 	g.d.id, g.d.count, g.d.tag = u64(uintptr(raw_data(d.widths))), len(d.widths), d.column_key
@@ -216,7 +216,7 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	return true
 }
 
-@(private) grid_resize_seek :: proc(g: ^controls.Dragger, ev: bf.Event, down: bool) -> bool {
+@(private) grid_resize_seek :: proc(g: ^core.Dragger, ev: bf.Event, down: bool) -> bool {
 	d := cast(^Grid_Resize)g
 	if !grid_resize_same(g) || d.column < 0 || d.column >= len(d.widths) do return false
 	original := g.d.value[0] if down else g.d.saved[0]
@@ -224,7 +224,7 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	return true
 }
 
-@(private) grid_resize_apply :: proc(g: ^controls.Dragger, _: core.Phase) {
+@(private) grid_resize_apply :: proc(g: ^core.Dragger, _: core.Phase) {
 	d := cast(^Grid_Resize)g
 	if grid_resize_same(g) && d.column >= 0 && d.column < len(d.widths) {
 		d.widths[d.column] = f32(g.d.value[0])

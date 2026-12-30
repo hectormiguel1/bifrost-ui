@@ -2,7 +2,6 @@ package charts
 
 import bf "bifrost:."
 import "core:math"
-import "../controls"
 import "../core"
 
 Plot_Kind :: enum {Line, Bar, Scatter}
@@ -34,17 +33,14 @@ chart :: proc(parent: bf.Element, th: core.Theme, id: u64, p: Plot) -> bf.Elemen
 @(private) Plot_Ctx :: struct {th: core.Theme, p: Plot, xr, yr: [2]f64}
 
 @(private) plot_range :: proc(r: [2]f64, pts: []Plot_Point, x_axis: bool) -> [2]f64 {
-	if controls.valid_span(r) do return r
+	if core.valid_span(r) do return r
 	lo, hi := max(f64), -max(f64)
 	for p in pts {
 		if !(core.finite(p.x) && core.finite(p.y)) do continue
 		v := p.x if x_axis else p.y
 		lo, hi = min(lo, v), max(hi, v)
 	}
-	if hi < lo do return {0, 1}
-	if hi > lo && core.finite(hi - lo) do return {lo, hi}
-	pad := max(abs(lo) * 1e-6, 1.0)
-	return {lo - pad, hi + pad} if controls.valid_span({lo - pad, hi + pad}) else {0, 1}
+	return core.fit_range(r, lo, hi)
 }
 
 @(private) plot_xy :: proc(x: ^Plot_Ctx, p: Plot_Point, w, h: f32) -> (f32, f32, bool) {

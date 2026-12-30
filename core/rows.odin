@@ -13,16 +13,12 @@ DOUBLE_CLICK :: 400 * time.Millisecond
 // Scroll position and measured height of a virtual list.
 View :: struct {
 	scroll: bf.Scroll,
-	h:      f32,
+	using size: Measured,
 	follow: bool, // log_view was following its last entry
 }
 
 @(private) view_measure :: proc(c: bf.Canvas, user: rawptr) {
-	v := cast(^View)user
-	if v.h != c.bounds.h {
-		v.h = c.bounds.h
-		bf.notify(c.ui)
-	}
+	measure(c, &(cast(^View)user).h, c.bounds.h)
 }
 
 // bf.list with an optional height. Zero fills a parent that gives the list room, one frame late:

@@ -395,7 +395,7 @@ os_lister_hidden_sort_and_symlink_directories :: proc(t: ^testing.T) {
 	if first_file > 0 do testing.expect(t, r.entries[0].is_dir, "directories sort first")
 	for e, i in r.entries {
 		if e.name == "folder-link" do testing.expect(t, e.is_dir, "directory symlink can be entered")
-		if i+1 < len(r.entries) && e.is_dir == r.entries[i+1].is_dir do testing.expect(t, name_compare_fold(e.name, r.entries[i+1].name) <= 0, "entries sort case-insensitively")
+		if i+1 < len(r.entries) && e.is_dir == r.entries[i+1].is_dir do testing.expect(t, core.fold_compare(e.name, r.entries[i+1].name) <= 0, "entries sort case-insensitively")
 	}
 	entries_destroy(r.entries, p.allocator)
 	delete(r.path, p.allocator)
