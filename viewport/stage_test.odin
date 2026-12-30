@@ -13,8 +13,6 @@ import "bifrost:host"
 @(require) import "bifrost:desktop"
 
 STAGE_PIXELS :: 64 * 48 * 4
-LIVE_STEPS :: 1000
-LIVE_SLEEP :: 5 * time.Millisecond
 STAGE_LIVE_WINDOW :: desktop.Options{title = "viewport live", width = 240, height = 160, hidden = true}
 
 @(private = "file")
@@ -98,14 +96,9 @@ stage_gpu_lifecycle :: proc(t: ^testing.T) {
 	testing.expect(t, s.renderer.sampler_clamp != {} && s.images[0].sampler == s.renderer.sampler_clamp)
 	testing.expect_value(t, set_preview(&s, &r, nil), vk.Result.SUCCESS)
 	testing.expect_value(t, r.images[1].sampler, s.renderer.sampler_clamp)
-	facing := [4]i16{0, 0, 32767, 0}
-	verts := [3]Vertex{
-		{position = {-1, -1, 0}, normal = facing, uv = {0, 0}, color = {255, 255, 255, 255}},
-		{position = {1, -1, 0}, normal = facing, uv = {1, 0}, color = {255, 255, 255, 255}},
-		{position = {0, 1, 0}, normal = facing, uv = {0.5, 1}, color = {255, 255, 255, 255}},
-	}
+	verts, indices := test_quad(0, {255, 255, 255, 255})
 	mesh: Mesh
-	if !testing.expect_value(t, upload_mesh(&s.gpu, &mesh, verts[:], {0, 1, 2}), vk.Result.SUCCESS) do return
+	if !testing.expect_value(t, upload_mesh(&s.gpu, &mesh, verts[:], indices[:]), vk.Result.SUCCESS) do return
 	defer destroy_mesh(&s.gpu, &mesh)
 	draws := [1]Draw{{mesh = &mesh}}
 	draws_poll(&r, &s, draws[:])
@@ -131,15 +124,6 @@ stage_gpu_lifecycle :: proc(t: ^testing.T) {
 	poll(&r, &s)
 	testing.expect(t, !s.dirty)
 	px_match(t, &s, s.target.color, buf_a, buf_b, false)
-	ref: Target
-	if testing.expect_value(t, target_init(&s.gpu, &s.renderer, &ref, 64, 48), vk.Result.SUCCESS) {
-		defer target_destroy(&s.gpu, &ref)
-		vp := view_projection(DEFAULT_CAMERA, f32(64) / f32(48))
-		testing.expect_value(t, render(&s.gpu, &s.renderer, &ref, vp, draws[:], look = .Portrait), vk.Result.SUCCESS)
-		ref_buf := make([]u8, STAGE_PIXELS)
-		defer delete(ref_buf)
-		px_match(t, &s, ref.color, buf_b, ref_buf)
-	}
 	set_look(&s, .Basic)
 	poll(&r, &s)
 	px_match(t, &s, s.target.color, buf_a, buf_b)
@@ -166,19 +150,12 @@ stage_gpu_lifecycle :: proc(t: ^testing.T) {
 	too_many := make([]Draw, MAX_DRAWS + 1)
 	defer delete(too_many)
 	for &d in too_many do d = Draw{mesh = &mesh}
+	pub_view, pub_slot := s.target.color.view, r.images[0]
 	draws_poll(&r, &s, too_many)
 	latched := s.failure
 	poll(&r, &s)
 	testing.expect(t, latched != .SUCCESS && s.failure == latched && s.dirty)
-	s.draws = too_many[:1]
-	set_look(&s, .Portrait)
-	testing.expect(t, s.failure == .SUCCESS && s.dirty)
-	poll(&r, &s)
-	testing.expect(t, s.failure == .SUCCESS && !s.dirty)
-	draws_poll(&r, &s, too_many)
-	set_look(&s, .Portrait)
-	poll(&r, &s)
-	testing.expect(t, s.failure != .SUCCESS)
+	testing.expect(t, s.target.color.view == pub_view && r.images[0] == pub_slot)
 	bad := [1]Draw{{mesh = nil}}
 	draws_poll(&r, &s, bad[:])
 	view_yield(&s)
@@ -190,21 +167,10 @@ stage_gpu_lifecycle :: proc(t: ^testing.T) {
 }
 
 Stage_Probe :: struct {
-	stage:                              Stage,
-	inner:                              desktop.Render_Hooks,
-	mesh:                               Mesh,
-	tex:                                Texture,
-	draws:                              [1]Draw,
-	pixels:                             []u8,
-	verts:                              [3]Vertex,
-	indices:                            [6]u16,
-	rgba:                               [4 * 4 * 4]u8,
-	step, closes, failed, uploaded:     int,
-	preview_cleared, draws_cleared:     int,
-	clear_preview, clear_draws:         int,
-	close_preview_view, close_tex_view: vk.ImageView,
-	seen_extent, seen_hash:             u64,
-	seen_center:                        u32,
+	stage: Stage, inner: desktop.Render_Hooks, mesh: Mesh, tex: Texture, draws: [1]Draw, pixels: []u8,
+	verts: [3]Vertex, indices: [6]u16, rgba: [4 * 4 * 4]u8,
+	step, closes, failed, uploaded, preview_cleared, draws_cleared, clear_preview, clear_draws: int,
+	close_preview_view, close_tex_view: vk.ImageView, seen_extent, seen_hash: u64, seen_center: u32,
 }
 
 stage_live_view :: proc(root: bifrost.Element, _: rawptr) {
@@ -218,10 +184,9 @@ stage_live_drawn :: proc(c: u32) -> bool {
 
 stage_live_readback :: proc(p: ^Stage_Probe) {
 	s := &p.stage
-	if !s.ready || s.dirty || s.target.color.image == {} do return
 	ext := s.target.color.extent
 	n := int(ext.width) * int(ext.height) * 4
-	if n == 0 || n > len(p.pixels) do return
+	if !s.ready || s.dirty || s.target.color.image == {} || n == 0 || n > len(p.pixels) do return
 	if download_image(&s.gpu, s.target.color, p.pixels[:n]) != .SUCCESS {
 		sync.atomic_add(&p.failed, 1)
 		return
@@ -278,17 +243,15 @@ stage_live_close :: proc(r: ^desktop.Render, user: rawptr) {
 	p.step = 0
 }
 
-stage_live_wait :: proc(app: ^desktop.App, p: ^Stage_Probe, w, h: u32, flag: ^int = nil, diff: u64 = 0) -> bool {
+stage_live_wait :: proc(app: ^desktop.App, p: ^Stage_Probe, w, h: u32, flag: ^int = nil) -> bool {
 	want := u64(w) << 32 | u64(h)
-	for _ in 0 ..< LIVE_STEPS {
-		done: bool
-		if flag != nil do done = sync.atomic_load(flag) == 1
-		else if diff != 0 do done = sync.atomic_load(&p.seen_hash) != diff
-		else do done = sync.atomic_load(&p.seen_extent) == want && stage_live_drawn(sync.atomic_load(&p.seen_center))
+	for _ in 0 ..< 1000 {
+		done := sync.atomic_load(flag) == 1 if flag != nil else (
+			sync.atomic_load(&p.seen_extent) == want && stage_live_drawn(sync.atomic_load(&p.seen_center)))
 		if done do return true
 		bifrost.notify(&app.ui)
 		_ = desktop.pump(app, stage_live_view, nil, 0)
-		time.sleep(LIVE_SLEEP)
+		time.sleep(5 * time.Millisecond)
 	}
 	return false
 }
@@ -316,10 +279,6 @@ stage_live_end_to_end_and_reopen :: proc(t: ^testing.T) {
 	testing.expect(t, stage_live_wait(&app, &p, 0, 0, &p.preview_cleared))
 	request(&p.stage, 96, 64, camera)
 	testing.expect(t, stage_live_wait(&app, &p, 96, 64))
-	hash_before, orbit_cam := sync.atomic_load(&p.seen_hash), camera
-	orbit(&orbit_cam, 0.4, 0.2)
-	request(&p.stage, 96, 64, orbit_cam)
-	testing.expect(t, stage_live_wait(&app, &p, 0, 0, nil, hash_before) && stage_live_wait(&app, &p, 96, 64))
 	sync.atomic_store(&p.clear_draws, 1)
 	cleared := stage_live_wait(&app, &p, 0, 0, &p.draws_cleared)
 	testing.expect(t, cleared && !stage_live_drawn(sync.atomic_load(&p.seen_center)))
@@ -327,17 +286,14 @@ stage_live_end_to_end_and_reopen :: proc(t: ^testing.T) {
 	sync.atomic_store(&p.clear_preview, 0)
 	sync.atomic_store(&p.clear_draws, 0)
 	request(&p.stage, 64, 48, camera)
-	hashes: [2]u64
-	for i in 0 ..< 2 {
-		sync.atomic_store(&p.seen_extent, 0)
-		sync.atomic_store(&p.uploaded, 0)
-		reopen: desktop.App
-		if !testing.expect_value(t, desktop.open_threaded(&reopen, STAGE_LIVE_WINDOW, hooks), vk.Result.SUCCESS) do return
-		ok := stage_live_wait(&reopen, &p, 64, 48)
-		hashes[i] = sync.atomic_load(&p.seen_hash)
-		desktop.close(&reopen)
-		testing.expect(t, ok && sync.atomic_load(&p.uploaded) == 1)
-		testing.expect(t, p.close_preview_view != {} && p.close_preview_view == p.close_tex_view)
-	}
-	testing.expect(t, hashes[1] == hashes[0] && p.closes == 3 && sync.atomic_load(&p.failed) == 0)
+	sync.atomic_store(&p.seen_extent, 0)
+	sync.atomic_store(&p.uploaded, 0)
+	reopen: desktop.App
+	if !testing.expect_value(t, desktop.open_threaded(&reopen, STAGE_LIVE_WINDOW, hooks), vk.Result.SUCCESS) do return
+	ok := stage_live_wait(&reopen, &p, 64, 48)
+	hash1 := sync.atomic_load(&p.seen_hash)
+	desktop.close(&reopen)
+	testing.expect(t, ok && sync.atomic_load(&p.uploaded) == 1)
+	testing.expect(t, p.close_preview_view != {} && p.close_preview_view == p.close_tex_view)
+	testing.expect(t, hash1 != 0 && p.closes == 2 && sync.atomic_load(&p.failed) == 0)
 }

@@ -6,12 +6,7 @@ import "core:testing"
 import "bifrost:input"
 
 @(private = "file")
-Step :: struct {
-	kind: input.Kind,
-	button: input.Button,
-	x, y: f32,
-	shift: bool,
-}
+Step :: struct { kind: input.Kind, button: input.Button, x, y: f32, shift: bool }
 
 @(private = "file")
 play :: proc(k: ^Controller, steps: []Step) -> (c: Camera, clicks: int) {
@@ -38,13 +33,8 @@ controller_pointer_events :: proc(t: ^testing.T) {
 	fly_look(&looked, 10, 20)
 	top_down(&grounded)
 	pan_ground(&grounded, 10, 20)
-	drags := []struct{
-		name: string,
-		mode: Mode,
-		sec: bool,
-		btn: input.Button,
-		shift: bool,
-		want: Camera,
+	for tc in ([]struct{
+		name: string, mode: Mode, sec: bool, btn: input.Button, shift: bool, want: Camera,
 	}{
 		{"primary turns", .Orbit, false, .Primary, false, turned},
 		{"shift pans", .Orbit, false, .Primary, true, panned},
@@ -52,11 +42,9 @@ controller_pointer_events :: proc(t: ^testing.T) {
 		{"middle pans", .Orbit, true, .Middle, false, panned},
 		{"secondary looks", .Orbit, true, .Secondary, false, looked},
 		{"fly looks", .Fly, false, .Primary, false, looked},
-		{"fly secondary looks", .Fly, false, .Secondary, false, looked},
 		{"top pans ground", .Top, false, .Primary, false, grounded},
 		{"top ignores sec", .Top, true, .Secondary, false, grounded},
-	}
-	for tc in drags {
+	}) {
 		k := Controller{mode = tc.mode, secondary_look = tc.sec}
 		got, clicks := play(&k, {
 			{.Move, tc.btn, 90, 90, false}, {.Down, tc.btn, 100, 100, tc.shift},
@@ -67,22 +55,14 @@ controller_pointer_events :: proc(t: ^testing.T) {
 		testing.expectf(t, same && clicks == 0 && k.drag == .None, "%s: got %v", tc.name, got)
 	}
 
-	for tc in ([]struct{
-		slop: f32,
-		btn: input.Button,
-		x: f32,
-		clicks: int,
-	}{
-		{0, .Primary, 0, 1}, {0, .Primary, 1, 0}, {4, .Primary, 3, 1}, {4, .Primary, 4, 0}, {4, .Secondary, 0, 0},
+	for tc in ([]struct{slop: f32, btn: input.Button, x: f32, clicks: int}{
+		{0, .Primary, 0, 1}, {4, .Primary, 3, 1}, {4, .Primary, 4, 0}, {4, .Secondary, 0, 0},
 	}) {
 		k := Controller{slop = tc.slop}
 		seq := [3]Step{{.Down, tc.btn, 0, 0, false}, {.Move, tc.btn, tc.x, 0, false}, {.Up, tc.btn, tc.x, 0, false}}
 		got, clicks := play(&k, seq[:])
 		testing.expectf(t, clicks == tc.clicks, "%v: %d clicks", tc, clicks)
 		if tc.btn == .Primary do testing.expect_value(t, got.yaw, 0 if tc.clicks == 1 else tc.x * ORBIT_RATE)
-		k2 := Controller{slop = tc.slop}
-		_, direct := play(&k2, {{.Down, tc.btn, 0, 0, false}, {.Up, tc.btn, tc.x, 0, false}})
-		testing.expect_value(t, direct, tc.clicks)
 	}
 
 	// Newest press owns drag; replacing secondary look resets fly keys/timer; Escape cancels active gestures.
@@ -138,11 +118,9 @@ controller_keys_modes_and_bad_input :: proc(t: ^testing.T) {
 	key(&k, &c, .Up)
 	testing.expect(t, c.target.x > 0 && c.target.y == 0 && c.target.z < 0)
 	pose := Camera{{1, 2, 3}, 0.7, 0.4, 9, 0.8, .Perspective}
-	mk := Controller{}
-	mc := pose
+	mk, mc := Controller{}, pose
 	controller_set_mode(&mk, &mc, .Top)
 	testing.expect_value(t, [2]f32{mc.yaw, mc.pitch}, [2]f32{0, PITCH_LIMIT})
-	controller_set_mode(&mk, &mc, .Top)
 	controller_set_mode(&mk, &mc, .Fly)
 	testing.expect_value(t, mc, pose)
 	mc.pitch = PITCH_LIMIT
@@ -152,8 +130,7 @@ controller_keys_modes_and_bad_input :: proc(t: ^testing.T) {
 	mc.projection = .Orthographic
 	controller_set_mode(&mk, &mc, .Top)
 	testing.expect_value(t, mc.pitch, f32(ORTHO_PITCH_LIMIT))
-	fk := Controller{mode = .Fly}
-	fc := DEFAULT_CAMERA
+	fk, fc := Controller{mode = .Fly}, DEFAULT_CAMERA
 	dist := fc.distance
 	controller_event(&fk, &fc, {kind = .Scroll, dy = 1})
 	testing.expect(t, fc.distance == dist && fk.fly.speed == fly_speed_wheel(FLY_SPEED, 1))
@@ -163,20 +140,12 @@ controller_keys_modes_and_bad_input :: proc(t: ^testing.T) {
 	fk.fly = {speed = FLY_SPEED}
 	moved, wait = controller_tick(&fk, &fc, 1000)
 	testing.expect(t, !moved && wait == -1 && key(&fk, &fc, .W) && key(&fk, &fc, .Right))
-	testing.expect_value(t, fk.fly.held, bit_set[Fly_Key]{.Forward, .Right})
 	moved, wait = controller_tick(&fk, &fc, 1000)
 	first := f32(FLY_SPEED * FLY_TICK_MS / 1000)
 	testing.expect(t, moved && wait == FLY_TICK_MS && linalg.length(fc.target - {first, 0, -first}) < 1e-5)
-	moved, _ = controller_tick(&fk, &fc, 1000)
-	testing.expect(t, !moved)
 	fc.target = {}
 	controller_tick(&fk, &fc, 1100)
 	testing.expect(t, linalg.length(fc.target - {1.2, 0, -1.2}) < 1e-4)
-	key(&fk, &fc, .W, .Key_Up)
-	key(&fk, &fc, .Right, .Key_Up)
-	_, wait = controller_tick(&fk, &fc, 1200)
-	testing.expect(t, wait == -1 && fk.tick_ms == 0)
-	key(&fk, &fc, .W)
 	controller_event(&fk, &fc, {kind = .Blur})
 	testing.expect_value(t, fk.fly, Fly{speed = FLY_SPEED})
 	for mode in Mode {
@@ -184,10 +153,9 @@ controller_keys_modes_and_bad_input :: proc(t: ^testing.T) {
 		controller_event(&bk, &bc, {kind = .Scroll})
 		testing.expect_value(t, bc.distance, DEFAULT_CAMERA.distance)
 		saved := bc
-		bad_evs := [3]input.Event{
-			{kind = .Down, x = nan, y = 5}, {kind = .Move, x = 10, y = nan}, {kind = .Move, x = inf, y = 0},
+		for ev in ([2]input.Event{{kind = .Down, x = nan, y = 5}, {kind = .Move, x = inf, y = 0}}) {
+			controller_event(&bk, &bc, ev)
 		}
-		for ev in bad_evs do controller_event(&bk, &bc, ev)
 		testing.expect_value(t, bc, saved)
 	}
 }

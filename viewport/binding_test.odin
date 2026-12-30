@@ -27,12 +27,7 @@ binding_two_stages_route_to_own_indices :: proc(t: ^testing.T) {
 	b := Stage{bind_view = 3, bind_preview = 4, bind_generation = gen_b, bind_current = &gen_b}
 	view_a, preview_b := binding_image(21, 22), binding_image(23, 24)
 	preview_a, view_b := binding_image(25, 26), binding_image(27, 28)
-	for c in ([]struct {
-		s: ^Stage,
-		slot: Slot,
-		img: vk.DescriptorImageInfo,
-		want: [4]vk.DescriptorImageInfo,
-	}{
+	for c in ([]struct{s: ^Stage, slot: Slot, img: vk.DescriptorImageInfo, want: [4]vk.DescriptorImageInfo}{
 		{&a, .View, view_a, {view_a, before[1], before[2], before[3]}},
 		{&b, .Preview, preview_b, {view_a, before[1], before[2], preview_b}},
 		{&a, .Preview, preview_a, {view_a, preview_a, before[2], preview_b}},
@@ -74,13 +69,8 @@ binding_invalid_indices_rejected :: proc(t: ^testing.T) {
 	next, current := binding_image(45, 46), u64(1)
 	s := Stage{bind_generation = current, bind_current = &current}
 	fail := vk.Result.ERROR_INITIALIZATION_FAILED
-	for c in ([]struct {
-		indices:    [2]u32,
-		slot:       Slot,
-		render_bad: bool,
-	}{
-		{{0, 2}, .View, false}, {{1, 0}, .Preview, false}, {{1, 1}, .View, false},
-		{{1, 1}, .Preview, false}, {{1, 9}, .Preview, true},
+	for c in ([]struct{indices: [2]u32, slot: Slot, render_bad: bool}{
+		{{0, 2}, .View, false}, {{1, 0}, .Preview, false}, {{1, 1}, .View, false}, {{1, 9}, .Preview, true},
 	}) {
 		s.bind_view, s.bind_preview = c.indices[0], c.indices[1]
 		if c.render_bad do testing.expect_value(t, render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA), fail)

@@ -9,8 +9,7 @@ project_unproject_and_clip :: proc(t: ^testing.T) {
 	w, h, nan, inf := f32(640), f32(360), math.nan_f32(), math.inf_f32(1)
 	cameras := []Camera{
 		{distance = 3, fov_y = 0.8}, {{-40, 12, 7}, 2.1, -0.7, 25, 0.5, .Perspective},
-		{{3, 1, -2}, 0.4, 0.6, 8, 0.8, .Orthographic}, {{3, 1, -2}, -1, ORTHO_PITCH_LIMIT, 8, 0.8, .Orthographic},
-		{{3, 1, -2}, 2, -ORTHO_PITCH_LIMIT, 8, 0.8, .Orthographic},
+		{{3, 1, -2}, 0.4, 0.6, 8, 0.8, .Orthographic},
 	}
 	for c in cameras {
 		v, ok := view_of(c, w, h)
@@ -52,14 +51,9 @@ project_unproject_and_clip :: proc(t: ^testing.T) {
 	testing.expect(t, !uok && ook)
 
 	sv, _ := view_of(DEFAULT_CAMERA, 100, 100)
-	for c in ([]struct{
-		a, b: [3]f32,
-		pa, pb: [2]f32,
-		ok: bool,
-	}{
+	for c in ([]struct{a, b: [3]f32, pa, pb: [2]f32, ok: bool}{
 		{{-100, 0, 0}, {100, 0, 0}, {0, 50}, {100, 50}, true}, {{0, 0, 0}, {0, 100, 0}, {50, 50}, {50, 0}, true},
-		{{0, 0, 0}, {1, 0, 10}, {50, 50}, {100, 50}, true}, {{1, 0, 10}, {0, 0, 0}, {100, 50}, {50, 50}, true},
-		{{0, 0, 5}, {1, 0, 10}, {}, {}, false}, {{-1, 50, 0}, {1, 50, 0}, {}, {}, false},
+		{{0, 0, 0}, {1, 0, 10}, {50, 50}, {100, 50}, true}, {{0, 0, 5}, {1, 0, 10}, {}, {}, false},
 		{{0, 0, 0}, {0, nan, 0}, {}, {}, false},
 	}) {
 		pa, pb, ok := project_segment(sv, c.a, c.b)

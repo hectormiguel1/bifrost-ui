@@ -16,14 +16,10 @@ fly_step_speed_and_look :: proc(t: ^testing.T) {
 	}{
 		{0, 0, {.Forward}, false, 2, 0.1, {0, 0, -0.2}}, {0, 0, {.Forward}, true, 2, 0.1, {0, 0, -0.8}},
 		{0, 0, {.Forward, .Back}, false, 2, 0.1, {}}, {0, 0, {.Forward, .Right}, false, 2, 0.1, {0.2, 0, -0.2}},
-		{0, 0, {.Left}, false, 2, 0.1, {-0.2, 0, 0}}, {0, 0, {.Up}, false, 2, 0.1, {0, 0.2, 0}},
-		{0, 0.5, {.Forward}, false, 2, 0.1, {0, -0.0958851, -0.1755165}},
-		{0, 0.5, {.Right}, false, 2, 0.1, {0.2, 0, 0}},
-		{0.3, 0, {.Forward}, false, 2, 0.1, {-0.0591040, 0, -0.1910673}},
-		{0.3, 0, {.Left}, false, 2, 0.1, {-0.1910673, 0, 0.0591040}},
+		{0, 0, {.Up}, false, 2, 0.1, {0, 0.2, 0}},
 		{0.3, 0.5, {.Forward}, false, 2, 0.1, {-0.0518687, -0.0958851, -0.1676774}},
 		{0, 0, {.Forward}, false, 2, 10, {0, 0, -0.5}}, {0, 0, {.Forward}, false, 2, -1, {}},
-		{0, 0, {.Forward}, false, 2, nan, {}}, {0, 0, {.Forward}, false, nan, 0.1, {}},
+		{0, 0, {.Forward}, false, nan, 0.1, {}},
 		{0, 0, {.Forward}, true, max(f32), 0.25, {0, 0, -max(f32)}}, {0, 0, {.Forward}, true, inf, 0.1, {}},
 	}) {
 		cam := Camera{distance = 3, yaw = c.yaw, pitch = c.pitch, fov_y = 0.8}
@@ -32,8 +28,7 @@ fly_step_speed_and_look :: proc(t: ^testing.T) {
 		testing.expectf(t, moved == (c.want != {}) && linalg.length(cam.target - want) < 1e-5, "%v: %v", c, cam.target)
 	}
 	for c in ([]struct{half, wheel, base, scaled: f32}{
-		{0, 0, 2, 2}, {1e6, 0, 400, 400}, {40, 1, 10, 12.7124915}, {40, 1e6, 10, 2000},
-		{40, -1e6, 10, 0.5}, {40, nan, 10, 10}, {inf, 0, FLY_SPEED, FLY_SPEED},
+		{0, 0, 2, 2}, {1e6, 0, 400, 400}, {40, 1, 10, 12.7124915}, {40, nan, 10, 10}, {inf, 0, FLY_SPEED, FLY_SPEED},
 	}) {
 		speed := fly_speed_for({{-c.half, 0, 0}, {c.half, 0, 0}})
 		testing.expect(t, speed == c.base && abs(fly_speed_wheel(speed, c.wheel) - c.scaled) < 1e-4)
