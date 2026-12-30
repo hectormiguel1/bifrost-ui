@@ -38,6 +38,7 @@ Dock_Options :: struct {
 	ui: ^bf.UI,
 	root: u64,
 	id: u64,
+	key: string, // this tab's document, copied into frame memory
 	documents: []Dock_Document,
 	active: ^string,
 	active_keys: ^[2]string,
@@ -72,7 +73,7 @@ dock_tabs :: proc(
 		if doc.pane != pane do continue
 		selected := active_key != nil && active_key^ == doc.key
 		ctx := bf.frame_new(ui, Dock_Tab_Ctx)
-		ctx^ = {ui, root, id, documents, active_key, active_keys, state, pane, o}
+		ctx^ = {ui, root, id, bf.frame_string(ui, doc.key), documents, active_key, active_keys, state, pane, o}
 		s := controls.button_style(th, .Ghost)
 		s.id, s.focusable, s.user = bf.sub(bf.sub(id, core.Part.Item), doc.key), true, ctx
 		s.bold, s.bg, s.fg = selected, (c.selected if selected else c.surface), c.text
@@ -116,23 +117,47 @@ dock_area :: proc(
 	return
 }
 
-@(private)
-dock_pick :: proc(user: rawptr, id: u64) {
-	ctx := cast(^Dock_Tab_Ctx)user
-	if ctx.active != nil do ctx.active^ = dock_key_for_id(ctx.documents, ctx.id, id)
+// The caller's own string for this tab's document, or "" once it has left the list.
+@(private) dock_key :: proc(ctx: ^Dock_Tab_Ctx) -> string {
+	i := dock_doc_index(ctx.documents, ctx.key)
+	return ctx.documents[i].key if i >= 0 else ""
 }
 
 @(private)
-dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
-	for doc in documents {
-		if bf.sub(bf.sub(id, core.Part.Item), doc.key) == target do return doc.key
+dock_pick :: proc(user: rawptr, _: u64) {
+	ctx := cast(^Dock_Tab_Ctx)user
+	if ctx.active != nil do ctx.active^ = dock_key(ctx)
+}
+
+// Arrows walk the pane's tabs and wrap; Home and End jump to its ends.
+@(private) dock_walk :: proc(ctx: ^Dock_Tab_Ctx, key: string, pressed: bf.Event) {
+	at, count := -1, 0
+	for doc in ctx.documents {
+		if doc.pane != ctx.pane do continue
+		if at < 0 && doc.key == key do at = count
+		count += 1
 	}
-	return ""
+	if count == 0 do return
+	want: int
+	#partial switch pressed.key {
+	case .End:   want = count - 1
+	case .Left:  want = at - 1 if at > 0 else count - 1
+	case .Right: want = (at + 1) % count if at >= 0 else min(1, count - 1)
+	}
+	for doc in ctx.documents {
+		if doc.pane != ctx.pane do continue
+		if want == 0 {
+			ctx.active^ = doc.key
+			bf.focus(ctx.ui, bf.sub(bf.sub(ctx.id, core.Part.Item), doc.key))
+			return
+		}
+		want -= 1
+	}
 }
 
 @(private) dock_tab_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
 	ctx := cast(^Dock_Tab_Ctx)user
-	key := dock_key_for_id(ctx.documents, ctx.id, id)
+	key := dock_key(ctx)
 	if ev.kind == .Key_Down {
 		if ev.key == .Enter || ev.key == .Space {
 			if ctx.active != nil && key != "" do ctx.active^ = key
@@ -146,41 +171,7 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 			return true
 		}
 		if ev.key == .Left || ev.key == .Right || ev.key == .Home || ev.key == .End {
-			if ctx.active != nil {
-				first, second, last, prev, next := "", "", "", "", ""
-				found := false
-				for doc in ctx.documents {
-					if doc.pane != ctx.pane do continue
-					if first == "" {
-						first = doc.key
-					} else if second == "" {
-						second = doc.key
-					}
-					if found {
-						if next == "" do next = doc.key
-					} else if doc.key == key {
-						found = true
-					} else {
-						prev = doc.key
-					}
-					last = doc.key
-				}
-				if first != "" {
-					target: string
-					if ev.key == .Home {
-						target = first
-					} else if ev.key == .End {
-						target = last
-					} else if ev.key == .Left {
-						target = prev if prev != "" else last
-					} else {
-						if !found do next = second
-						target = next if next != "" else first
-					}
-					ctx.active^ = target
-					bf.focus(ctx.ui, bf.sub(bf.sub(ctx.id, core.Part.Item), target))
-				}
-			}
+			if ctx.active != nil do dock_walk(ctx, key, ev)
 			return true
 		}
 		if ev.ctrl && ev.key == .W || ev.key == .Delete {
@@ -189,7 +180,10 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 		}
 	}
 	if ctx.state == nil do return false
-	if ev.kind == .Blur { ctx.state.drag_active, ctx.state.drag_moved = false, false; return true }
+	if ev.kind == .Blur {
+		ctx.state.drag_active, ctx.state.drag_moved = false, false
+		return true
+	}
 	if ev.kind == .Down {
 		if ev.button != .Primary || !bf.captured(ctx.ui, id) || key == "" do return false
 		ctx.state.drag_id, ctx.state.drag_active, ctx.state.drag_moved = id, true, false
@@ -198,7 +192,7 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 	}
 	if ev.kind == .Move && ctx.state.drag_active {
 		if ev.button != .Primary do return false
-		if !bf.captured(ctx.ui, ctx.state.drag_id) || dock_key_for_id(ctx.documents, ctx.id, ctx.state.drag_id) == "" {
+		if !bf.captured(ctx.ui, ctx.state.drag_id) || id != ctx.state.drag_id || key == "" {
 			ctx.state.drag_active, ctx.state.drag_moved = false, false
 			return true
 		}
@@ -211,7 +205,7 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 		drag_id, moved := ctx.state.drag_id, ctx.state.drag_moved
 		ctx.state.drag_active, ctx.state.drag_moved = false, false
 		if !moved || bf.released_from(ctx.ui) != drag_id do return false
-		drag_key := dock_key_for_id(ctx.documents, ctx.id, drag_id)
+		drag_key := key // the release belongs to the dragged tab
 		if drag_key == "" do return true
 		pane := 0
 		if ev.x >= bf.bounds(ctx.state.pane_elements[1]).x do pane = 1
@@ -222,7 +216,10 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 			index, ok := ctx.ui.indices[tab_id]
 			if !ok do continue
 			b := ctx.ui.nodes[index].bounds
-			if ev.x < b.x + b.w / 2 { before = doc.key; break }
+			if ev.x < b.x + b.w / 2 {
+				before = doc.key
+				break
+			}
 		}
 		source_pane := ctx.pane
 		dock_reorder(ctx.documents, drag_key, pane, before)
@@ -250,11 +247,17 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 	target := -1
 	if left {
 		for i := from - 1; i >= 0; i -= 1 {
-			if documents[i].pane == pane { target = i; break }
+			if documents[i].pane == pane {
+				target = i
+				break
+			}
 		}
 	} else {
 		for i in from + 1 ..< len(documents) {
-			if documents[i].pane == pane { target = i; break }
+			if documents[i].pane == pane {
+				target = i
+				break
+			}
 		}
 	}
 	if target < 0 || documents[target].pinned != documents[from].pinned do return
@@ -262,7 +265,10 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 	if !left {
 		anchor = ""
 		for i in target + 1 ..< len(documents) {
-			if documents[i].pane == pane { anchor = documents[i].key; break }
+			if documents[i].pane == pane {
+				anchor = documents[i].key
+				break
+			}
 		}
 	}
 	dock_reorder(documents, key, pane, anchor)
@@ -305,30 +311,26 @@ dock_reorder :: proc(documents: []Dock_Document, key: string, pane: int, before_
 }
 
 @(private)
-dock_pin :: proc(user: rawptr, id: u64) {
+dock_pin :: proc(user: rawptr, _: u64) {
 	ctx := cast(^Dock_Tab_Ctx)user
-	key := ""
-	for &doc in ctx.documents {
-		if bf.sub(bf.sub(ctx.id, core.Part.Action), bf.sub(bf.sub(ctx.id, core.Part.Item), doc.key)) == id {
-			doc.pinned = !doc.pinned
-			key = doc.key
-			anchor := ""
-			for candidate in ctx.documents {
-				if candidate.pane == doc.pane && !candidate.pinned && candidate.key != key { anchor = candidate.key; break }
-			}
-			dock_reorder(ctx.documents, key, doc.pane, anchor)
+	i := dock_doc_index(ctx.documents, ctx.key)
+	if i < 0 do return
+	ctx.documents[i].pinned = !ctx.documents[i].pinned
+	key, pane := ctx.documents[i].key, ctx.documents[i].pane
+	anchor := ""
+	for doc in ctx.documents {
+		if doc.pane == pane && !doc.pinned && doc.key != key {
+			anchor = doc.key
 			break
 		}
 	}
+	dock_reorder(ctx.documents, key, pane, anchor)
 	if ctx.options.on_change != nil && key != "" do ctx.options.on_change(ctx.options.user, .Pin, key)
 }
 
 @(private)
-dock_close :: proc(user: rawptr, id: u64) {
+dock_close :: proc(user: rawptr, _: u64) {
 	ctx := cast(^Dock_Tab_Ctx)user
-	key := ""
-	for doc in ctx.documents {
-		if bf.sub(bf.sub(ctx.id, core.Part.Close), doc.key) == id do key = doc.key
-	}
+	key := dock_key(ctx)
 	if ctx.options.on_change != nil && key != "" do ctx.options.on_change(ctx.options.user, .Close, key)
 }

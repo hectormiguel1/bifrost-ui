@@ -376,7 +376,7 @@ overlays_tab_menus :: proc(grid: bf.Element, th: ui.Theme, d: ^Overlays, command
 	})
 	pop_ctx := bf.frame_new(menus.ui, Popup_Open_Ctx)
 	pop_ctx^ = {menus.ui, d}
-	ui.outlined_button(split_row, th, OVERLAYS_ID_POPUP_BTN, "Popup menu", {
+	ui.button(split_row, th, OVERLAYS_ID_POPUP_BTN, "Popup menu", .Outlined, {
 		paint    = overlays_popup_paint,
 		on_click = overlays_popup_open,
 		user     = pop_ctx,
@@ -418,8 +418,8 @@ overlays_tab_menus :: proc(grid: bf.Element, th: ui.Theme, d: ^Overlays, command
 	section_reading(cmd, th, "Palette pick", overlays_pick_label(OVERLAYS_PALETTE_ITEMS[:], d.command_pick))
 	section_reading(cmd, th, "Invocations", fmt.tprintf("%d actions · %d exports", d.action_count, d.export_count))
 	quick := ui.action_row(cmd, th)
-	ui.flat_button(quick, th, OVERLAYS_ID_ACT_NEW, "New", {on_click = overlays_new_btn, user = d})
-	ui.outlined_button(quick, th, OVERLAYS_ID_ACT_GRID, "Grid", {on_click = overlays_grid_btn, user = d})
+	ui.button(quick, th, OVERLAYS_ID_ACT_NEW, "New", .Flat, {on_click = overlays_new_btn, user = d})
+	ui.button(quick, th, OVERLAYS_ID_ACT_GRID, "Grid", .Outlined, {on_click = overlays_grid_btn, user = d})
 	ui.button(quick, th, OVERLAYS_ID_ACT_RESET, "Reset", .Ghost, {on_click = overlays_reset, user = d})
 
 	sc_box := section(mid, th, "Shortcuts & scope")
@@ -487,7 +487,7 @@ overlays_tab_sheets :: proc(grid: bf.Element, th: ui.Theme, d: ^Overlays) {
 	ui.status_banner(box, th, .Warning, "Unsaved edits will be lost when this scene is closed.")
 	acts := ui.action_row(box, th)
 	ui.button(acts, th, OVERLAYS_ID_SHEETS_RESET, "Close all", .Ghost, {on_click = overlays_close_sheets, user = d})
-	ui.filled_button(acts, th, OVERLAYS_ID_OPEN_DIALOG_BTN, "Open dialog", {on_click = overlays_open_dialog, user = d})
+	ui.button(acts, th, OVERLAYS_ID_OPEN_DIALOG_BTN, "Open dialog", .Filled, {on_click = overlays_open_dialog, user = d})
 
 	spec := section(left, th, "Overlay behavior")
 	ui.prop_row(spec, th, "dialog", "Centered modal card over scrim")
@@ -500,7 +500,7 @@ overlays_tab_sheets :: proc(grid: bf.Element, th: ui.Theme, d: ^Overlays) {
 	mbody, mfooter := ui.modal_card(preview, th, OVERLAYS_ID_INLINE_MODAL, "Discard changes?", "Intro Scene · modified 2 minutes ago")
 	bf.label(mbody, "Your recent camera and lighting edits have not been written to disk.", {fg = th.colors.muted})
 	ui.checkbox(mbody, th, OVERLAYS_ID_INLINE_REMEMBER, "Remember my choice", &d.remember_discard)
-	ui.outlined_button(mfooter, th, OVERLAYS_ID_INLINE_KEEP, "Keep editing")
+	ui.button(mfooter, th, OVERLAYS_ID_INLINE_KEEP, "Keep editing", .Outlined)
 	ui.button(mfooter, th, OVERLAYS_ID_INLINE_DISCARD, "Discard", .Danger)
 
 	state_box := section(right, th, "Active overlay")
@@ -536,8 +536,8 @@ overlays_tab_feedback :: proc(grid: bf.Element, th: ui.Theme, d: ^Overlays) {
 	ui.progress_bar(prog, th, 0.45, .Warning)
 	ui.progress_bar(prog, th, 0.2, .Danger)
 	pacts := ui.action_row(prog, th)
-	ui.outlined_button(pacts, th, OVERLAYS_ID_PROG_DEC, "-10%", {on_click = overlays_prog_dec, user = d})
-	ui.filled_button(pacts, th, OVERLAYS_ID_PROG_INC, "+10%", {on_click = overlays_prog_inc, user = d})
+	ui.button(pacts, th, OVERLAYS_ID_PROG_DEC, "-10%", .Outlined, {on_click = overlays_prog_dec, user = d})
+	ui.button(pacts, th, OVERLAYS_ID_PROG_INC, "+10%", .Filled, {on_click = overlays_prog_inc, user = d})
 	spin_row := ui.row(prog, th, {gap = 20, padding = bf.xy(0, 6)})
 	ui.spinner(spin_row, th, 0.4, 24, .Info)
 	ui.clock_spinner(spin_row, th, 20, 800 * time.Millisecond, .Accent)
@@ -547,7 +547,7 @@ overlays_tab_feedback :: proc(grid: bf.Element, th: ui.Theme, d: ^Overlays) {
 
 	empty := section(right, th, "Empty state")
 	empty_act := ui.empty_state(empty, th, "No background jobs", "Exports and asset uploads will appear here.")
-	ui.tonal_button(empty_act, th, OVERLAYS_ID_EMPTY_RETRY, "Run sample job", {on_click = overlays_trigger_timed, user = d})
+	ui.button(empty_act, th, OVERLAYS_ID_EMPTY_RETRY, "Run sample job", .Tonal, {on_click = overlays_trigger_timed, user = d})
 }
 
 @(private = "file")
@@ -598,7 +598,7 @@ overlays_popups :: proc(g_ui: ^bf.UI, th: ui.Theme, d: ^Overlays) {
 		ui.button(actions, th, OVERLAYS_ID_TIMED_ACT, "View", .Ghost)
 	}
 
-	if actions, visible := ui.snackbar(g_ui, th, OVERLAYS_ID_SNACKBAR, &d.snackbar_open, "Scene saved", .Info); visible {
+	if actions, visible := ui.toast(g_ui, th, OVERLAYS_ID_SNACKBAR, &d.snackbar_open, "Scene saved", .Info, .Bottom); visible {
 		ui.button(actions, th, OVERLAYS_ID_SNACKBAR_ACT, "Undo", .Ghost)
 	}
 }

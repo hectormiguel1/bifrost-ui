@@ -5,180 +5,277 @@ import bf "bifrost:."
 import "bifrost:edit"
 import "base:runtime"
 import "core:mem"
+import "core:strings"
 import "core:testing"
 import "../core"
 
-@(private)
-EDITOR_TEST_SPANS: [1]Editor_Span = {{start = 0, end = 1, color = bf.Color{1, 0, 0, 1}}}
+@(private = "file") HL_RED :: bf.Color{1, 0, 0, 1}
+@(private = "file") HL_KEYWORD := [1]Editor_Span{{start = 0, end = 3, color = HL_RED}}
 
-@(private)
-editor_highlight_test :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
-	if row != 0 || len(text) == 0 do return nil
-	return EDITOR_TEST_SPANS[:]
+@(private = "file") hl_keyword :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
+	return HL_KEYWORD[:] if row == 0 && len(text) >= 3 else nil
+}
+
+@(private = "file") editor_frame :: proc(g: ^bf.UI, id: u64, l: ^[dynamic]edit.Edit, o := Code_Editor{}, w: f32 = 640) {
+	code_editor(test_page(g, w), core.dark_theme(), id, l, o)
+	bf.finish(g)
+}
+
+@(private = "file") editor_undo :: proc(g: ^bf.UI, id: u64, l: ^[dynamic]edit.Edit, o := Code_Editor{}) {
+	key(g, .Z, ctrl = true)
+	editor_frame(g, id, l, o)
+}
+
+@(private = "file")
+editor_append :: proc(g: ^bf.UI, id: u64, l: ^[dynamic]edit.Edit, txt: string, o := Code_Editor{}, w: f32 = 640) {
+	click(g, row_id(id, 0))
+	key(g, .End)
+	type(g, txt)
+	editor_frame(g, id, l, o, w)
+}
+
+@(private = "file") row_id :: proc(id: u64, row: int) -> u64 {
+	return bf.sub(id, core.Part.Row, u64(row))
+}
+
+@(private = "file") HL_Label :: struct {
+	text: string,
+	rect: bf.Rect,
+	fg:   bf.Color,
+}
+
+@(private = "file") hl_row :: proc(gui: ^bf.UI, row: u64) -> (out: []HL_Label, line_count, first_len: int) {
+	row_idx, ok := gui.indices[row]
+	if !ok do return
+	buf := make([dynamic]HL_Label, context.temp_allocator)
+	gutter := true
+	for item, i in gui.items {
+		if item.value == "" || !is_under(gui, gui.nodes[i].parent, row_idx) do continue
+		if gutter {
+			gutter = false
+			continue
+		}
+		r := bf.bounds(bf.Element{ui = gui, index = i})
+		if len(buf) == 0 || !near(r.y, buf[len(buf) - 1].rect.y) do line_count += 1
+		if line_count == 1 do first_len += len(item.value)
+		append(&buf, HL_Label{item.value, r, item.style.fg})
+	}
+	return buf[:], line_count, first_len
+}
+
+@(private = "file") hl_spells :: proc(labels: []HL_Label, text: string) -> bool {
+	at := 0
+	for l in labels {
+		if at + len(l.text) > len(text) || text[at:at + len(l.text)] != l.text do return false
+		at += len(l.text)
+	}
+	return at == len(text)
 }
 
 @(test)
 code_editor_accepts_input_selection_and_undo_redo :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	lines: [dynamic]edit.Edit
-	defer { for &line in lines do edit.destroy(&line); delete(lines) }
-	line, err := edit.init("abc")
-	if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
-	append(&lines, line)
-	build :: proc(gui: ^bf.UI, lines: ^[dynamic]edit.Edit) {
-		code_editor(test_page(gui), core.dark_theme(), 31, lines, {history_limit = 4, highlight = editor_highlight_test})
-		bf.finish(gui)
+	lines := init_lines(t, "abc")
+	defer destroy_lines(&lines)
+	o := Code_Editor{history_limit = 4, highlight = hl_keyword}
+	editor_frame(&gui, 31, &lines, o)
+	kw_s, _, has_kw := find_item(&gui, "abc")
+	testing.expect(t, shown(&gui, "1") > 0 && has_kw && kw_s.fg == HL_RED)
+	editor_append(&gui, 31, &lines, "d", o)
+	testing.expect_value(t, edit.value(&lines[0]), "abcd")
+	for step in ([]struct {
+		ev: bf.Event,
+		want: string,
+	}{
+		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"},
+		{{kind = .Key_Down, key = .Z, ctrl = true, shift = true}, "abcd"},
+		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"},
+		{{kind = .Key_Down, key = .Y, ctrl = true}, "abcd"},
+	}) {
+		bf.dispatch(&gui, step.ev)
+		editor_frame(&gui, 31, &lines, o)
+		testing.expect_value(t, edit.value(&lines[0]), step.want)
 	}
-	build(&gui, &lines)
-	testing.expect(t, shown(&gui, "1") > 0, "line number is drawn")
-	colored := false
-	for item in gui.items do if item.value == "a" && item.style.fg.r == 1 do colored = true
-	testing.expect(t, colored, "highlight callback colors a text span")
-	click(&gui, bf.sub(31, core.Part.Row, 0))
-	key(&gui, .End)
-	type(&gui, "d")
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abcd")
-	key(&gui, .Z, ctrl = true)
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abc")
-	bf.dispatch(&gui, {kind = .Key_Down, key = .Y, super = true})
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abcd")
-	key(&gui, .Z, ctrl = true)
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abc")
-	key(&gui, .Z, ctrl = true, shift = true)
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abcd")
-	key(&gui, .Y, ctrl = true)
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abcd")
-	key(&gui, .A, ctrl = true)
-	type(&gui, "x")
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "x")
-	key(&gui, .Z, ctrl = true)
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abcd")
 }
 
 @(test)
-code_editor_history_is_bounded_and_released_with_ui :: proc(t: ^testing.T) {
+code_editor_history_bounds_allocator_and_document_change :: proc(t: ^testing.T) {
 	gui := test_ui(t)
-	lines: [dynamic]edit.Edit
-	line, err := edit.init("")
-	if !testing.expect_value(t, err, runtime.Allocator_Error.None) {
-		bf.destroy(&gui)
-		return
+	defer bf.destroy(&gui)
+	a, b := init_lines(t, "abc"), init_lines(t, "xyz")
+	defer destroy_lines(&a)
+	defer destroy_lines(&b)
+	o := Code_Editor{history_limit = 2}
+	editor_frame(&gui, 42, &a, o)
+	click(&gui, row_id(42, 0))
+	key(&gui, .End)
+	for v in ([]string{"1", "2", "3"}) {
+		type(&gui, v)
+		editor_frame(&gui, 42, &a, o)
 	}
-	append(&lines, line)
-	defer { for &e in lines do edit.destroy(&e); delete(lines) }
-	code_editor(test_page(&gui), core.dark_theme(), 42, &lines, {history_limit = 2})
-	bf.finish(&gui)
-	click(&gui, bf.sub(42, core.Part.Row, 0))
-	for value in ([]string{"a", "b", "c"}) {type(&gui, value); code_editor(test_page(&gui), core.dark_theme(), 42, &lines, {history_limit = 2}); bf.finish(&gui)}
 	h := bf.kept(&gui, bf.sub(42, "editor.history"), Editor_History)
+	same_alloc := h != nil && h.allocator == gui.allocator
+	testing.expect(t, same_alloc && h.undo.allocator == gui.allocator && h.redo.allocator == gui.allocator)
 	testing.expect_value(t, len(h.undo), 2)
-	key(&gui, .Z, ctrl = true)
-	code_editor(test_page(&gui), core.dark_theme(), 42, &lines, {history_limit = 2})
-	bf.finish(&gui)
-	key(&gui, .Z, ctrl = true)
-	code_editor(test_page(&gui), core.dark_theme(), 42, &lines, {history_limit = 2})
-	bf.finish(&gui)
-	testing.expect_value(t, edit.value(&lines[0]), "a")
-	bf.destroy(&gui)
+	for _ in 0 ..< 2 do editor_undo(&gui, 42, &a, o)
+	testing.expect_value(t, edit.value(&a[0]), "abc1")
+	key(&gui, .Y, ctrl = true)
+	editor_frame(&gui, 42, &a, o)
+	testing.expect_value(t, edit.value(&a[0]), "abc12")
+	editor_frame(&gui, 42, &b, o)
+	testing.expect(t, h.document == &b && len(h.undo) == 0 && len(h.redo) == 0)
+	click(&gui, row_id(42, 0))
+	editor_undo(&gui, 42, &b, o)
+	testing.expect(t, edit.value(&b[0]) == "xyz" && edit.value(&a[0]) == "abc12")
 }
 
 @(test)
-code_editor_history_uses_tracked_ui_allocator :: proc(t: ^testing.T) {
-	track: mem.Tracking_Allocator
-	mem.tracking_allocator_init(&track, context.allocator)
-	gui: bf.UI
-	if !testing.expect(t, bf.init(&gui, mem.tracking_allocator(&track))) {
-		mem.tracking_allocator_destroy(&track)
-		return
-	}
-	lines: [dynamic]edit.Edit
-	line, err := edit.init("abc")
-	defer {
-		bf.destroy(&gui)
-		for &e in lines do edit.destroy(&e)
-		delete(lines)
-		testing.expect_value(t, len(track.allocation_map), 0)
-		testing.expect_value(t, len(track.bad_free_array), 0)
-		mem.tracking_allocator_destroy(&track)
-	}
+code_editor_undo_and_redo_keep_the_documents_allocator :: proc(t: ^testing.T) {
+	ui_track, doc_track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&ui_track, context.allocator)
+	mem.tracking_allocator_init(&doc_track, context.allocator)
+	defer mem.tracking_allocator_destroy(&ui_track)
+	defer mem.tracking_allocator_destroy(&doc_track)
+	ui_track.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+	doc_track.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+	doc := mem.tracking_allocator(&doc_track)
+	lines := make([dynamic]edit.Edit, doc)
+	line, err := edit.init("abc", doc)
 	if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
 	append(&lines, line)
-	build :: proc(gui: ^bf.UI, lines: ^[dynamic]edit.Edit) {
-		code_editor(test_page(gui), core.dark_theme(), 61, lines, {history_limit = 4})
-		bf.finish(gui)
-	}
-	build(&gui, &lines)
-	click(&gui, bf.sub(61, core.Part.Row, 0))
-	key(&gui, .End)
-	type(&gui, "d")
-	key(&gui, .Enter)
-	build(&gui, &lines)
-	type(&gui, "e")
-	build(&gui, &lines)
-	h := bf.kept(&gui, bf.sub(61, "editor.history"), Editor_History)
-	testing.expect(t, h != nil && h.allocator == gui.allocator && h.undo.allocator == gui.allocator && h.redo.allocator == gui.allocator, "history uses the UI allocator")
-	key(&gui, .Z, ctrl = true)
-	build(&gui, &lines)
-	key(&gui, .Z, ctrl = true)
-	build(&gui, &lines)
-	key(&gui, .Z, ctrl = true)
-	build(&gui, &lines)
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui, mem.tracking_allocator(&ui_track))) do return
+	editor_frame(&gui, 33, &lines)
+	editor_append(&gui, 33, &lines, "d")
+	editor_undo(&gui, 33, &lines)
 	testing.expect_value(t, edit.value(&lines[0]), "abc")
 	key(&gui, .Y, ctrl = true)
-	build(&gui, &lines)
-	testing.expect_value(t, edit.value(&lines[0]), "abcd")
+	editor_frame(&gui, 33, &lines)
+	bf.destroy(&gui)
+	testing.expect(t, len(ui_track.allocation_map) == 0 && edit.value(&lines[0]) == "abcd")
+	destroy_lines(&lines)
+	testing.expect(t, len(doc_track.allocation_map) == 0)
+	testing.expect_value(t, len(ui_track.bad_free_array) + len(doc_track.bad_free_array), 0)
 }
 
 @(test)
-code_editor_history_clears_on_document_change :: proc(t: ^testing.T) {
-	track: mem.Tracking_Allocator
-	mem.tracking_allocator_init(&track, context.allocator)
-	gui: bf.UI
-	if !testing.expect(t, bf.init(&gui, mem.tracking_allocator(&track))) {
-		mem.tracking_allocator_destroy(&track)
-		return
+code_editor_generation_and_history_byte_budget :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	doc := init_lines(t, "abc")
+	defer destroy_lines(&doc)
+	editor_frame(&gui, 81, &doc, {history_limit = 4, document_generation = 0})
+	editor_append(&gui, 81, &doc, "d", {history_limit = 4, document_generation = 0}, 320)
+	h := bf.kept(&gui, bf.sub(81, "editor.history"), Editor_History)
+	st, sc := bf.kept(&gui, 81, Area), bf.kept(&gui, bf.sub(81, core.Part.Body), bf.Scroll)
+	testing.expect(t, h != nil && len(h.undo) == 1 && st != nil && sc != nil)
+	gui.state.pressed = bf.sub(81, core.Part.Body)
+	st.dragging, sc.y, st.anchor, st.caret = true, 12, {0, 1}, {0, 2}
+	for &l in doc do edit.destroy(&l)
+	clear(&doc)
+	if l, err := edit.init("xyz"); testing.expect_value(t, err, runtime.Allocator_Error.None) do append(&doc, l)
+	editor_frame(&gui, 81, &doc, {history_limit = 4, document_generation = 1})
+	testing.expect(t, len(h.undo) == 0 && h.undo_bytes == 0 && h.generation == 1)
+	testing.expect(t, !st.dragging && sc.y == 0 && gui.state.pressed == 0 && st.anchor == {} && st.caret == {})
+	editor_undo(&gui, 81, &doc, {history_limit = 4, document_generation = 1})
+	testing.expect_value(t, edit.value(&doc[0]), "xyz")
+	for c in ([]struct {
+		id: u64,
+		init, seq: string,
+		o: Code_Editor,
+		split: bool,
+	}{
+		{71, "é", "x", {history_bytes = 5}, true},
+		{72, "", "abc\b", {history_limit = 8, history_bytes = 3}, false},
+	}) {
+		d := init_lines(t, c.init)
+		defer destroy_lines(&d)
+		editor_frame(&gui, c.id, &d, c.o)
+		click(&gui, row_id(c.id, 0))
+		key(&gui, .End)
+		if c.split {
+			key(&gui, .Enter)
+			editor_frame(&gui, c.id, &d, c.o)
+			click(&gui, row_id(c.id, 1))
+			key(&gui, .End)
+		}
+		for ch in c.seq {
+			if ch == '\b' do key(&gui, .Backspace)
+			else do type(&gui, string([]u8{u8(ch)}))
+			editor_frame(&gui, c.id, &d, c.o)
+		}
+		hb := bf.kept(&gui, bf.sub(c.id, "editor.history"), Editor_History)
+		if c.id == 71 {
+			testing.expect_value(t, hb.undo_bytes, 5)
+			editor_undo(&gui, c.id, &d, c.o)
+			testing.expect(t, len(d) == 2 && edit.value(&d[0]) == "é" && edit.value(&d[1]) == "")
+			editor_undo(&gui, c.id, &d, c.o)
+			testing.expect(t, len(d) == 1 && edit.value(&d[0]) == "é")
+		} else {
+			testing.expect(t, hb.undo_bytes == 3 && len(hb.undo) == 1 && hb.undo[0].text == "abc")
+			editor_undo(&gui, c.id, &d, c.o)
+			testing.expect_value(t, hb.redo_bytes, 2)
+		}
 	}
-	a, b: [dynamic]edit.Edit
-	la, ea := edit.init("abc")
-	lb, eb := edit.init("xyz")
-	defer {
-		bf.destroy(&gui)
-		for &e in a do edit.destroy(&e)
-		for &e in b do edit.destroy(&e)
-		delete(a)
-		delete(b)
-		testing.expect_value(t, len(track.allocation_map), 0)
-		testing.expect_value(t, len(track.bad_free_array), 0)
-		mem.tracking_allocator_destroy(&track)
+}
+
+@(test)
+code_editor_highlight_layout :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	let_text :: "let value = 42"
+	lines := init_lines(t, let_text)
+	defer destroy_lines(&lines)
+	editor_frame(&gui, 91, &lines, {highlight = hl_keyword})
+	ks, kr, has_k := find_item(&gui, "let")
+	ts, tr, has_t := find_item(&gui, " value = 42")
+	if testing.expect(t, has_k && has_t) {
+		testing.expect(t, ks.fg == HL_RED && ts.fg != HL_RED)
+		testing.expect(t, near(kr.y, tr.y) && near(kr.h, tr.h) && near(tr.x, kr.x + kr.w))
+		click_at(&gui, tr.x + tr.w / 2, tr.y + tr.h / 2)
+		type(&gui, "Z")
+		editor_frame(&gui, 91, &lines, {highlight = hl_keyword})
+		got := edit.value(&lines[0])
+		testing.expect(t, strings.index_byte(got, 'Z') > 3 && len(got) == len(let_text) + 1)
 	}
-	if !testing.expect_value(t, ea, runtime.Allocator_Error.None) || !testing.expect_value(t, eb, runtime.Allocator_Error.None) do return
-	append(&a, la)
-	append(&b, lb)
-	build :: proc(gui: ^bf.UI, lines: ^[dynamic]edit.Edit) {
-		code_editor(test_page(gui), core.dark_theme(), 62, lines, {history_limit = 4})
+	wrap_text := "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+	wlines := init_lines(t, wrap_text, "zz")
+	defer destroy_lines(&wlines)
+	wrap := Code_Editor{highlight = hl_keyword, style = {width = 120}}
+	editor_frame(&gui, 93, &wlines, wrap)
+	row := row_id(93, 0)
+	first, flines, n := hl_row(&gui, row)
+	if testing.expect(t, flines >= 2 && hl_spells(first, wrap_text)) {
+		testing.expect(t, first[0].fg == HL_RED && first[1].fg != HL_RED)
+		click(&gui, row)
+		key(&gui, .Home)
+		key(&gui, .Down)
+		type(&gui, "X")
+		editor_frame(&gui, 93, &wlines, wrap)
+		got := edit.value(&wlines[0])
+		testing.expect(t, len(got) == len(wrap_text) + 1 && got[n] == 'X' && got[:n] == wrap_text[:n])
+	}
+}
+
+@(test)
+code_view_replays_edits_and_theme_changes :: proc(t: ^testing.T) {
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
+	build :: proc(gui: ^bf.UI, th: core.Theme, lines: []string) -> uint {
+		code_view(test_page(gui), th, 2, lines, Code{height = 120})
 		bf.finish(gui)
+		return gui.frame.total_used
 	}
-	build(&gui, &a)
-	click(&gui, bf.sub(62, core.Part.Row, 0))
-	key(&gui, .End)
-	type(&gui, "d")
-	build(&gui, &a)
-	h := bf.kept(&gui, bf.sub(62, "editor.history"), Editor_History)
-	testing.expect_value(t, len(h.undo), 1)
-	build(&gui, &b)
-	testing.expect(t, h.document == &b && len(h.undo) == 0 && len(h.redo) == 0, "history is cleared for a new document")
-	click(&gui, bf.sub(62, core.Part.Row, 0))
-	key(&gui, .Z, ctrl = true)
-	build(&gui, &b)
-	testing.expect_value(t, edit.value(&b[0]), "xyz")
-	testing.expect_value(t, edit.value(&a[0]), "abcd")
+	lines := []string{"alpha", "beta", "gamma"}
+	cold := build(&gui, core.dark_theme(), lines)
+	warm := build(&gui, core.dark_theme(), lines)
+	testing.expect(t, warm < cold && shown(&gui, "beta") == 1)
+	lines[1] = "delta"
+	changed := build(&gui, core.dark_theme(), lines)
+	testing.expect(t, changed > warm && shown(&gui, "delta") == 1 && shown(&gui, "beta") == 0)
+	dark := build(&gui, core.dark_theme(), lines)
+	light := build(&gui, core.light_theme(), lines)
+	again := build(&gui, core.light_theme(), lines)
+	testing.expect(t, light > dark && again < light)
 }

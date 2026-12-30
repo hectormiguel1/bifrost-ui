@@ -1,6 +1,5 @@
 #+build !js
 package ui
-
 import bf "bifrost:."
 import "testutil"
 

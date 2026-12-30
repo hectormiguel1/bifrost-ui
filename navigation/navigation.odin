@@ -7,7 +7,7 @@ import "../core"
 import "../overlays"
 
 // Ids of the controls inside the widgets below. bf.sub derives each one from the widget's own id.
-@(private) Nav_Part :: enum {Back, Forward, Prev, Next, Step, Dot, Trigger, Body, Catcher, Read, Dismiss, Clear}
+@(private) Nav_Part :: enum {Back, Forward, Prev, Next, Step, Dot, Trigger, Body, Read, Dismiss, Clear}
 
 // Back and forward history. The stack owns its entries array. data is borrowed: the caller frees it.
 Navigation_Entry :: struct {
@@ -109,9 +109,26 @@ Wizard :: struct {
 	user:      rawptr,
 }
 
-@(private = "file") Wizard_Go :: struct {
-	w:  Wizard,
-	to: int,
+// A press on a step button or slide dot of a wizard or carousel.
+@(private = "file") Step_Go :: struct {
+	current:   ^int,
+	count, to: int,
+	on_change: proc(user: rawptr, index: int),
+	user:      rawptr,
+}
+
+@(private = "file") step_target :: proc(ui: ^bf.UI, go: Step_Go) -> rawptr {
+	g := bf.frame_new(ui, Step_Go)
+	g^ = go
+	return g
+}
+
+@(private = "file") step_go :: proc(user: rawptr, _: u64) {
+	g := cast(^Step_Go)user
+	to := clamp(g.to, 0, g.count - 1)
+	if to == g.current^ do return
+	g.current^ = to
+	if g.on_change != nil do g.on_change(g.user, to)
 }
 
 // Builds the stepper and its Back and Next buttons into parent. Returns the root, so the caller can add the
@@ -125,33 +142,22 @@ wizard_stepper :: proc(parent: bf.Element, th: core.Theme, id: u64, w: Wizard) -
 	cur := clamp(w.current^, 0, last)
 	w.current^ = cur
 	header := bf.div(root, {direction = .Row, align = .Center, gap = th.space.sm})
+	go := Step_Go{w.current, len(w.steps), 0, w.on_change, w.user}
 	for step, i in w.steps {
-		g := bf.frame_new(ui, Wizard_Go)
-		g^ = {w, i}
+		go.to = i
 		variant := core.Variant.Tonal if i == cur else core.Variant.Ghost
 		mark := controls.Icon.Check if i < cur else controls.Icon.None
-		controls.button(header, th, bf.sub(id, Nav_Part.Step, u64(i)), step, variant, {on_click = wizard_go, user = rawptr(g)}, mark)
+		controls.button(header, th, bf.sub(id, Nav_Part.Step, u64(i)), step, variant,
+			{on_click = step_go, user = step_target(ui, go)}, mark)
 	}
 	actions := controls.action_row(root, th)
-	back := bf.frame_new(ui, Wizard_Go)
-	back^ = {w, cur - 1}
-	controls.button(actions, th, bf.sub(id, Nav_Part.Prev), "Back", .Outlined, {
-		disabled = cur == 0, on_click = wizard_go, user = rawptr(back),
-	})
-	next := bf.frame_new(ui, Wizard_Go)
-	next^ = {w, cur + 1}
-	controls.button(actions, th, bf.sub(id, Nav_Part.Next), "Next", .Filled, {
-		disabled = cur == last, on_click = wizard_go, user = rawptr(next),
-	})
+	go.to = cur - 1
+	controls.button(actions, th, bf.sub(id, Nav_Part.Prev), "Back", .Outlined,
+		{disabled = cur == 0, on_click = step_go, user = step_target(ui, go)})
+	go.to = cur + 1
+	controls.button(actions, th, bf.sub(id, Nav_Part.Next), "Next", .Filled,
+		{disabled = cur == last, on_click = step_go, user = step_target(ui, go)})
 	return root
-}
-
-@(private = "file") wizard_go :: proc(user: rawptr, _: u64) {
-	g := cast(^Wizard_Go)user
-	to := clamp(g.to, 0, len(g.w.steps) - 1)
-	if to == g.w.current^ do return
-	g.w.current^ = to
-	if g.w.on_change != nil do g.w.on_change(g.w.user, to)
 }
 
 // A stage that shows one of count slides, with Back, Next and a dot per slide.
@@ -163,11 +169,6 @@ Carousel :: struct {
 	slide:     proc(stage: bf.Element, index: int, user: rawptr),
 	on_change: proc(user: rawptr, index: int),
 	user:      rawptr,
-}
-
-@(private = "file") Carousel_Go :: struct {
-	c:  Carousel,
-	to: int,
 }
 
 // Builds the carousel into parent and returns its root. The slide callback fills the stage with the current slide.
@@ -185,27 +186,22 @@ carousel :: proc(parent: bf.Element, th: core.Theme, id: u64, c: Carousel) -> bf
 	if c.slide != nil do c.slide(stage, cur, c.user)
 
 	bar := bf.div(root, {direction = .Row, align = .Center, justify = .Center, gap = th.space.md})
-	back_to, has_back := carousel_target(c, cur, -1)
-	back := bf.frame_new(ui, Carousel_Go)
-	back^ = {c, back_to}
-	controls.button(bar, th, bf.sub(id, Nav_Part.Prev), "", .Ghost, {
-		disabled = !has_back, on_click = carousel_go, user = rawptr(back),
-	}, .Left)
+	go := Step_Go{c.current, c.count, 0, c.on_change, c.user}
+	has_back, has_next: bool
+	go.to, has_back = carousel_target(c, cur, -1)
+	controls.button(bar, th, bf.sub(id, Nav_Part.Prev), "", .Ghost,
+		{disabled = !has_back, on_click = step_go, user = step_target(ui, go)}, .Left)
 	dots := bf.div(bar, {direction = .Row, align = .Center, gap = th.space.sm})
 	for i in 0 ..< c.count {
-		g := bf.frame_new(ui, Carousel_Go)
-		g^ = {c, i}
+		go.to = i
 		bf.div(dots, {
 			id = bf.sub(id, Nav_Part.Dot, u64(i)), width = 8, height = 8, min_width = 8, min_height = 8, radius = 4,
-			bg = th.colors.accent if i == cur else th.colors.muted, on_click = carousel_go, user = rawptr(g),
+			bg = th.colors.accent if i == cur else th.colors.muted, on_click = step_go, user = step_target(ui, go),
 		})
 	}
-	next_to, has_next := carousel_target(c, cur, 1)
-	next := bf.frame_new(ui, Carousel_Go)
-	next^ = {c, next_to}
-	controls.button(bar, th, bf.sub(id, Nav_Part.Next), "", .Ghost, {
-		disabled = !has_next, on_click = carousel_go, user = rawptr(next),
-	}, .Right)
+	go.to, has_next = carousel_target(c, cur, 1)
+	controls.button(bar, th, bf.sub(id, Nav_Part.Next), "", .Ghost,
+		{disabled = !has_next, on_click = step_go, user = step_target(ui, go)}, .Right)
 	return root
 }
 
@@ -214,14 +210,6 @@ carousel :: proc(parent: bf.Element, th: core.Theme, id: u64, c: Carousel) -> bf
 	to = cur + dir
 	if c.loop do to = (to + c.count) % c.count
 	return to, to >= 0 && to < c.count
-}
-
-@(private = "file") carousel_go :: proc(user: rawptr, _: u64) {
-	g := cast(^Carousel_Go)user
-	to := clamp(g.to, 0, g.c.count - 1)
-	if to == g.c.current^ do return
-	g.c.current^ = to
-	if g.c.on_change != nil do g.c.on_change(g.c.user, to)
 }
 
 // A panel under a trigger button. The caller keeps open. The trigger sets it, and Escape or a press outside clears it.
@@ -235,44 +223,29 @@ Popover :: struct {
 
 // The state of one popover, kept under its id. The trigger's paint records where the trigger is.
 @(private) Popover_State :: struct {
-	ui:     ^bf.UI,
 	flag:   ^bool,
-	shown:  bool,
 	anchor: bf.Rect,
-	back:   u64, // focus to restore on close
 }
 
 // Builds the trigger into parent and returns it. When open, the panel goes on a layer above the page, so call
-// it after ui.layers and after the page is built. Escape and a click outside close the panel and restore focus.
+// it after ui.layers and after the page is built. It takes the focus and keeps Tab inside. Escape and a click
+// outside close it, and the focus returns to where it was however it closes.
 popover :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, p: Popover) -> bf.Element {
 	assert(p.open != nil)
 	ui := parent.ui
 	st, _ := bf.keep(ui, id, Popover_State)
-	st.ui, st.flag = ui, p.open
+	st.flag = p.open
 	trigger := controls.button(parent, th, bf.sub(id, Nav_Part.Trigger), text, .Outlined, {
 		on_click = popover_open, paint = popover_anchor, user = st,
 	})
-	if !p.open^ {
-		st.shown = false
-		return trigger
-	}
-	body := bf.sub(id, Nav_Part.Body)
-	if !st.shown {
-		st.shown, st.back = true, bf.focused(ui)
-		ui.state.focused = body // The panel is built below. Finish drops a focus it cannot find.
-	}
 	w := p.width if p.width > 0 else 240
 	b := overlays.anchor_place(st.anchor, ui.viewport, w, p.height)
-	catch := overlays.layer(ui, {
-		id = bf.sub(id, Nav_Part.Catcher), padding = {left = b.x, top = b.y},
-		on_click = popover_dismiss, on_event = popover_key, user = st,
-	})
-	panel := bf.div(catch, {
-		id = body, width = b.w, height = b.h, direction = .Column, align = .Stretch, gap = th.space.sm,
+	panel, visible := overlays.layer_card(ui, bf.sub(id, Nav_Part.Body), p.open, {padding = {left = b.x, top = b.y}}, {
+		width = b.w, height = b.h, direction = .Column, align = .Stretch, gap = th.space.sm,
 		padding = bf.all(th.space.md), bg = th.colors.surface, fg = th.colors.text, border = th.colors.outline,
-		border_width = 1, radius = th.radii.medium, font_size = th.font.body, clip = true, focusable = true,
+		border_width = 1, radius = th.radii.medium, font_size = th.font.body, clip = true,
 	})
-	if p.content != nil do p.content(panel, p.user)
+	if visible && p.content != nil do p.content(panel, p.user)
 	return trigger
 }
 
@@ -281,27 +254,11 @@ popover :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, p: Po
 	st.flag^ = true
 }
 
-@(private = "file") popover_dismiss :: proc(user: rawptr, _: u64) {
-	popover_close(cast(^Popover_State)user)
-}
-
-// Escape from the panel or anything in it. Other keys and presses pass through.
-@(private = "file") popover_key :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
-	if ev.kind != .Key_Down || ev.key != .Escape do return false
-	popover_close(cast(^Popover_State)user)
-	return true
-}
-
-@(private = "file") popover_close :: proc(st: ^Popover_State) {
-	st.flag^, st.shown = false, false
-	if !bf.focus(st.ui, st.back) do bf.focus(st.ui, 0)
-}
-
 @(private = "file") popover_anchor :: proc(c: bf.Canvas, user: rawptr) {
 	st := cast(^Popover_State)user
 	if st.anchor == c.bounds do return
 	st.anchor = c.bounds
-	if st.shown do bf.notify(c.ui)
+	if st.flag^ do bf.notify(c.ui)
 }
 
 // A notice with a tone. The center owns its message until the notice is dismissed or the center is destroyed.

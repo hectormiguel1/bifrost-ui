@@ -158,7 +158,7 @@ forms_left :: proc(col: bf.Element, th: ui.Theme, d: ^Forms) {
 		ui.status_banner(box, th, .Warning, "Fix the highlighted fields before you save.")
 	}
 	r := ui.row(box, th)
-	ui.filled_button(r, th, forms_id(d), "Save", {on_click = forms_save, user = d, disabled = !valid})
+	ui.button(r, th, forms_id(d), "Save", .Filled, {on_click = forms_save, user = d, disabled = !valid})
 	section_reading(box, th, "Saved", fmt.tprintf("%d times", d.saves))
 }
 
@@ -167,7 +167,7 @@ forms_middle :: proc(col: bf.Element, th: ui.Theme, d: ^Forms) {
 	section_note(box, th, "Quality")
 	ui.dropdown(box, th, forms_id(d), ui.options(box.ui, QUALITY[:]), &d.quality, {placeholder = "Choose quality", open = &d.quality_open})
 	section_note(box, th, "Timezone")
-	ui.select_menu(box, th, forms_id(d), ui.options(box.ui, TIMEZONES[:]), &d.timezone, {placeholder = "Pick a timezone", search = true, open = &d.timezone_open})
+	ui.dropdown(box, th, forms_id(d), ui.options(box.ui, TIMEZONES[:]), &d.timezone, {placeholder = "Pick a timezone", search = true, open = &d.timezone_open})
 	section_note(box, th, "City")
 	ui.combobox(box, th, forms_id(d), &d.city, ui.options(box.ui, CITIES[:]), {placeholder = "Type to filter cities"}, &d.city_pick)
 	section_note(box, th, "Country")

@@ -189,10 +189,10 @@ buttons :: proc(gui: ^bf.UI, d: ^Demo, parent: bf.Element) {
 	th := d.th
 	box := card(parent, th, "Buttons and overrides")
 	r := ui.row(box, th)
-	ui.flat_button(r, th, new_id(d), "Flat")
-	ui.filled_button(r, th, new_id(d), "Filled")
-	ui.tonal_button(r, th, new_id(d), "Tonal")
-	ui.outlined_button(r, th, new_id(d), "Outlined")
+	ui.button(r, th, new_id(d), "Flat", .Flat)
+	ui.button(r, th, new_id(d), "Filled", .Filled)
+	ui.button(r, th, new_id(d), "Tonal", .Tonal)
+	ui.button(r, th, new_id(d), "Outlined", .Outlined)
 	r = ui.row(box, th)
 	ui.button(r, th, new_id(d), "Danger", .Danger)
 	ui.button(r, th, new_id(d), "Ghost", .Ghost)
@@ -247,7 +247,7 @@ feedback :: proc(d: ^Demo, parent: bf.Element) {
 	ui.status_banner(box, th, .Success, "All 14 assets are up to date.")
 	ui.status_banner(box, th, .Warning, "Texture 'floor_albedo' exceeds the size budget.")
 	slot := ui.status_banner(box, th, .Danger, "Export failed: output folder is read only.")
-	ui.flat_button(slot, th, new_id(d), "Retry")
+	ui.button(slot, th, new_id(d), "Retry", .Flat)
 }
 
 table_card :: proc(d: ^Demo, parent: bf.Element) {
@@ -269,8 +269,8 @@ gallery :: proc(gui: ^bf.UI, d: ^Demo, title, subtitle: string) {
 	leading, actions := ui.app_bar(s.top, th, title, subtitle)
 	ui.tab_bar(leading, th, new_id(d), []string{"Components", "Layout", "Data"}, &d.tab)
 	ui.icon_button(actions, th, new_id(d), .Search)
-	ui.outlined_button(actions, th, new_id(d), "Share")
-	ui.filled_button(actions, th, new_id(d), "Export")
+	ui.button(actions, th, new_id(d), "Share", .Outlined)
+	ui.button(actions, th, new_id(d), "Export", .Filled)
 	ui.nav_rail(s.left, th, new_id(d), []string{"Overview", "Inputs", "Data", "Media", "Settings"}, &d.nav)
 
 	grid := bf.div(s.main, {direction = .Row, align = .Stretch, gap = th.space.lg, padding = bf.all(th.space.lg), grow = 1, shrink = 1})
@@ -286,11 +286,11 @@ overlays :: proc(gui: ^bf.UI, d: ^Demo) {
 	th := d.th
 	if body, footer, visible := ui.dialog(gui, th, new_id(d), &d.dialog, "Rename asset", {size = 420}, "Pick a name for the selected export."); visible {
 		ui.text_field(body, th, new_id(d), &d.name, {label = "Name", placeholder = "Untitled"})
-		ui.outlined_button(footer, th, new_id(d), "Cancel")
-		ui.filled_button(footer, th, new_id(d), "Save")
+		ui.button(footer, th, new_id(d), "Cancel", .Outlined)
+		ui.button(footer, th, new_id(d), "Save", .Filled)
 	}
 	if actions, visible := ui.toast(gui, th, new_id(d), &d.toast, "Export finished: 3 files written", .Success, .Bottom); visible {
-		ui.tonal_button(actions, th, new_id(d), "Open")
+		ui.button(actions, th, new_id(d), "Open", .Tonal)
 	}
 }
 

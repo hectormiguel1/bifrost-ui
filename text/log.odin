@@ -4,7 +4,6 @@ import bf "bifrost:."
 import "core:math"
 import "core:hash"
 import "../core"
-import "../overlays"
 
 Severity :: enum {Debug, Info, Warning, Error}
 
@@ -34,7 +33,7 @@ Log_Ctx :: struct {
 	id, theme_key: u64,
 	entries: []Log_Entry,
 	show:    bit_set[Severity],
-	filter:  overlays.Fold_Needle,
+	filter:  core.Fold_Needle,
 	th:      core.Theme,
 	n:       int, // matches
 	want:    int, // match number of held[0]: the first row at the top of the scroll, less overscan
@@ -59,7 +58,7 @@ log_view :: proc(parent: bf.Element, th: core.Theme, id: u64, entries: []Log_Ent
 	n := len(entries)
 	s := core.style_merge({bg = c.inset, fg = c.text, font_size = th.font.body}, o.style)
 	if o.filter != "" || (o.show != {} && o.show != LOG_ALL) {
-		overlays.fold_set(&x.filter, o.filter)
+		core.fold_set(&x.filter, o.filter)
 		n = log_scan(x, ui, v, max(o.height, s.height, v.h), rh, s.padding.top)
 	}
 	x.n = n
@@ -87,7 +86,7 @@ log_scan :: proc(x: ^Log_Ctx, ui: ^bf.UI, v: ^core.View, height, rh: f32, pad_to
 	k, tail := 0, 0 // tail is k % win, kept without a divide
 	for &e, i in x.entries {
 		if filter_sev && log_sev(e.severity) not_in show do continue
-		if filter_text && !overlays.fold_contains(e.text, &f) do continue
+		if filter_text && !core.fold_contains(e.text, &f) do continue
 		if uint(k - want) < uint(win) do held[k - want] = i
 		held[win + tail] = i
 		k, tail = k + 1, tail + 1
@@ -104,7 +103,7 @@ log_index :: proc(x: ^Log_Ctx, row: int) -> int {
 	if row >= x.n - x.win do return x.held[x.win + row % x.win]
 	k := row
 	for e, i in x.entries {
-		if (x.show != {} && log_sev(e.severity) not_in x.show) || !overlays.fold_contains(e.text, &x.filter) do continue
+		if (x.show != {} && log_sev(e.severity) not_in x.show) || !core.fold_contains(e.text, &x.filter) do continue
 		if k == 0 do return i
 		k -= 1
 	}

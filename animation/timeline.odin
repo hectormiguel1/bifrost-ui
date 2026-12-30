@@ -3,7 +3,6 @@ package ui_animation
 import bf "bifrost:."
 import "core:hash"
 import "core:math"
-import "../controls"
 import "../core"
 
 Clip :: struct {
@@ -45,14 +44,14 @@ Timeline :: struct {
 }
 
 @(private) Timeline_Drag :: struct {
-	drag:    controls.Drag,
+	drag:    core.Drag,
 	clip:    int,
 	track_w: f32, // the track's width at the last paint; 0 until the first, and rows flex until then
 }
 
 // One per visible unlocked clip, and one for the playhead with index -1.
 @(private) Clip_Ctx :: struct {
-	using g: controls.Dragger,
+	using g: core.Dragger,
 	x:       ^Timeline_Ctx,
 	index:   int,
 	td:      ^Timeline_Drag,
@@ -65,17 +64,17 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	ui, c := parent.ui, th.colors
 	x := bf.frame_new(ui, Timeline_Ctx)
 	x.t, x.th, x.view, x.id = t, th, t.view, id
-	x.t.length, x.t.snap = controls.positive(t.length), controls.positive(t.snap)
+	x.t.length, x.t.snap = core.positive(t.length), core.positive(t.snap)
 	if x.t.length == 0 do x.t.length = 1
 	total := x.t.length
 	x.fine = x.t.snap if x.t.snap > 0 else total / 100
 	if x.view == nil do x.view, _ = bf.keep(ui, bf.sub(id, core.Part.Body), [2]f64)
 	v := x.view
-	if !controls.valid_span(v^) do v^ = {0, total}
+	if !core.valid_span(v^) do v^ = {0, total}
 	min_span := total / 1000
 	v[0] = clamp(v[0], 0, total - min_span)
 	v[1] = clamp(v[1], v[0] + min_span, total)
-	if !controls.valid_span(v^) do v^ = {0, total}
+	if !core.valid_span(v^) do v^ = {0, total}
 	header := t.header if t.header > 0 && core.finite(f64(t.header)) else 96
 	lane_h := t.lane_height if t.lane_height > 0 && core.finite(f64(t.lane_height)) else core.row_height(th)
 
@@ -94,12 +93,12 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	if t.playhead != nil {
 		k.seek, k.keys, k.apply = playhead_seek, clip_keys, clip_apply
 		rid := bf.sub(id, core.Part.Ruler)
-		d := controls.drag_keep(ui, rid, k)
+		d := core.drag_keep(ui, rid, k)
 		if !d.active {
 			t.playhead^ = clamp(t.playhead^, 0, total) if t.playhead^ == t.playhead^ else 0
 			d.value[0] = t.playhead^
 		}
-		controls.drag_style(&ruler, rid, k)
+		core.drag_style(&ruler, rid, k)
 	}
 	if off do core.inert_disabled(&ruler)
 	x.ruler = bf.div(top, ruler)
@@ -116,11 +115,11 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 		i := td.clip
 		ck := clip_context(x, td, i)
 		active_id = bf.sub(id, core.Part.Clip, u64(i))
-		if !bf.captured(ui, active_id) || controls.drag_moved(&ck.g) {
-			controls.drag_cancel(&ck.g)
+		if !bf.captured(ui, active_id) || core.drag_moved(&ck.g) {
+			core.drag_cancel(&ck.g)
 		} else {
 			clip := t.clips[i]
-			if clip.locked || clip.lane < 0 || clip.lane >= len(t.lanes) || !clip_in_view(clip, v^) do controls.drag_cancel(&ck.g)
+			if clip.locked || clip.lane < 0 || clip.lane >= len(t.lanes) || !clip_in_view(clip, v^) do core.drag_cancel(&ck.g)
 		}
 	}
 	drag_clip := td.clip if td.drag.active else -1
@@ -269,21 +268,21 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	k.el = {x.ruler.ui, at}
 	if k.d.active && x.td.clip != i {
 		if ev.kind == .Key_Down && ev.key != .Escape {
-			d: controls.Drag
+			d: core.Drag
 			ck := k
 			ck.d = &d
 			return clip_keys(&ck.g, ev)
 		}
 		if ev.kind != .Down || ev.button != .Primary || !bf.captured(x.ruler.ui, id) do return false
 		ck := clip_context(x, x.td, x.td.clip)
-		controls.drag_cancel(&ck.g)
+		core.drag_cancel(&ck.g)
 	}
-	return controls.drag_event(&k, id, ev)
+	return core.drag_event(&k, id, ev)
 }
 
 // Whether the clip at the drag's index is still the one it took, unchanged. Deleting a clip shifts the
 // next one into its index, so a drag that wrote on would move the wrong clip.
-@(private) clip_same :: proc(g: ^controls.Dragger) -> bool {
+@(private) clip_same :: proc(g: ^core.Dragger) -> bool {
 	k := cast(^Clip_Ctx)g
 	clips := k.x.t.clips
 	if k.index >= len(clips) do return false
@@ -297,7 +296,7 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	return hash.fnv64a(transmute([]u8)c.label) ~ u64(c.lane)
 }
 
-@(private) clip_take :: proc(g: ^controls.Dragger, ev: bf.Event) -> bool {
+@(private) clip_take :: proc(g: ^core.Dragger, ev: bf.Event) -> bool {
 	k := cast(^Clip_Ctx)g
 	clips := k.x.t.clips
 	if k.index >= len(clips) do return false // the caller shortened the clips since the build
@@ -316,7 +315,7 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	return true
 }
 
-@(private) clip_seek :: proc(g: ^controls.Dragger, ev: bf.Event, down: bool) -> bool {
+@(private) clip_seek :: proc(g: ^core.Dragger, ev: bf.Event, down: bool) -> bool {
 	k := cast(^Clip_Ctx)g
 	x, d := k.x, g.d
 	scale := timeline_scale(x, ev.x) or_return
@@ -336,16 +335,16 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	return true
 }
 
-@(private) playhead_seek :: proc(g: ^controls.Dragger, ev: bf.Event, _: bool) -> bool {
+@(private) playhead_seek :: proc(g: ^core.Dragger, ev: bf.Event, _: bool) -> bool {
 	x := (cast(^Clip_Ctx)g).x
 	b := bf.bounds(g.el)
-	t := controls.axis(ev.x, b.x, b.w) or_return
+	t := core.axis(ev.x, b.x, b.w) or_return
 	g.d.value[0] = clamp(timeline_snap(x, x.view[0] + t * (x.view[1] - x.view[0])), 0, x.t.length)
 	return true
 }
 
 // Left and Right move the focused clip or the playhead by one snap, or a hundredth.
-@(private) clip_keys :: proc(g: ^controls.Dragger, ev: bf.Event) -> bool {
+@(private) clip_keys :: proc(g: ^core.Dragger, ev: bf.Event) -> bool {
 	k := cast(^Clip_Ctx)g
 	if ev.key != .Left && ev.key != .Right do return false
 	if k.index >= len(k.x.t.clips) do return false // the caller shortened the clips since the build
@@ -360,7 +359,7 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	return true
 }
 
-@(private) clip_apply :: proc(g: ^controls.Dragger, phase: core.Phase) {
+@(private) clip_apply :: proc(g: ^core.Dragger, phase: core.Phase) {
 	k := cast(^Clip_Ctx)g
 	if k.index >= len(k.x.t.clips) do return
 	t := k.x.t
@@ -380,7 +379,7 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	v, total := x.view, x.t.length
 	span := v[1] - v[0]
 	if ev.ctrl {
-		at, ok := controls.axis(ev.x, b.x, b.w)
+		at, ok := core.axis(ev.x, b.x, b.w)
 		if !ok || !core.finite(f64(ev.dy)) do return true
 		next := clamp(span * math.pow(0.85, f64(ev.dy)), total / 1000, total)
 		v[0] = clamp(v[0] + at * (span - next), 0, total - next)
@@ -392,24 +391,17 @@ timeline :: proc(parent: bf.Element, th: core.Theme, id: u64, t: Timeline) -> bf
 	return true
 }
 
-// A paint of the track records its width, and a change to it builds the next frame at pixel positions.
-@(private) record_track_width :: proc(x: ^Timeline_Ctx, c: bf.Canvas) {
-	if x.td.track_w != c.bounds.w {
-		x.td.track_w = c.bounds.w
-		bf.notify(c.ui)
-	}
-}
-
-// Each track records the width too: a scroll view can take the ruler out of view while the lanes stay in it.
+// A change of track width builds the next frame at pixel positions. Each track records it as well as the
+// ruler: a scroll view can take the ruler out of view while the lanes stay in it.
 @(private) track_paint :: proc(c: bf.Canvas, user: rawptr) {
-	record_track_width(cast(^Timeline_Ctx)user, c)
+	core.measure(c, &(cast(^Timeline_Ctx)user).td.track_w, c.bounds.w)
 }
 
 // Ticks on round times, and the playhead's marker.
 @(private) ruler_paint :: proc(c: bf.Canvas, user: rawptr) {
 	k := cast(^Clip_Ctx)user
 	x := k.x
-	record_track_width(x, c)
+	core.measure(c, &x.td.track_w, c.bounds.w)
 	col := x.th.colors
 	v := x.view
 	span := v[1] - v[0]

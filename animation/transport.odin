@@ -50,14 +50,14 @@ Transport :: struct {
 	x := bf.frame_new(ui, Transport_Ctx)
 	x.t, x.id = t, id
 	x.t.range = transport_range(t)
-	x.t.step = controls.positive(t.step)
+	x.t.step = core.positive(t.step)
 	if x.t.step == 0 do x.t.step = (x.t.range[1] - x.t.range[0]) / 100
 	if x.t.parts == {} do x.t.parts = ~bit_set[Transport_Part]{}
 	return x
 }
 
 @(private) transport_range :: proc(t: Transport) -> [2]f64 {
-	return t.range if controls.valid_span(t.range) else {0, 1}
+	return t.range if core.valid_span(t.range) else {0, 1}
 }
 
 @(private) transport_report :: proc(x: ^Transport_Ctx, action: Transport_Action, value: f64 = 0) {
@@ -120,7 +120,7 @@ transport_track_of :: proc(parent: bf.Element, th: core.Theme, x: ^Transport_Ctx
 	ui, t := parent.ui, x.t
 	track := bf.sub(x.id, core.Part.Item, u64(Transport_Part.Track))
 	shown, _ := bf.keep(ui, bf.sub(x.id, core.Part.Body), f64)
-	if d := bf.kept(ui, track, controls.Drag); d == nil || !d.active do shown^ = t.position
+	if d := bf.kept(ui, track, core.Drag); d == nil || !d.active do shown^ = t.position
 	s := style
 	s.disabled ||= t.style.disabled
 	el := controls.slider(parent, th, track, shown, {

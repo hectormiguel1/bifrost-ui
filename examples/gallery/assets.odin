@@ -476,8 +476,8 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 	// Image Viewer (procedural canvas, wheel zoom & drag pan)
 	viewer_card := section(top, th, "", {width = 524, shrink = 0, gap = 10})
 	viewer_head := gallery_header(viewer_card, th, "Image Viewer", core.fstr(parent.ui, "%.0f%%", d.viewer.zoom * 100), .Info)
-	ui.outlined_button(viewer_head, th, ID_AS_ZOOM_OUT, "-", {width = 28, height = 24, padding = bf.all(0), font_size = th.font.caption, on_click = as_zoom_out, user = d})
-	ui.outlined_button(viewer_head, th, ID_AS_ZOOM_IN, "+", {width = 28, height = 24, padding = bf.all(0), font_size = th.font.caption, on_click = as_zoom_in, user = d})
+	ui.button(viewer_head, th, ID_AS_ZOOM_OUT, "-", .Outlined, {width = 28, height = 24, padding = bf.all(0), font_size = th.font.caption, on_click = as_zoom_out, user = d})
+	ui.button(viewer_head, th, ID_AS_ZOOM_IN, "+", .Outlined, {width = 28, height = 24, padding = bf.all(0), font_size = th.font.caption, on_click = as_zoom_in, user = d})
 	gallery_head_button(viewer_head, th, ID_AS_ZOOM_RESET, "100%", .Tonal, as_zoom_reset, d)
 
 	ui.image_viewer(viewer_card, th, ID_AS_VIEWER, {
