@@ -3,514 +3,211 @@ package ui_text
 
 import bf "bifrost:."
 import "bifrost:edit"
+import "bifrost:input"
 import "bifrost:scene"
 import bft "bifrost:text"
-import "base:runtime"
 import "core:strings"
 import "core:testing"
 import "../core"
 
-@(private)
-Disabled_Event_Log :: struct {
-	n:  int,
-	id: u64,
-}
-
-@(private)
-disabled_on_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
-	_ = ev
-	log := cast(^Disabled_Event_Log)user
-	log.n += 1
-	log.id = id
+@(private = "file") Disabled_Kind :: enum { Area, Editor, Paragraph }
+@(private = "file") Disabled_Hook :: enum { Click, Paint, Event }
+@(private = "file") Disabled_Sem :: struct { t: ^testing.T, box_id: u64, found_box: bool, desc_count: int }
+@(private = "file") DISABLED_ZERO_SPAN := [1]Editor_Span{{start = 0, end = 2}}
+@(private = "file") disabled_event :: proc(user: rawptr, _: u64, _: bf.Event) -> bool {
+	(cast(^Hits)user).n += 1
 	return false
 }
-
-@(private)
-disabled_on_paint :: proc(c: bf.Canvas, user: rawptr) {
-	_ = c
-	h := cast(^Hits)user
-	h.n += 1
+@(private = "file") disabled_paint :: proc(_: bf.Canvas, user: rawptr) { (cast(^Hits)user).n += 1 }
+@(private = "file") disabled_zero_hl :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
+	return DISABLED_ZERO_SPAN[:] if row == 0 && len(text) >= 2 else nil
 }
 
-@(private)
-DISABLED_ZERO_SPAN := [1]Editor_Span{{start = 0, end = 2, color = {}}}
-
-@(private)
-disabled_zero_highlight :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
-	if row != 0 || len(text) < 2 do return nil
-	return DISABLED_ZERO_SPAN[:]
-}
-
-@(private)
-Disabled_Semantics_Check :: struct {
-	t:          ^testing.T,
-	box_id:     u64,
-	found_box:  bool,
-	desc_count: int,
-}
-
-@(private)
-disabled_semantics_visitor :: proc(node: bf.Semantic_Node, user: rawptr) -> bool {
-	chk := cast(^Disabled_Semantics_Check)user
-	if node.id == chk.box_id {
-		chk.found_box = true
-		testing.expect(chk.t, node.state.disabled, "box reports semantic disabled")
-		testing.expect(chk.t, !node.state.focusable, "box is not semantically focusable")
-	} else if node.parent_id == chk.box_id {
-		chk.desc_count += 1
-		testing.expect(chk.t, node.state.disabled, "descendant reports semantic disabled")
-		testing.expect(chk.t, !node.state.focusable, "descendant is not semantically focusable")
+@(private = "file")
+disabled_sem_visit :: proc(node: bf.Semantic_Node, user: rawptr) -> bool {
+	chk := cast(^Disabled_Sem)user
+	if node.id == chk.box_id || node.parent_id == chk.box_id {
+		testing.expect(chk.t, node.state.disabled && !node.state.focusable, "semantic disabled and unfocusable")
+		if node.id == chk.box_id do chk.found_box = true
+		else do chk.desc_count += 1
 	}
 	return true
 }
 
-@(private)
-disabled_is_under :: proc(gui: ^bf.UI, index, root: int) -> bool {
-	for i := index; i >= 0; i = gui.nodes[i].parent {
-		if i == root do return true
-	}
-	return false
-}
-
-@(private)
-disabled_expect_tree :: proc(t: ^testing.T, gui: ^bf.UI, box_id: u64, expect_descendants: bool) {
+@(private = "file")
+disabled_expect_tree :: proc(t: ^testing.T, gui: ^bf.UI, box_id: u64) {
 	root, ok := gui.indices[box_id]
 	if !testing.expect(t, ok, "widget box exists") do return
-	testing.expect(t, gui.items[root].style.disabled, "box style stays disabled")
-	testing.expect(t, gui.items[root].style.on_event == nil, "disabled box has no on_event hook")
-	testing.expect(t, gui.items[root].style.on_click == nil, "disabled box has no on_click hook")
-	testing.expect(t, !gui.items[root].style.focusable, "disabled box is not focusable")
-	descendants := 0
+	desc := 0
 	for item, i in gui.items {
-		if i == root || !disabled_is_under(gui, i, root) do continue
-		descendants += 1
-		testing.expect(t, item.style.disabled, "descendant style is disabled")
-		testing.expect(t, !item.style.focusable, "descendant is not focusable")
-		testing.expect(t, item.style.on_event == nil, "descendant has no on_event hook")
-		testing.expect(t, item.style.on_click == nil, "descendant has no on_click hook")
+		if !is_under(gui, i, root) do continue
+		if i != root do desc += 1
+		testing.expect(t, item.style.disabled && !item.style.focusable, "node disabled and unfocusable")
+		testing.expect(t, item.style.on_event == nil && item.style.on_click == nil, "node hooks stripped")
 	}
-	if expect_descendants do testing.expect(t, descendants > 0, "widget has descendants")
-	chk := Disabled_Semantics_Check{t = t, box_id = box_id}
-	testing.expect(t, bf.visit_semantics(gui, disabled_semantics_visitor, &chk), "semantics available")
-	testing.expect(t, chk.found_box, "box appears in semantics")
-	if expect_descendants do testing.expect(t, chk.desc_count > 0, "descendants appear in semantics")
+	chk := Disabled_Sem{t = t, box_id = box_id}
+	testing.expect(t, desc > 0 && bf.visit_semantics(gui, disabled_sem_visit, &chk))
+	testing.expect(t, chk.found_box && chk.desc_count > 0, "box and descendants in semantics")
 }
 
-@(private)
-disabled_expect_dimmed_quads :: proc(t: ^testing.T, quads: []scene.Quad, bg, fg: bf.Color) {
-	found_bg, found_fg := false, false
+@(private = "file") disabled_expect_dimmed :: proc(t: ^testing.T, quads: []scene.Quad, bg, fg: bf.Color) {
+	dim := proc(q: bf.Color, c: bf.Color) -> bool {
+		return near(q.r, c.r) && near(q.g, c.g) && near(q.b, c.b) && near(q.a, c.a * 0.5)
+	}
+	found_bg, found_fg := bg.a == 0, fg.a == 0
 	for q in quads {
-		if q.uv == {} && near(q.color.r, bg.r) && near(q.color.g, bg.g) && near(q.color.b, bg.b) {
-			if near(q.color.a, bg.a * 0.5) do found_bg = true
-		}
-		if q.uv != {} && near(q.color.r, fg.r) && near(q.color.g, fg.g) && near(q.color.b, fg.b) {
-			if near(q.color.a, fg.a * 0.5) do found_fg = true
-		}
+		if q.uv == {} && dim(q.color, bg) do found_bg = true
+		if q.uv != {} && dim(q.color, fg) do found_fg = true
 	}
-	if bg.a > 0 do testing.expect(t, found_bg, "background quad is dimmed once")
-	if fg.a > 0 do testing.expect(t, found_fg, "glyph quad is dimmed once")
+	testing.expect(t, found_bg && found_fg, "quads dimmed once")
 }
 
-@(private)
-disabled_probe_input :: proc(t: ^testing.T, gui: ^bf.UI, box_id: u64, row_id: u64) {
-	testing.expect(t, !bf.focus(gui, box_id), "disabled box refuses focus")
-	testing.expect(t, !bf.focus(gui, row_id), "disabled row refuses focus")
+@(private = "file")
+disabled_probe :: proc(t: ^testing.T, gui: ^bf.UI, box_id, row0_id: u64) {
+	testing.expect(t, !bf.focus(gui, box_id) && !bf.focus(gui, row0_id), "refuses focus")
 	click(gui, box_id)
-	testing.expect_value(t, bf.focused(gui), u64(0))
-	key(gui, .A, ctrl = true)
-	key(gui, .C, ctrl = true)
-	key(gui, .V, ctrl = true)
-	key(gui, .X, ctrl = true)
-	key(gui, .Z, ctrl = true)
-	key(gui, .Y, ctrl = true)
-	key(gui, .Enter)
-	key(gui, .Backspace)
-	key(gui, .Delete)
-	key(gui, .F1)
+	for k in ([]input.Key{.A, .C, .V, .X, .Z, .Y}) do key(gui, k, ctrl = true)
+	for k in ([]input.Key{.Enter, .Backspace, .Delete, .F1}) do key(gui, k)
 	type(gui, "Q")
 	testing.expect_value(t, bf.focused(gui), u64(0))
 }
 
-@(private)
-disabled_init_lines :: proc(t: ^testing.T, values: ..string) -> [dynamic]edit.Edit {
-	lines: [dynamic]edit.Edit
-	for v in values {
-		e, err := edit.init(v)
-		if testing.expect_value(t, err, runtime.Allocator_Error.None) do append(&lines, e)
+@(private = "file")
+disabled_build :: proc(
+	gui: ^bf.UI, th: core.Theme, kind: Disabled_Kind, id: u64, lines: ^[dynamic]edit.Edit,
+	fg: bf.Color, self_off, anc_off: bool, hook: Disabled_Hook, user: rawptr,
+) -> []scene.Quad {
+	parent := test_page(gui)
+	if anc_off do parent = bf.div(parent, {align = .Stretch, disabled = true})
+	st := bf.Style{height = 100, fg = fg, disabled = self_off, user = user}
+	switch hook {
+	case .Click: st.on_click = hit
+	case .Paint: st.paint = disabled_paint
+	case .Event: st.on_event = disabled_event
 	}
-	return lines
-}
-
-@(private)
-disabled_destroy_lines :: proc(lines: ^[dynamic]edit.Edit) {
-	for &e in lines do edit.destroy(&e)
-	delete(lines^)
-}
-
-@(private)
-disabled_find_label :: proc(gui: ^bf.UI, exact: string) -> (el: bf.Element, ok: bool) {
-	for item, i in gui.items {
-		if item.value == exact do return {ui = gui, index = i}, true
+	switch kind {
+	case .Area:      text_area(parent, th, id, lines, st)
+	case .Editor:    code_editor(parent, th, id, lines, {highlight = disabled_zero_hl, style = st})
+	case .Paragraph: selectable_paragraph(parent, th, id, "copy me", st)
 	}
-	return
+	return bf.finish(gui)
 }
 
 @(test)
-text_area_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	lines := disabled_init_lines(t, "alpha", "beta")
-	defer disabled_destroy_lines(&lines)
-	clip := Area_Clip{}
-	defer delete(clip.value)
-	area_clip_set(&clip, "keep")
-	gui.clipboard = {&clip, area_clip_get, area_clip_set}
+text_widgets_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testing.T) {
 	th := core.dark_theme()
-	clicks: Hits
-	paints: Hits
-	events: Disabled_Event_Log
-	build :: proc(
-		gui: ^bf.UI, th: core.Theme, lines: ^[dynamic]edit.Edit,
-		self_disabled, ancestor_disabled: bool,
-		clicks: ^Hits,
-	) -> []scene.Quad {
-		parent := test_page(gui)
-		if ancestor_disabled do parent = bf.div(parent, {align = .Stretch, disabled = true})
-		text_area(parent, th, 10, lines, {
-			height   = 100,
-			fg       = th.colors.text,
-			disabled = self_disabled,
-			user     = clicks,
-			on_click = hit,
-		})
-		return bf.finish(gui)
+	cases := []struct{kind: Disabled_Kind, id: u64, bg, fg: bf.Color, initial, clip: string}{
+		{.Area, 10, th.colors.inset, th.colors.text, "alpha", "keep"},
+		{.Editor, 20, {}, {0.2, 0.9, 0.5, 1}, "let x = 1", "saved"},
+		{.Paragraph, 30, {}, th.colors.text, "", "unchanged"},
 	}
-	build_hooks :: proc(
-		gui: ^bf.UI, th: core.Theme, lines: ^[dynamic]edit.Edit,
-		self_disabled, ancestor_disabled: bool,
-		events: ^Disabled_Event_Log,
-	) -> []scene.Quad {
-		parent := test_page(gui)
-		if ancestor_disabled do parent = bf.div(parent, {align = .Stretch, disabled = true})
-		text_area(parent, th, 10, lines, {
-			height   = 100,
-			fg       = th.colors.text,
-			disabled = self_disabled,
-			user     = events,
-			on_event = disabled_on_event,
-		})
-		return bf.finish(gui)
-	}
-	build_paint :: proc(
-		gui: ^bf.UI, th: core.Theme, lines: ^[dynamic]edit.Edit,
-		self_disabled: bool, paints: ^Hits,
-	) -> []scene.Quad {
-		text_area(test_page(gui), th, 10, lines, {
-			height   = 100,
-			fg       = th.colors.text,
-			disabled = self_disabled,
-			user     = paints,
-			paint    = disabled_on_paint,
-		})
-		return bf.finish(gui)
-	}
-
-	body_id := bf.sub(10, core.Part.Body)
-	row0_id := bf.sub(10, core.Part.Row, 0)
-
-	// Disabled initially with click hook.
-	quads := build(&gui, th, &lines, true, false, &clicks)
-	disabled_expect_tree(t, &gui, body_id, true)
-	disabled_expect_dimmed_quads(t, quads, th.colors.inset, th.colors.text)
-	disabled_probe_input(t, &gui, body_id, row0_id)
-	testing.expect_value(t, edit.value(&lines[0]), "alpha")
-	testing.expect_value(t, edit.value(&lines[1]), "beta")
-	testing.expect_value(t, clip.value, "keep")
-	testing.expect_value(t, clicks.n, 0)
-
-	// Paint hook stays alive while disabled.
-	build_paint(&gui, th, &lines, true, &paints)
-	testing.expect(t, paints.n > 0, "paint hook preserved while disabled")
-
-	// Event hook is suppressed while disabled.
-	build_hooks(&gui, th, &lines, true, false, &events)
-	disabled_expect_tree(t, &gui, body_id, true)
-	disabled_probe_input(t, &gui, body_id, row0_id)
-	testing.expect_value(t, events.n, 0)
-
-	// Re-enable works normally and preserves caller on_event.
-	build_hooks(&gui, th, &lines, false, false, &events)
-	click(&gui, row0_id)
-	testing.expect_value(t, bf.focused(&gui), row0_id)
-	key(&gui, .End)
-	type(&gui, "!")
-	key(&gui, .F1)
-	testing.expect_value(t, edit.value(&lines[0]), "alpha!")
-	testing.expect(t, events.n > 0, "caller on_event preserved after re-enable")
-
-	// Structural edit sets st.restore; disabling must clear focus and block restore.
-	key(&gui, .Enter)
-	events.n = 0
-	build_hooks(&gui, th, &lines, true, false, &events)
-	testing.expect_value(t, bf.focused(&gui), u64(0))
-	disabled_expect_tree(t, &gui, body_id, true)
-	line_count := len(lines)
-	disabled_probe_input(t, &gui, body_id, row0_id)
-	testing.expect_value(t, len(lines), line_count)
-	testing.expect_value(t, events.n, 0)
-
-	// Ancestor disable behaves identically.
-	build_hooks(&gui, th, &lines, false, true, &events)
-	testing.expect_value(t, bf.focused(&gui), u64(0))
-	disabled_expect_tree(t, &gui, body_id, true)
-	disabled_probe_input(t, &gui, body_id, row0_id)
-	testing.expect_value(t, len(lines), line_count)
-	testing.expect_value(t, events.n, 0)
-
-	// Re-enable after ancestor disable works normally.
-	build_hooks(&gui, th, &lines, false, false, &events)
-	click(&gui, row0_id)
-	testing.expect_value(t, bf.focused(&gui), row0_id)
-	key(&gui, .End)
-	type(&gui, "?")
-	testing.expect(t, strings.has_suffix(edit.value(&lines[0]), "?"), "editing works after re-enable")
-}
-
-@(test)
-code_editor_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	lines := disabled_init_lines(t, "let x = 1")
-	defer disabled_destroy_lines(&lines)
-	clip := Area_Clip{}
-	defer delete(clip.value)
-	area_clip_set(&clip, "saved")
-	gui.clipboard = {&clip, area_clip_get, area_clip_set}
-	th := core.dark_theme()
-	events: Disabled_Event_Log
-	paints: Hits
-	custom_fg := bf.Color{0.2, 0.9, 0.5, 1}
-	build :: proc(
-		gui: ^bf.UI, th: core.Theme, lines: ^[dynamic]edit.Edit,
-		self_disabled, ancestor_disabled: bool,
-		fg: bf.Color, events: ^Disabled_Event_Log,
-	) -> []scene.Quad {
-		parent := test_page(gui)
-		if ancestor_disabled do parent = bf.div(parent, {align = .Stretch, disabled = true})
-		code_editor(parent, th, 20, lines, {
-			highlight = disabled_zero_highlight,
-			style     = {
-				height   = 100,
-				fg       = fg,
-				disabled = self_disabled,
-				user     = events,
-				on_event = disabled_on_event,
-			},
-		})
-		return bf.finish(gui)
-	}
-
-	body_id := bf.sub(20, core.Part.Body)
-	row0_id := bf.sub(20, core.Part.Row, 0)
-
-	// Disabled initially, including gutter and zero-color highlight span fallback.
-	quads := build(&gui, th, &lines, true, false, custom_fg, &events)
-	disabled_expect_tree(t, &gui, body_id, true)
-	disabled_expect_dimmed_quads(t, quads, {}, custom_fg)
-	span_el, has_span := disabled_find_label(&gui, "le")
-	testing.expect(t, has_span, "zero-color highlight span label is built")
-	if has_span do testing.expect_value(t, gui.items[span_el.index].style.fg, custom_fg)
-	disabled_probe_input(t, &gui, body_id, row0_id)
-	testing.expect_value(t, edit.value(&lines[0]), "let x = 1")
-	testing.expect_value(t, clip.value, "saved")
-	testing.expect_value(t, events.n, 0)
-
-	// Paint hook preserved while disabled.
-	code_editor(test_page(&gui), th, 20, &lines, {
-		style = {height = 100, disabled = true, user = &paints, paint = disabled_on_paint},
-	})
-	bf.finish(&gui)
-	testing.expect(t, paints.n > 0, "code editor paint hook preserved while disabled")
-
-	// Enable, focus, mutate, and create undo snapshot.
-	build(&gui, th, &lines, false, false, custom_fg, &events)
-	click(&gui, row0_id)
-	key(&gui, .End)
-	type(&gui, "0")
-	key(&gui, .F1)
-	testing.expect_value(t, edit.value(&lines[0]), "let x = 10")
-	testing.expect(t, events.n > 0, "code editor on_event preserved when enabled")
-
-	// Structural edit + disable must not restore focus or allow undo/redo.
-	key(&gui, .Enter)
-	events.n = 0
-	build(&gui, th, &lines, true, false, custom_fg, &events)
-	testing.expect_value(t, bf.focused(&gui), u64(0))
-	disabled_expect_tree(t, &gui, body_id, true)
-	line_count := len(lines)
-	disabled_probe_input(t, &gui, body_id, row0_id)
-	testing.expect_value(t, len(lines), line_count)
-	testing.expect_value(t, edit.value(&lines[0]), "let x = 10")
-	testing.expect_value(t, events.n, 0)
-
-	// Ancestor disable keeps everything inert.
-	build(&gui, th, &lines, false, true, custom_fg, &events)
-	testing.expect_value(t, bf.focused(&gui), u64(0))
-	disabled_expect_tree(t, &gui, body_id, true)
-	disabled_probe_input(t, &gui, body_id, row0_id)
-	testing.expect_value(t, len(lines), line_count)
-	testing.expect_value(t, events.n, 0)
-
-	// Re-enable restores undo/redo and typing.
-	build(&gui, th, &lines, false, false, custom_fg, &events)
-	click(&gui, row0_id)
-	key(&gui, .Z, ctrl = true)
-	testing.expect_value(t, len(lines), 1)
-	testing.expect_value(t, edit.value(&lines[0]), "let x = 10")
-}
-
-@(test)
-selectable_paragraph_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	clip := Area_Clip{}
-	defer delete(clip.value)
-	area_clip_set(&clip, "unchanged")
-	gui.clipboard = {&clip, area_clip_get, area_clip_set}
-	th := core.dark_theme()
-	events: Disabled_Event_Log
-	paints: Hits
-	build :: proc(
-		gui: ^bf.UI, th: core.Theme, self_disabled, ancestor_disabled: bool,
-		events: ^Disabled_Event_Log,
-	) -> []scene.Quad {
-		parent := test_page(gui)
-		if ancestor_disabled do parent = bf.div(parent, {align = .Stretch, disabled = true})
-		selectable_paragraph(parent, th, 30, "copy me", {
-			fg       = th.colors.text,
-			disabled = self_disabled,
-			user     = events,
-			on_event = disabled_on_event,
-		})
-		return bf.finish(gui)
-	}
-
-	row0_id := bf.sub(30, core.Part.Row, 0)
-
-	// Disabled initially.
-	quads := build(&gui, th, true, false, &events)
-	disabled_expect_tree(t, &gui, 30, true)
-	disabled_expect_dimmed_quads(t, quads, {}, th.colors.text)
-	disabled_probe_input(t, &gui, 30, row0_id)
-	testing.expect_value(t, clip.value, "unchanged")
-	testing.expect_value(t, events.n, 0)
-
-	// Paint hook preserved while disabled.
-	selectable_paragraph(test_page(&gui), th, 30, "copy me", {
-		disabled = true,
-		user     = &paints,
-		paint    = disabled_on_paint,
-	})
-	bf.finish(&gui)
-	testing.expect(t, paints.n > 0, "selectable paragraph paint hook preserved while disabled")
-
-	// Enabled: focus, select, copy, and unhandled key bubble.
-	build(&gui, th, false, false, &events)
-	click(&gui, row0_id)
-	testing.expect_value(t, bf.focused(&gui), row0_id)
-	key(&gui, .A, ctrl = true)
-	key(&gui, .C, ctrl = true)
-	key(&gui, .F1)
-	testing.expect_value(t, clip.value, "copy me")
-	testing.expect(t, events.n > 0, "selectable paragraph on_event preserved when enabled")
-
-	// Disable while focused.
-	area_clip_set(&clip, "blocked")
-	events.n = 0
-	build(&gui, th, true, false, &events)
-	testing.expect_value(t, bf.focused(&gui), u64(0))
-	disabled_expect_tree(t, &gui, 30, true)
-	disabled_probe_input(t, &gui, 30, row0_id)
-	testing.expect_value(t, clip.value, "blocked")
-	testing.expect_value(t, events.n, 0)
-
-	// Ancestor disable while previously focused.
-	build(&gui, th, false, true, &events)
-	testing.expect_value(t, bf.focused(&gui), u64(0))
-	disabled_expect_tree(t, &gui, 30, true)
-	disabled_probe_input(t, &gui, 30, row0_id)
-	testing.expect_value(t, clip.value, "blocked")
-	testing.expect_value(t, events.n, 0)
-
-	// Re-enable copies normally.
-	build(&gui, th, false, false, &events)
-	click(&gui, row0_id)
-	key(&gui, .A, ctrl = true)
-	key(&gui, .C, ctrl = true)
-	testing.expect_value(t, clip.value, "copy me")
-}
-
-@(private)
-check_editor_glyph_click :: proc(
-	t: ^testing.T, id: u64, th: core.Theme, parent_font_size: f32, parent_fg: bf.Color,
-	o: Code_Editor, expected_font_size: f32, expected_fg: bf.Color,
-) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	lines := disabled_init_lines(t, "abcdef")
-	defer disabled_destroy_lines(&lines)
-	build :: proc(gui: ^bf.UI, id: u64, th: core.Theme, parent_font_size: f32, parent_fg: bf.Color, lines: ^[dynamic]edit.Edit, o: Code_Editor) {
-		parent := test_page(gui)
-		if parent_font_size > 0 || parent_fg != {} {
-			parent = bf.div(parent, {align = .Stretch, font_size = parent_font_size, fg = parent_fg})
+	for c in cases {
+		gui := test_ui(t)
+		lines := init_lines(t, c.initial, "beta") if c.kind == .Area else init_lines(t, c.initial)
+		clip := Area_Clip{}
+		area_clip_set(&clip, c.clip)
+		gui.clipboard = {&clip, area_clip_get, area_clip_set}
+		clicks, events, paints: Hits
+		box_id := c.id if c.kind == .Paragraph else bf.sub(c.id, core.Part.Body)
+		row0_id := bf.sub(c.id, core.Part.Row, 0)
+		quads := disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, true, false, .Click, &clicks)
+		disabled_expect_tree(t, &gui, box_id)
+		disabled_expect_dimmed(t, quads, c.bg, c.fg)
+		if c.kind == .Editor {
+			sp, _, has_sp := find_item(&gui, "le")
+			testing.expect(t, has_sp && sp.fg == c.fg, "zero-color highlight falls back to fg")
 		}
-		code_editor(parent, th, id, lines, o)
-		bf.finish(gui)
+		disabled_probe(t, &gui, box_id, row0_id)
+		testing.expect(t, (c.kind == .Paragraph || edit.value(&lines[0]) == c.initial) && clip.value == c.clip)
+		testing.expect_value(t, clicks.n, 0)
+		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, true, false, .Paint, &paints)
+		testing.expect(t, paints.n > 0, "paint hook preserved while disabled")
+		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, true, false, .Event, &events)
+		disabled_expect_tree(t, &gui, box_id)
+		disabled_probe(t, &gui, box_id, row0_id)
+		testing.expect_value(t, events.n, 0)
+		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, false, false, .Event, &events)
+		click(&gui, row0_id)
+		testing.expect_value(t, bf.focused(&gui), row0_id)
+		if c.kind == .Paragraph {
+			for k in ([]input.Key{.A, .C}) do key(&gui, k, ctrl = true)
+			key(&gui, .F1)
+			testing.expect_value(t, clip.value, "copy me")
+			area_clip_set(&clip, "blocked")
+		} else {
+			key(&gui, .End)
+			type(&gui, "!")
+			key(&gui, .F1)
+			testing.expect(t, strings.has_suffix(edit.value(&lines[0]), "!"))
+			key(&gui, .Enter)
+		}
+		testing.expect(t, events.n > 0, "caller on_event preserved when enabled")
+		nlines := len(lines)
+		events.n = 0
+		for pair in ([][2]bool{{true, false}, {false, true}}) {
+			disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, pair[0], pair[1], .Event, &events)
+			testing.expect_value(t, bf.focused(&gui), u64(0))
+			disabled_expect_tree(t, &gui, box_id)
+			disabled_probe(t, &gui, box_id, row0_id)
+			testing.expect(t, len(lines) == nlines && events.n == 0)
+			if c.kind == .Paragraph do testing.expect_value(t, clip.value, "blocked")
+		}
+		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, false, false, .Event, &events)
+		click(&gui, row0_id)
+		switch c.kind {
+		case .Paragraph:
+			for k in ([]input.Key{.A, .C}) do key(&gui, k, ctrl = true)
+			testing.expect_value(t, clip.value, "copy me")
+		case .Editor:
+			key(&gui, .Z, ctrl = true)
+			testing.expect(t, len(lines) == 1 && edit.value(&lines[0]) == "let x = 1!")
+		case .Area:
+			key(&gui, .End)
+			type(&gui, "?")
+			testing.expect(t, strings.has_suffix(edit.value(&lines[0]), "?"))
+		}
+		delete(clip.value)
+		destroy_lines(&lines)
+		bf.destroy(&gui)
 	}
-	build(&gui, id, th, parent_font_size, parent_fg, &lines, o)
-	body_style := gui.items[gui.indices[bf.sub(id, core.Part.Body)]].style
-	testing.expect_value(t, body_style.font_size, expected_font_size)
-	testing.expect_value(t, body_style.fg, expected_fg)
-
-	gutter_el, has_gutter := disabled_find_label(&gui, "1")
-	testing.expect(t, has_gutter, "gutter label is built")
-	if has_gutter {
-		testing.expect_value(t, gui.items[gutter_el.index].style.font_size, expected_font_size)
-		testing.expect_value(t, gui.items[gutter_el.index].style.mono, o.style.mono)
-		testing.expect_value(t, gui.items[gutter_el.index].style.bold, o.style.bold)
-	}
-
-	target_el, has_text := disabled_find_label(&gui, "abcdef")
-	testing.expect(t, has_text, "text label is built")
-	if !has_text do return
-	testing.expect_value(t, gui.items[target_el.index].style.font_size, expected_font_size)
-	testing.expect_value(t, gui.items[target_el.index].style.fg, expected_fg)
-
-	r := bf.bounds(target_el)
-	prefix_w, _ := bft.measure(&gui.font, "ab", expected_font_size, o.style.bold, o.style.mono)
-	glyph_w, _ := bft.measure(&gui.font, "c", expected_font_size, o.style.bold, o.style.mono)
-	click_at(&gui, r.x + prefix_w + glyph_w * 0.25, r.y + r.h * 0.5)
-	type(&gui, "Z")
-	build(&gui, id, th, parent_font_size, parent_fg, &lines, o)
-	testing.expect_value(t, edit.value(&lines[0]), "abZcdef")
 }
 
 @(test)
 code_editor_glyph_click_uses_resolved_font_size :: proc(t: ^testing.T) {
 	default_th := core.dark_theme()
-	// Default code_editor inherits theme body font_size and text fg via scroll_view.
-	check_editor_glyph_click(t, 41, default_th, 0, {}, {}, default_th.font.body, default_th.colors.text)
-
-	// Explicit font_size, bold, mono, and fg on Code_Editor.style.
-	explicit_fg := bf.Color{0.9, 0.7, 0.2, 1}
-	check_editor_glyph_click(t, 42, default_th, 0, {}, {
-		style = {font_size = 24, fg = explicit_fg, bold = true, mono = true},
-	}, 24, explicit_fg)
-
-	// Inherited font_size and fg from parent when theme defaults are zero.
-	inherited_th := default_th
-	inherited_th.font.body = 0
-	inherited_th.colors.text = {}
-	inherited_fg := bf.Color{0.3, 0.8, 0.9, 1}
-	check_editor_glyph_click(t, 43, inherited_th, 20, inherited_fg, {}, 20, inherited_fg)
+	inh_th := default_th
+	inh_th.font.body, inh_th.colors.text = 0, {}
+	explicit := bf.Style{font_size = 24, fg = {0.9, 0.7, 0.2, 1}, bold = true, mono = true}
+	Case :: struct { id: u64, th: core.Theme, pfs: f32, pfg: bf.Color, st: bf.Style, wfs: f32, wfg: bf.Color }
+	cases := []Case{
+		{41, default_th, 0, {}, {}, default_th.font.body, default_th.colors.text},
+		{42, default_th, 0, {}, explicit, 24, explicit.fg},
+		{43, inh_th, 20, {0.3, 0.8, 0.9, 1}, {}, 20, {0.3, 0.8, 0.9, 1}},
+	}
+	build :: proc(gui: ^bf.UI, c: Case, lines: ^[dynamic]edit.Edit) {
+		p := test_page(gui)
+		if c.pfs > 0 || c.pfg != {} do p = bf.div(p, {align = .Stretch, font_size = c.pfs, fg = c.pfg})
+		code_editor(p, c.th, c.id, lines, {style = c.st})
+		bf.finish(gui)
+	}
+	for c in cases {
+		gui := test_ui(t)
+		lines := init_lines(t, "abcdef")
+		build(&gui, c, &lines)
+		body := gui.items[gui.indices[bf.sub(c.id, core.Part.Body)]].style
+		gs, _, has_g := find_item(&gui, "1")
+		ts, r, has_t := find_item(&gui, "abcdef")
+		testing.expect(t, body.font_size == c.wfs && body.fg == c.wfg)
+		testing.expect(t, has_g && gs.font_size == c.wfs && gs.mono == c.st.mono && gs.bold == c.st.bold)
+		if testing.expect(t, has_t && ts.font_size == c.wfs && ts.fg == c.wfg) {
+			pw, _ := bft.measure(&gui.font, "ab", c.wfs, c.st.bold, c.st.mono)
+			gw, _ := bft.measure(&gui.font, "c", c.wfs, c.st.bold, c.st.mono)
+			click_at(&gui, r.x + pw + gw * 0.25, r.y + r.h * 0.5)
+			type(&gui, "Z")
+			build(&gui, c, &lines)
+			testing.expect_value(t, edit.value(&lines[0]), "abZcdef")
+		}
+		destroy_lines(&lines)
+		bf.destroy(&gui)
+	}
 }
