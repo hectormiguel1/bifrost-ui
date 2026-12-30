@@ -18,6 +18,11 @@ export TMPDIR="$PWD/build/tmp" TEMP="$PWD/build/tmp" TMP="$PWD/build/tmp"
 tmp=$(mktemp -d "$TMPDIR/bifrost-ui-verify-XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
+run_boundaries() {
+	echo "==> boundaries (static, read-only)"
+	python3 -B tools/check-boundaries.py
+}
+
 run_unit() {
 	echo "==> test tests (all packages, tracked memory)"
 	"$ODIN" test tests $COL -all-packages -out:"$tmp/t.bin" -vet -strict-style \
@@ -57,12 +62,12 @@ run_bench() {
 }
 
 case "$mode" in
-	unit)      run_unit ;;
-	asan)      run_asan ;;
-	gpu)       run_gpu ;;
-	platforms) run_platforms ;;
+	unit)      run_boundaries; run_unit ;;
+	asan)      run_boundaries; run_asan ;;
+	gpu)       run_boundaries; run_gpu ;;
+	platforms) run_boundaries; run_platforms ;;
 	bench)     run_bench ;;
-	all)       run_unit; run_asan; run_gpu; run_platforms ;;
+	all)       run_boundaries; run_unit; run_asan; run_gpu; run_platforms ;;
 	*)
 		echo "Usage: tools/verify.sh [unit|asan|gpu|platforms|bench|all]" >&2
 		exit 2

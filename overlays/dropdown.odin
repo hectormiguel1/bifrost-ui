@@ -3,7 +3,6 @@ package overlays
 import bf "bifrost:."
 import "bifrost:edit"
 import "base:intrinsics"
-import "base:runtime"
 import "core:simd"
 import "core:slice"
 import "core:unicode/utf8"
@@ -49,7 +48,8 @@ Popup :: struct {
 	anchor:      bf.Rect,
 	back:        u64, // focus to restore on close
 	filter:      edit.Edit,
-	fuzzy_key:   uintptr,
+	fuzzy_key:   u64,
+	fuzzy_cached: bool,
 	ranked:      [dynamic]Ranked_Option,
 	armed_item:  int, // the option the press landed on; a rebuild that puts another under the row disarms it
 }
@@ -193,15 +193,19 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 
 // Keep only the sorted indices and scores. Option text can change in place.
 @(private) rank_commands :: proc(p: ^Popup, items: []Option, needle: string) {
-	key := uintptr(bf.hash_values(needle, len(items)))
+	h := bf.hash_init()
+	bf.hash_add(&h, len(items))
+	bf.hash_add(&h, needle)
 	for &item in items {
-		key = runtime.default_hasher_string(&item.label, key ~ uintptr(item.separator))
-		key = runtime.default_hasher_string(&item.description, key)
-		key = runtime.default_hasher_string(&item.category, key)
+		bf.hash_add(&h, item.separator)
+		bf.hash_add(&h, item.label)
+		bf.hash_add(&h, item.description)
+		bf.hash_add(&h, item.category)
 	}
-	if size_of(uintptr) == 8 && key == p.fuzzy_key && key != 0 do return
+	key := bf.hash_finish(h)
+	if p.fuzzy_cached && key == p.fuzzy_key do return
 
-	p.fuzzy_key = 0
+	p.fuzzy_cached = false
 	clear(&p.ranked)
 	if reserve(&p.ranked, len(items)) != nil do return
 	for &item, i in items {
@@ -220,6 +224,7 @@ menu_open :: proc(ui: ^bf.UI, id: u64, anchor: bf.Rect) {
 		return a.index < b.index
 	})
 	p.fuzzy_key = key
+	p.fuzzy_cached = true
 }
 
 @(private)

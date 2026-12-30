@@ -4,7 +4,8 @@ package picker
 import "core:testing"
 import "core:strings"
 import bf "bifrost:."
-import ui ".."
+import "../core"
+import "../overlays"
 
 text_present :: proc(gui: ^bf.UI, text: string) -> bool {
 	for item in gui.items do if item.value == text do return true
@@ -20,7 +21,7 @@ click_id :: proc(gui: ^bf.UI, id: u64) {
 }
 
 frame_card :: proc(gui: ^bf.UI, p: ^Picker) {
-	card_view(ui.layers(bf.begin(gui, 1000, 900)), p, ui.dark_theme(), list_height = 120)
+	card_view(overlays.layers(bf.begin(gui, 1000, 900)), p, core.dark_theme(), list_height = 120)
 	bf.finish(gui)
 }
 

@@ -35,6 +35,12 @@ Focus :: enum u32 {None = 0, All = 0xFFFFFFFF, Editor = 1, Palette = 2, Menu = 4
 Command_Binding :: struct {action: ^Action, shortcut: Shortcut, focus: Focus}
 Commands :: struct {actions: [dynamic]^Action, bindings: [dynamic]Command_Binding}
 
+Conflict_Kind :: enum {None, Missing_ID, Duplicate_ID, Duplicate_Binding}
+
+// One registration conflict. first is the earlier entry, second the offender. Both index Commands.actions for ID
+// conflicts and Commands.bindings for binding conflicts. second is -1 for Missing_ID.
+Conflict :: struct {kind: Conflict_Kind, first: int, second: int}
+
 commands_new :: proc(ui: ^bf.UI) -> Commands {
 	return {
 		actions = make([dynamic]^Action, 0, 16, bf.frame_allocator(ui)),
@@ -60,7 +66,8 @@ commands_get :: proc(c: Commands, id: string) -> ^Action {
 	return nil
 }
 
-// A binding for the active scope wins over a global binding, independent of registration order.
+// Scope precedence: a binding for the active scope wins over a global binding, independent of registration order.
+// Within one scope the first registered binding wins, so a repeated chord there leaves the later binding dead.
 commands_match :: proc(c: Commands, key: Key, mod: Mod, ctx: Focus) -> ^Action {
 	for b in c.bindings {
 		if b.shortcut.key == key && b.shortcut.mod == mod && b.focus == ctx && ctx != .All do return b.action
@@ -69,6 +76,26 @@ commands_match :: proc(c: Commands, key: Key, mod: Mod, ctx: Focus) -> ^Action {
 		if b.shortcut.key == key && b.shortcut.mod == mod && b.focus == .All do return b.action
 	}
 	return nil
+}
+
+// Opt-in registration check. Returns the first conflict in registration order and allocates nothing.
+// Invalid: an action with an empty ID, two distinct actions with one ID, or two bindings with one key and modifier
+// set in one scope, where only the earlier binding can run. A scoped binding may share a chord with a global one;
+// the scoped binding wins. Unbound bindings with an .Unknown key never conflict.
+commands_validate :: proc(c: Commands) -> Conflict {
+	for a, i in c.actions {
+		if a == nil || a.id == "" do return {.Missing_ID, i, -1}
+		for seen, j in c.actions[:i] {
+			if seen != a && seen.id == a.id do return {.Duplicate_ID, j, i}
+		}
+	}
+	for b, i in c.bindings {
+		if b.shortcut.key == .Unknown do continue
+		for seen, j in c.bindings[:i] {
+			if seen.shortcut == b.shortcut && seen.focus == b.focus do return {.Duplicate_Binding, j, i}
+		}
+	}
+	return {}
 }
 
 commands_invoke :: proc(action: ^Action) -> bool {

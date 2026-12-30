@@ -4,6 +4,7 @@ import bf "bifrost:."
 import "bifrost:edit"
 import controls "../../controls"
 import ui "../.."
+import core "../../core"
 import "core:fmt"
 import "core:strings"
 
@@ -389,18 +390,9 @@ ws_dock_body :: proc(parent: bf.Element, pane: int, user: rawptr) {
 	lines := ws_doc_lines(doc.key)
 	for line, i in lines {
 		row := bf.div(body, {direction = .Row, align = .Center, gap = 10})
-		bf.label(row, ws_fstr(parent.ui, "%d", i + 1), {width = 18, mono = true, font_size = th.font.caption, fg = c.muted, text_align = .End})
+		bf.label(row, core.fstr(parent.ui, "%d", i + 1), {width = 18, mono = true, font_size = th.font.caption, fg = c.muted, text_align = .End})
 		bf.label(row, line, {mono = true, font_size = th.font.caption, fg = c.text, grow = 1, shrink = 1, clip = true})
 	}
-}
-
-@(private)
-ws_header :: proc(card: bf.Element, th: ui.Theme, title, badge_text: string, tone := ui.Tone.Neutral) -> bf.Element {
-	row := bf.div(card, {direction = .Row, align = .Center, gap = 8})
-	bf.label(row, title, {font_size = th.font.title, bold = true, fg = th.colors.text})
-	if badge_text != "" do ui.badge(row, th, badge_text, tone)
-	ui.spacer(row)
-	return row
 }
 
 @(private)
@@ -422,12 +414,6 @@ ws_workbench_item :: proc(parent: bf.Element, th: ui.Theme, title, detail: strin
 	bf.label(txt, detail, {font_size = 11, fg = c.muted, clip = true})
 }
 
-@(private)
-ws_fstr :: proc(ui_ctx: ^bf.UI, format: string, args: ..any) -> string {
-	buf: [64]u8
-	return bf.frame_string(ui_ctx, fmt.bprintf(buf[:], format, ..args))
-}
-
 workspace_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Workspace) {
 	c := th.colors
 	root := bf.div(parent, {
@@ -440,11 +426,11 @@ workspace_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Workspace) {
 
 	// Section 1: standalone document_tabs
 	tabs_card := section(root, th, "", {height = 104, gap = 10})
-	tabs_head := ws_header(tabs_card, th, "Document Tabs", ws_fstr(parent.ui, "%d open", len(d.bar_docs)), .Accent)
+	tabs_head := gallery_header(tabs_card, th, "Document Tabs", core.fstr(parent.ui, "%d open", len(d.bar_docs)), .Accent)
 	bf.label(tabs_head, string(d.bar_status_buf[:d.bar_status_len]), {font_size = th.font.caption, fg = c.muted, shrink = 1, clip = true})
-	ui.outlined_button(tabs_head, th, ID_WS_TAB_PIN, "Pin", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = ws_bar_pin, user = d})
-	ui.outlined_button(tabs_head, th, ID_WS_TAB_DIRTY, "Dirty", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = ws_bar_dirty, user = d})
-	ui.flat_button(tabs_head, th, ID_WS_TAB_RESET, "Reset", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = ws_bar_reset_click, user = d})
+	gallery_head_button(tabs_head, th, ID_WS_TAB_PIN, "Pin", .Outlined, ws_bar_pin, d)
+	gallery_head_button(tabs_head, th, ID_WS_TAB_DIRTY, "Dirty", .Outlined, ws_bar_dirty, d)
+	gallery_head_button(tabs_head, th, ID_WS_TAB_RESET, "Reset", .Flat, ws_bar_reset_click, d)
 
 	bar_wrap := bf.div(tabs_card, {
 		align        = .Stretch,
@@ -462,11 +448,11 @@ workspace_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Workspace) {
 
 	// Section 2: two-pane dock_area
 	dock_card := section(root, th, "", {height = 286, gap = 10})
-	dock_head := ws_header(dock_card, th, "Two-Pane Dock", ws_fstr(parent.ui, "%.0f%% / %.0f%%", d.dock_ratio * 100, (1 - d.dock_ratio) * 100), .Info)
+	dock_head := gallery_header(dock_card, th, "Two-Pane Dock", core.fstr(parent.ui, "%.0f%% / %.0f%%", d.dock_ratio * 100, (1 - d.dock_ratio) * 100), .Info)
 	bf.label(dock_head, string(d.dock_status_buf[:d.dock_status_len]), {font_size = th.font.caption, fg = c.muted, shrink = 1, clip = true})
-	ui.outlined_button(dock_head, th, ID_WS_DOCK_ADD, "+ Tab", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = ws_dock_add, user = d})
-	ui.outlined_button(dock_head, th, ID_WS_DOCK_DIRTY, "Toggle Dirty", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = ws_dock_dirty, user = d})
-	ui.flat_button(dock_head, th, ID_WS_DOCK_RESET, "Reset", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = ws_dock_reset_click, user = d})
+	gallery_head_button(dock_head, th, ID_WS_DOCK_ADD, "+ Tab", .Outlined, ws_dock_add, d)
+	gallery_head_button(dock_head, th, ID_WS_DOCK_DIRTY, "Toggle Dirty", .Outlined, ws_dock_dirty, d)
+	gallery_head_button(dock_head, th, ID_WS_DOCK_RESET, "Reset", .Flat, ws_dock_reset_click, d)
 
 	dock_ctx := bf.frame_new(parent.ui, Dock_Body_Ctx)
 	dock_ctx^ = {d, th}
@@ -483,7 +469,7 @@ workspace_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Workspace) {
 	bottom := bf.div(root, {direction = .Row, align = .Stretch, height = 318, gap = 16})
 
 	wb_card := section(bottom, th, "", {width = 620, shrink = 0, gap = 10})
-	wb_head := ws_header(wb_card, th, "Workbench", "Wide" if d.wb_mode == 0 else "Narrow", .Success if d.wb_mode == 0 else .Warning)
+	wb_head := gallery_header(wb_card, th, "Workbench", "Wide" if d.wb_mode == 0 else "Narrow", .Success if d.wb_mode == 0 else .Warning)
 	wb_modes := [2]string{"Wide", "Narrow"}
 	ui.segmented_button(wb_head, th, ID_WS_WB_MODE, wb_modes[:], &d.wb_mode, {width = 136, height = 26})
 
@@ -529,7 +515,7 @@ workspace_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Workspace) {
 
 	insp_card := section(bottom, th, "", {grow = 1, shrink = 1, gap = 10})
 	dirty := ws_inspector_dirty(d)
-	insp_head := ws_header(insp_card, th, "Inspector", "Dirty" if dirty else "Saved", .Warning if dirty else .Success)
+	insp_head := gallery_header(insp_card, th, "Inspector", "Dirty" if dirty else "Saved", .Warning if dirty else .Success)
 	ui.toggle_switch(insp_head, th, ID_WS_INSP_BUSY, "Busy", &d.inspector_busy)
 
 	insp_rows: [INSPECTOR_FIELDS]ui.Form_Row

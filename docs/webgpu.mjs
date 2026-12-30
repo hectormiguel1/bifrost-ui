@@ -177,13 +177,15 @@ export async function createRenderer(device, format) {
             primitive: { topology: "triangle-strip" },
         }),
     ]);
-    const uniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
     let atlasTexture;
-    let bindGroup;
-    let imageBindGroups = [];
+    let atlasView;
+    let imageViews = [];
+    let frameUniform;
+    const groups = [];
     let atlasWidth = 0;
     let atlasHeight = 0;
+    let atlasUsed = false;
     let destroyed = false;
 
     function updateAtlas(pixels, width, height) {
@@ -191,23 +193,25 @@ export async function createRenderer(device, format) {
         if (!(pixels instanceof Uint8Array) || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || pixels.byteLength !== width * height) {
             throw new TypeError("atlas must be a tightly packed R8 Uint8Array");
         }
-        if (width !== atlasWidth || height !== atlasHeight) {
-            atlasTexture?.destroy();
+        // The atlas is immutable once bound to a draw. The next update after
+        // a draw allocates a replacement even at the same dimensions and
+        // drops the old texture without destroying it so unsubmitted
+        // commands keep their generation alive like old viewports.
+        // Repeated updates before any draw reuse the allocated texture.
+        if (!atlasTexture || atlasUsed || width !== atlasWidth || height !== atlasHeight) {
+            const prev = atlasTexture;
+            const drop = prev && !atlasUsed;
             atlasTexture = device.createTexture({
                 size: { width, height, depthOrArrayLayers: 1 },
                 format: "r8unorm",
                 usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
             });
-            bindGroup = device.createBindGroup({
-                layout: pipeline.getBindGroupLayout(0),
-                entries: [
-                    { binding: 0, resource: { buffer: uniform } },
-                    { binding: 1, resource: atlasTexture.createView() },
-                    { binding: 2, resource: sampler },
-                ],
-            });
+            atlasView = atlasTexture.createView();
+            groups[0] = undefined;
             atlasWidth = width;
             atlasHeight = height;
+            atlasUsed = false;
+            if (drop) prev.destroy();
         }
         device.queue.writeTexture(
             { texture: atlasTexture }, pixels,
@@ -226,32 +230,35 @@ export async function createRenderer(device, format) {
         if (views.length >= 0xffffffff) {
             throw new RangeError("too many image views");
         }
-        const layout = imagePipeline.getBindGroupLayout(0);
-        const next = new Array(views.length);
         for (let i = 0; i < views.length; i++) {
             const view = views[i];
             if (!view || typeof view !== "object") {
                 throw new TypeError(`image view at index ${i} must be a GPUTextureView`);
             }
-            next[i] = device.createBindGroup({
-                layout,
-                entries: [
-                    { binding: 0, resource: { buffer: uniform } },
-                    { binding: 1, resource: view },
-                    { binding: 2, resource: sampler },
-                ],
-            });
         }
-        imageBindGroups = next;
+        imageViews = views.slice();
+        groups.length = 0;
     }
 
     const frame = new ArrayBuffer(16);
     const viewport = new Float32Array(frame, 0, 2);
     new Uint32Array(frame)[2] = format.endsWith("-srgb") ? 1 : 0;
 
+    function bindings(image) {
+        if (image === 0) atlasUsed = true;
+        return groups[image] ??= device.createBindGroup({
+            layout: (image ? imagePipeline : pipeline).getBindGroupLayout(0),
+            entries: [
+                { binding: 0, resource: { buffer: frameUniform } },
+                { binding: 1, resource: image ? imageViews[image - 1] : atlasView },
+                { binding: 2, resource: sampler },
+            ],
+        });
+    }
+
     function record(pass, buffer, count, width, height, quadBytes) {
         if (destroyed) throw new Error("renderer is destroyed");
-        if (!bindGroup) throw new Error("updateAtlas must be called before record");
+        if (!atlasView) throw new Error("updateAtlas must be called before record");
         if (!pass || !buffer || !Number.isInteger(count) || count < 0 || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
             throw new TypeError("record requires pass, GPUBuffer, nonnegative count, and positive viewport");
         }
@@ -263,19 +270,30 @@ export async function createRenderer(device, format) {
             imageView = new DataView(quadBytes.buffer, quadBytes.byteOffset, quadBytes.byteLength);
             for (let i = 0; i < count; i++) {
                 const image = imageView.getUint32(i * QUAD_STRIDE + IMAGE_OFFSET, true);
-                if (image > imageBindGroups.length) {
+                if (image > imageViews.length) {
                     throw new RangeError(`quad ${i} references unbound image ${image}`);
                 }
             }
         }
-        if (imageView && count === 0) return;
-        viewport[0] = width;
-        viewport[1] = height;
-        device.queue.writeBuffer(uniform, 0, frame);
+        if (count === 0) return;
+        // Pending command buffers retain their old viewport. Reuse immutable
+        // bindings until the logical size changes, even across submissions.
+        if (!frameUniform || viewport[0] !== Math.fround(width) || viewport[1] !== Math.fround(height)) {
+            viewport[0] = width;
+            viewport[1] = height;
+            frameUniform = device.createBuffer({
+                size: 16,
+                usage: GPUBufferUsage.UNIFORM,
+                mappedAtCreation: true,
+            });
+            new Uint8Array(frameUniform.getMappedRange()).set(new Uint8Array(frame));
+            frameUniform.unmap();
+            groups.length = 0;
+        }
         pass.setVertexBuffer(0, buffer);
         if (!imageView) {
             pass.setPipeline(pipeline);
-            pass.setBindGroup(0, bindGroup);
+            pass.setBindGroup(0, bindings(0));
             pass.draw(4, count, 0, 0);
             return;
         }
@@ -287,12 +305,11 @@ export async function createRenderer(device, format) {
                 end++;
             }
             const nextPipeline = image === 0 ? pipeline : imagePipeline;
-            const nextBindGroup = image === 0 ? bindGroup : imageBindGroups[image - 1];
             if (boundPipeline !== nextPipeline) {
                 pass.setPipeline(nextPipeline);
                 boundPipeline = nextPipeline;
             }
-            pass.setBindGroup(0, nextBindGroup);
+            pass.setBindGroup(0, bindings(image));
             pass.draw(4, end - first, 0, first);
             first = end;
         }
@@ -301,8 +318,9 @@ export async function createRenderer(device, format) {
     function destroy() {
         if (destroyed) return;
         destroyed = true;
+        groups.length = imageViews.length = 0;
+        frameUniform?.destroy();
         atlasTexture?.destroy();
-        uniform.destroy();
     }
 
     return { updateAtlas, setImages, record, destroy };

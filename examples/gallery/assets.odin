@@ -3,7 +3,7 @@ package gallery
 import bf "bifrost:."
 import controls "../../controls"
 import ui "../.."
-import "core:fmt"
+import core "../../core"
 import "core:math"
 
 @(private) ID_AS_GRID_ALL    :: u64(120001)
@@ -12,7 +12,7 @@ import "core:math"
 @(private) ID_AS_VIEWER      :: u64(120200)
 @(private) ID_AS_ZOOM_OUT    :: u64(120201)
 @(private) ID_AS_ZOOM_IN     :: u64(120202)
-@(private) ID_AS_ZOOM_FIT    :: u64(120203)
+@(private) ID_AS_ZOOM_RESET    :: u64(120203)
 @(private) ID_AS_REORDER     :: u64(120300)
 @(private) ID_AS_REORDER_RST :: u64(120301)
 
@@ -87,6 +87,7 @@ Assets :: struct {
 	viewer:       ui.Image_Viewer_State,
 	layers:       [LAYER_COUNT]Asset_Layer,
 	moves:        int,
+	layer_revision: u64,
 }
 
 assets_init :: proc(d: ^Assets) {
@@ -96,10 +97,6 @@ assets_init :: proc(d: ^Assets) {
 	d.active_asset = 0
 	d.viewer.zoom = 1
 	d.layers = INITIAL_LAYERS
-}
-
-assets_destroy :: proc(d: ^Assets) {
-	d^ = {}
 }
 
 @(private)
@@ -151,7 +148,7 @@ as_zoom_out :: proc(user: rawptr, _: u64) {
 }
 
 @(private)
-as_zoom_fit :: proc(user: rawptr, _: u64) {
+as_zoom_reset :: proc(user: rawptr, _: u64) {
 	d := cast(^Assets)user
 	d.viewer.zoom, d.viewer.pan_x, d.viewer.pan_y, d.viewer.dragging = 1, 0, 0, false
 }
@@ -161,6 +158,7 @@ as_reorder_reset :: proc(user: rawptr, _: u64) {
 	d := cast(^Assets)user
 	d.layers = INITIAL_LAYERS
 	d.moves = 0
+	d.layer_revision += 1
 }
 
 @(private)
@@ -175,6 +173,7 @@ as_reorder_move :: proc(user: rawptr, from, to: int) {
 	}
 	d.layers[to] = item
 	d.moves += 1
+	d.layer_revision += 1
 }
 
 @(private)
@@ -206,7 +205,7 @@ as_reorder_row :: proc(row: bf.Element, index: int, user: rawptr) {
 	grip_col^ = c.muted
 	bf.div(line, {width = 11, height = 16, min_width = 11, paint = as_reorder_paint_grip, user = grip_col})
 
-	bf.label(line, as_fstr(row.ui, "%02d", index + 1), {width = 22, mono = true, font_size = 11, fg = c.muted, text_align = .Center})
+	bf.label(line, core.fstr(row.ui, "%02d", index + 1), {width = 22, mono = true, font_size = 11, fg = c.muted, text_align = .Center})
 	controls.file_icon(line, th, layer.name, false, false)
 
 	txt := bf.div(line, {direction = .Column, gap = 0, grow = 1, shrink = 1, clip = true})
@@ -432,21 +431,6 @@ as_paint_viewer :: proc(c: bf.Canvas, user: rawptr) {
 	bf.quad(c, {rx, ry, side, side}, bf.Color{}, 0, th.colors.outline, 1)
 }
 
-@(private)
-as_header :: proc(card: bf.Element, th: ui.Theme, title, badge_text: string, tone := ui.Tone.Neutral) -> bf.Element {
-	row := bf.div(card, {direction = .Row, align = .Center, gap = 8})
-	bf.label(row, title, {font_size = th.font.title, bold = true, fg = th.colors.text})
-	if badge_text != "" do ui.badge(row, th, badge_text, tone)
-	ui.spacer(row)
-	return row
-}
-
-@(private)
-as_fstr :: proc(ui_ctx: ^bf.UI, format: string, args: ..any) -> string {
-	buf: [64]u8
-	return bf.frame_string(ui_ctx, fmt.bprintf(buf[:], format, ..args))
-}
-
 assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 	c := th.colors
 	if !(d.viewer.zoom > 0) do d.viewer.zoom = 1
@@ -466,9 +450,9 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 
 	grid_card := section(top, th, "", {grow = 1, shrink = 1, gap = 10})
 	sel_count := as_selected_count(d)
-	grid_head := as_header(grid_card, th, "Asset Grid", as_fstr(parent.ui, "%d selected", sel_count), .Accent if sel_count > 0 else .Neutral)
-	ui.outlined_button(grid_head, th, ID_AS_GRID_ALL, "All", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = as_select_all, user = d})
-	ui.flat_button(grid_head, th, ID_AS_GRID_CLEAR, "Clear", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = as_select_clear, user = d})
+	grid_head := gallery_header(grid_card, th, "Asset Grid", core.fstr(parent.ui, "%d selected", sel_count), .Accent if sel_count > 0 else .Neutral)
+	gallery_head_button(grid_head, th, ID_AS_GRID_ALL, "All", .Outlined, as_select_all, d)
+	gallery_head_button(grid_head, th, ID_AS_GRID_CLEAR, "Clear", .Flat, as_select_clear, d)
 
 	ui.asset_grid(grid_card, th, ID_AS_GRID, {
 		count     = ASSET_COUNT,
@@ -483,7 +467,7 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 	})
 
 	cur := ASSETS_META[clamp(d.active_asset, 0, ASSET_COUNT - 1)]
-	bf.label(grid_card, as_fstr(parent.ui, "Active: %s · %s · %s · %s (click tile to toggle & preview)", cur.name, cur.kind, cur.dims, cur.size), {
+	bf.label(grid_card, core.fstr(parent.ui, "Active: %s · %s · %s · %s (click tile to toggle & preview)", cur.name, cur.kind, cur.dims, cur.size), {
 		font_size = th.font.caption,
 		fg        = c.muted,
 		clip      = true,
@@ -491,10 +475,10 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 
 	// Image Viewer (procedural canvas, wheel zoom & drag pan)
 	viewer_card := section(top, th, "", {width = 524, shrink = 0, gap = 10})
-	viewer_head := as_header(viewer_card, th, "Image Viewer", as_fstr(parent.ui, "%.0f%%", d.viewer.zoom * 100), .Info)
+	viewer_head := gallery_header(viewer_card, th, "Image Viewer", core.fstr(parent.ui, "%.0f%%", d.viewer.zoom * 100), .Info)
 	ui.outlined_button(viewer_head, th, ID_AS_ZOOM_OUT, "-", {width = 28, height = 24, padding = bf.all(0), font_size = th.font.caption, on_click = as_zoom_out, user = d})
 	ui.outlined_button(viewer_head, th, ID_AS_ZOOM_IN, "+", {width = 28, height = 24, padding = bf.all(0), font_size = th.font.caption, on_click = as_zoom_in, user = d})
-	ui.tonal_button(viewer_head, th, ID_AS_ZOOM_FIT, "Fit", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = as_zoom_fit, user = d})
+	gallery_head_button(viewer_head, th, ID_AS_ZOOM_RESET, "100%", .Tonal, as_zoom_reset, d)
 
 	ui.image_viewer(viewer_card, th, ID_AS_VIEWER, {
 		width  = VIEWER_W,
@@ -511,7 +495,7 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 		},
 	})
 
-	bf.label(viewer_card, as_fstr(parent.ui, "%s · Pan (%.0f, %.0f) · Scroll to zoom, drag to pan, Home to fit", cur.name, d.viewer.pan_x, d.viewer.pan_y), {
+	bf.label(viewer_card, core.fstr(parent.ui, "%s · Pan (%.0f, %.0f) · Scroll to zoom, drag to pan, Home to reset", cur.name, d.viewer.pan_x, d.viewer.pan_y), {
 		font_size = th.font.caption,
 		fg        = c.muted,
 		clip      = true,
@@ -521,9 +505,9 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 	bottom := bf.div(root, {direction = .Row, align = .Stretch, height = 256, gap = 16})
 
 	list_card := section(bottom, th, "", {grow = 1, shrink = 1, gap = 10})
-	list_badge := as_fstr(parent.ui, "%d moves", d.moves) if d.moves > 0 else "Drag to reorder"
-	list_head := as_header(list_card, th, "Layer Stack", list_badge, .Success if d.moves > 0 else .Neutral)
-	ui.flat_button(list_head, th, ID_AS_REORDER_RST, "Reset", {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = as_reorder_reset, user = d})
+	list_badge := core.fstr(parent.ui, "%d moves", d.moves) if d.moves > 0 else "Drag to reorder"
+	list_head := gallery_header(list_card, th, "Layer Stack", list_badge, .Success if d.moves > 0 else .Neutral)
+	gallery_head_button(list_head, th, ID_AS_REORDER_RST, "Reset", .Flat, as_reorder_reset, d)
 
 	list_wrap := bf.div(list_card, {
 		align        = .Stretch,
@@ -535,6 +519,7 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 		border_width = 1,
 	})
 	ui.reorderable_list(list_wrap, th, ID_AS_REORDER, {
+		revision   = d.layer_revision,
 		count      = LAYER_COUNT,
 		height     = 176,
 		row_height = 36,
@@ -544,7 +529,7 @@ assets_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Assets) {
 	})
 
 	icons_card := section(bottom, th, "", {width = 494, shrink = 0, gap = 10})
-	_ = as_header(icons_card, th, "File Icons", as_fstr(parent.ui, "%d kinds", len(AS_ICON_SAMPLES)), .Accent)
+	_ = gallery_header(icons_card, th, "File Icons", core.fstr(parent.ui, "%d kinds", len(AS_ICON_SAMPLES)), .Accent)
 	icon_grid := bf.div(icons_card, {direction = .Column, align = .Stretch, grow = 1, shrink = 1, gap = 8})
 	icols := 3
 	irows := (len(AS_ICON_SAMPLES) + icols - 1) / icols

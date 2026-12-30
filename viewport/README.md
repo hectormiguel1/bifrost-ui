@@ -1,6 +1,12 @@
 # Viewport
 
-The native desktop stage renders a scene to a Vulkan texture and displays it with `bf.image`. Its mesh uploads, texture bindings and render hooks require Vulkan, including MoltenVK on macOS. The package has no Metal or browser stage. For other native renderers, you can reuse the CPU-side [camera](camera.odin), [picking](picking.odin) and [controller](controller.odin) helpers.
+The native desktop stage renders a scene to a Vulkan texture and displays it with `bf.image`. Its mesh uploads, texture bindings and render hooks require Vulkan, including MoltenVK on macOS. The package has no Metal or browser stage.
+
+## When to use the bundled renderer
+
+Use the stage for inspecting individual assets and small scenes. It accepts up to 256 draws per frame and uses 16-bit mesh indices. The caller skins vertices on the CPU. Uploads and draws wait for GPU completion on the render thread. That keeps the UI thread free while limiting how much GPU work can overlap. Transparent meshes are sorted by their bounds centers, so intersecting surfaces can blend in the wrong order.
+
+For larger scenes or continuous animation, you can keep the [camera](#camera), [controller](#controller) and [picking math](#picking-and-overlays) while supplying your own renderer. If you already use the desktop stage, [lend its image slot](#stage-and-resource-lifetimes) to that renderer.
 
 ## Open a viewport
 
@@ -69,7 +75,13 @@ Keep meshes, textures and draw slices alive until the next `set_draws` or `close
 
 To lend `Slot.View` to another renderer, wait for `stage.ready`, call `view_yield` and publish the replacement with `desktop.render_set_image`. Keep the replacement alive until `view_reclaim` succeeds. A failed reclaim leaves the other renderer in charge of the slot.
 
-The stage tries to initialize once per window. If that fails, initialization is not retried within that window. Close it and reopen with the stage hooks installed. After a draw failure, send a new request, change the look or call `set_draws` to retry. Reopening a closed stage requires supplying the draws again. The stage owns the render image-slot slice for the window lifetime, so keep `render.images` intact. Use `view_yield` and `view_reclaim` for temporary ownership of `Slot.View`.
+The stage tries to initialize once per window. If that fails, initialization is not retried within that window. Close it and reopen with the stage hooks installed. After a draw failure, send a new request, change the look or call `set_draws` to retry. Reopening a closed stage requires supplying the draws again. By default the stage owns the render image-slot slice for the window lifetime, so keep `render.images` intact. Use `view_yield` and `view_reclaim` for temporary ownership of `Slot.View`.
+
+## Host-owned image binding
+
+For a host-owned `Render.images` slice, bind the stage instead. Preinitialize valid descriptors, then set distinct one-based `bind_view` and `bind_preview` indices, a nonzero `bind_generation` lease and `bind_current` pointing at the stable host generation. Leave `bind_current` nil for the default stage-owned path. The stage checks the lease and both indices before drawing or publishing and routes to `desktop.render_set_image`, so View and Preview updates keep their retire-then-swap order. Start never overwrites the host slice. Close never clears it.
+
+Retire both descriptors and stop readers before closing or destroying the stage, or before reassigning the generation. A stale lease fails publication and keeps the old descriptors. Never free a stage image while a reader or the other descriptor may still name it.
 
 ## Meshes and materials
 

@@ -23,12 +23,12 @@ Call `picker.destroy(&p)` when the model goes away. `close` cancels a pending li
 | Mode | Selection |
 | --- | --- |
 | `.Directory` | The folder in **Path** |
-| `.Open_File` | A listed file matching the filter. Editing **File name** clears row selection. |
+| `.Open_File` | A matching file. Native listings also accept an exact name beyond the display limit. Editing **File name** clears row selection. |
 | `.Save_File` | The typed name joined to the current folder, or the highlighted file when the name is blank |
 
 Directory mode shows folders only. Filters match suffixes without case sensitivity. Folders stay visible, and an empty filter shows every file.
 
-Open stays disabled until the user selects a file or types the name of a matching file. Save rejects empty names, `.` and `..`, illegal characters, trailing dots or spaces, and names that match a listed folder. On Windows it also rejects reserved device names. Your application decides whether to overwrite an existing file.
+Open accepts a listed file by selection or name. If a native listing is incomplete, you can also type a valid name matching the filter and press Open to check it. Save rejects empty names, `.` and `..`, illegal characters, trailing dots or spaces, and names that match a listed folder. On Windows it also rejects reserved device names. Your application decides whether to overwrite an existing file.
 
 ## Browse, search and sort
 
@@ -56,7 +56,9 @@ Back and Forward revisit folders. Up opens the parent of the current folder, eve
 
 ### Native filesystems
 
-The default `os_lister` reads the directory before `start` returns. Its `poll` collects the result immediately. Both bundled listers follow directory symlinks and return up to 4,096 entries. A banner appears when more entries exist. Set `p.lister.show_hidden = true` after initialization to show dotfiles.
+The default `os_lister` scans synchronously during `start`. The background reader runs the same scan on a worker. Both follow directory symlinks and retain the first 4,096 visible entries in filesystem order, then sort that subset. They stop when they find one more visible entry and show a warning. Hidden entries do not count, so a folder full of dotfiles can still require a full scan. Set `p.lister.show_hidden = true` to include them.
+
+Search covers the retained entries. To open an omitted file, enter its exact name in **File name** and press Open. The native reader checks for a regular file in the current folder at that point. The background reader checks on its worker and ignores a result if the name or folder changed. Both respect dotfile visibility and suffix filters. A custom lister controls its own namespace. The picker never checks the host for a name missing from its results.
 
 Use `os_places(allocator)` for shortcuts to Home, Downloads, Desktop and the system root. If Home cannot be resolved, only the root remains. The caller owns the returned paths.
 
@@ -68,13 +70,20 @@ On native hosts with slow disks, use the bundled background lister. `background_
 
 Give `picker.init` a thread-safe allocator because the worker uses it for result data. Pass `open` an absolute folder path with the bundled background lister to avoid host path resolution and `stat` calls on the UI thread. Relative paths may still trigger that lookup. Resolve any initial file name yourself before opening. Direct paths are treated as folders and do not prefill a file name.
 
-The worker calls your wake procedure when a result is ready. Request a frame on the UI thread so the picker can poll it. Keep the `Picker` and `Background_Lister` at fixed addresses after initialization.
+After publishing a result, the worker calls the wake procedure once, outside its lock. Request a frame on the UI thread so the picker can poll it. Keep the `Picker` and `Background_Lister` at fixed addresses after initialization. The original `background_init` accepts a `proc()` wake callback. `background_init_with_wake` accepts `proc(rawptr)` and a separate wake user pointer, independent of the scan callback's `user`. Keep the wake user data alive until `background_destroy` joins the worker.
 
 ```odin
-App :: struct { p: picker.Picker, bg: picker.Background_Lister }
+App :: struct { p: picker.Picker, bg: picker.Background_Lister, wake_context: Wake_Context }
+
+Wake_Context :: struct { user: rawptr, request_frame: proc(rawptr) }
+
+wake_ui :: proc(user: rawptr) {
+	ctx := cast(^Wake_Context)user
+	ctx.request_frame(ctx.user)
+}
 
 // App lives at a fixed address. wake_ui wakes the UI thread. safe_alloc is thread safe.
-ok := picker.background_init(&app.bg, wake_ui)
+ok := picker.background_init_with_wake(&app.bg, wake_ui, &app.wake_context)
 lister := picker.os_lister
 if ok do lister = picker.background_lister(&app.bg)
 picker.init(&app.p, 7, lister, safe_alloc)
@@ -92,6 +101,29 @@ Implement `Lister` to list from another source. [Weave](https://github.com/hecto
 
 For virtual folders, pass `direct_path = true` to `picker.open`. The picker sends the starting folder straight to your lister. It skips the local filesystem lookup and leaves the filename blank. The lister must validate the path and return failures through `List_Result`. Set `truncated` to warn about an incomplete listing. The [gallery browser](../examples/gallery/files.odin) uses this option to open its sample project.
 
+To use non-host path or filename rules across open, Up, root detection, breadcrumbs, validation and Save, pass an optional trailing `Path_Policy` to `picker.init`:
+
+* `direct`: when `true`, skips host resolution and `stat` on `open`, matching `direct_path = true`.
+* `parent(user, path) -> string`: returns the parent folder, or `path` or `""` at a root.
+* `join(user, dir, name) -> string`: joins a folder and filename for Save and exact-name checks.
+* `valid_name(user, name) -> bool`: replaces host filename validation in Save, Open and the inline warning banner.
+
+Callbacks receive `Path_Policy.user`, which defaults to the lister user at initialization. Supply it explicitly when a background lister uses its own worker state. An empty join result rejects Save. Strings returned by `parent` and `join` may be borrowed for the call or allocated in `context.temp_allocator`. For custom `parent` callbacks, breadcrumbs split a path only when the inferred `/` or `\` prefixes reconstruct `path` and match `parent` all the way to a root. Opaque paths such as `vault:chapter` with parent `vault:` show only the active path segment in the breadcrumb while Up still navigates to `vault:`.
+
 * `start(user, dir, allocator, show_hidden)` starts a scan and returns a token. Allocate jobs and results with the supplied allocator.
 * `poll(user, token)` reports completion. When done, ownership of the `List_Result` passes to the picker.
 * `cancel(user, token)` tells the lister to discard the request when the user changes folders or closes the dialog. The background worker can finish an in-progress disk read. It frees obsolete results without publishing them.
+
+### Weave example
+
+The [headless example](../examples/weave_picker/main.odin) uses two virtual folders. It starts a read of `/slow`, navigates to `/fast` while that read is blocked, then releases it. Only the two visible entries in `/fast` reach the picker. The example uses a semaphore in place of a window event loop.
+
+With the [Weave next branch](https://github.com/hectormiguel1/weave/tree/next) beside this checkout, run the following from the Bifröst UI root. Linux amd64 needs NASM on `PATH`.
+
+```sh
+odin run examples/weave_picker -collection:bifrost=vendor/bifrost -collection:weave=../weave
+```
+
+Pass a scan callback and its data to `picker.background_init(&worker, wake, scan, user)`. The callback borrows the directory string for the duration of the call. Copy the result path, errors, entries and their strings into the supplied allocator. The example frees the Weave listing with `w.free_listing` after copying. Its small virtual provider returns a complete listing. The native 4,096-entry limit does not apply.
+
+Cancellation discards an obsolete result. An in-flight provider call can still finish before the worker starts the next request. Keep the provider alive through `background_destroy`. The example creates a Weave runtime per scan so it can run on its own. A long-lived application can reuse its runtime.

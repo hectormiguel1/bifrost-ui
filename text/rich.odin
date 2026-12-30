@@ -64,22 +64,25 @@ Diff :: struct {
 	src:   string,
 }
 
-// Styled inline text with automatic word wrapping that preserves spaces around spans.
-// Uses the element's width when known, or measures on paint and requests another frame.
-rich_text :: proc(parent: bf.Element, th: core.Theme, id: u64, spans: []Span, style := bf.Style{}) -> bf.Element {
+@(private) rich_box :: proc(parent: bf.Element, id: u64, base, style: bf.Style) -> (box: bf.Element, s: bf.Style, inner_w: f32) {
 	ui := parent.ui
 	state, _ := bf.keep(ui, id, Rich_State)
-	s := core.style_merge({align = .Stretch, fg = th.colors.text, font_size = th.font.body}, style)
+	s = core.style_merge(base, style)
 	core.hook(ui, &s, state, paint = rich_measure)
-	box := core.widget_box(parent, id, s)
-
+	box = core.widget_box(parent, id, s)
 	width := s.width if s.width > 0 else state.width
 	if width <= 0 {
 		width = para_first_width(parent, s)
 		state.width = width
 	}
-	inner_w := max(0, width - s.padding.left - s.padding.right)
+	return box, s, max(0, width - s.padding.left - s.padding.right)
+}
 
+// Styled inline text with automatic word wrapping that preserves spaces around spans.
+// Uses the element's width when known, or measures on paint and requests another frame.
+rich_text :: proc(parent: bf.Element, th: core.Theme, id: u64, spans: []Span, style := bf.Style{}) -> bf.Element {
+	box, s, inner_w := rich_box(parent, id, {align = .Stretch, fg = th.colors.text, font_size = th.font.body}, style)
+	ui := parent.ui
 	alloc := bf.frame_allocator(ui)
 	lines := wrap_rich_spans(&ui.font, spans, s.font_size, inner_w, alloc, s.bold, s.mono)
 	for line in lines {
@@ -107,21 +110,11 @@ rich_text :: proc(parent: bf.Element, th: core.Theme, id: u64, spans: []Span, st
 // - bold (**text**)
 // Blank lines add vertical spacing; all other text renders as plain wrapped lines.
 markdown_view :: proc(parent: bf.Element, th: core.Theme, id: u64, source: string, style := bf.Style{}) -> bf.Element {
-	ui := parent.ui
-	state, _ := bf.keep(ui, id, Rich_State)
-	s := core.style_merge({
+	box, s, inner_w := rich_box(parent, id, {
 		direction = .Column, align = .Stretch, gap = th.space.xs,
 		fg = th.colors.text, font_size = th.font.body,
 	}, style)
-	core.hook(ui, &s, state, paint = rich_measure)
-	box := core.widget_box(parent, id, s)
-
-	width := s.width if s.width > 0 else state.width
-	if width <= 0 {
-		width = para_first_width(parent, s)
-		state.width = width
-	}
-	inner_w := max(0, width - s.padding.left - s.padding.right)
+	ui := parent.ui
 	alloc := bf.frame_allocator(ui)
 	bullet_w, _ := bft.measure(&ui.font, "•", s.font_size)
 
@@ -135,15 +128,11 @@ markdown_view :: proc(parent: bf.Element, th: core.Theme, id: u64, source: strin
 
 		if strings.trim_space(line) == "" {
 			if source != "" do bf.div(box, {height = th.space.sm})
-		} else if strings.has_prefix(line, "# ") {
-			spans := parse_markdown_inline(line[2:], th, alloc)
-			rich_text(box, th, line_id, spans, {font_size = th.font.heading, bold = true, fg = s.fg, width = inner_w})
-		} else if strings.has_prefix(line, "## ") {
-			spans := parse_markdown_inline(line[3:], th, alloc)
-			rich_text(box, th, line_id, spans, {font_size = th.font.title, bold = true, fg = s.fg, width = inner_w})
-		} else if strings.has_prefix(line, "### ") {
-			spans := parse_markdown_inline(line[4:], th, alloc)
-			rich_text(box, th, line_id, spans, {font_size = th.font.body, bold = true, fg = s.fg, width = inner_w})
+		} else if strings.has_prefix(line, "# ") || strings.has_prefix(line, "## ") || strings.has_prefix(line, "### ") {
+			level := strings.index_byte(line, ' ')
+			sizes := [3]f32{th.font.heading, th.font.title, th.font.body}
+			spans := parse_markdown_inline(line[level + 1:], th, alloc)
+			rich_text(box, th, line_id, spans, {font_size = sizes[level - 1], bold = true, fg = s.fg, width = inner_w})
 		} else if strings.has_prefix(line, "- ") || strings.has_prefix(line, "* ") {
 			row := bf.div(box, {direction = .Row, align = .Start, gap = th.space.sm})
 			bf.label(row, "•", {width = bullet_w, fg = th.colors.muted, font_size = s.font_size})

@@ -5,11 +5,12 @@ import "core:testing"
 import "core:strings"
 import bf "bifrost:."
 import "bifrost:edit"
-import ui ".."
+import "../core"
+import "../overlays"
 
 @(private) keyboard_frame :: proc(gui: ^bf.UI, p: ^Picker) {
-	root := ui.layers(bf.begin(gui, 640, 480))
-	view(root, p, ui.dark_theme())
+	root := overlays.layers(bf.begin(gui, 640, 480))
+	view(root, p, core.dark_theme())
 	_ = bf.finish(gui)
 }
 

@@ -16,6 +16,7 @@ import "../overlays"
 	measured:      Para,
 	restore:       u64, // focused row before a structural edit
 	reveal:        bool,
+	dragging:      bool, // primary press started in this area and has not been replaced
 }
 @(private) Area_View :: struct {
 	ui:        ^bf.UI,
@@ -29,7 +30,7 @@ import "../overlays"
 	highlight: proc(user: rawptr, row: int, text: string) -> []Editor_Span,
 	highlight_user: rawptr,
 	gutter: bool,
-	read_only, changed: bool,
+	read_only, changed, disabled: bool,
 }
 @(private) Text_Run :: struct {
 	view: ^Area_View,
@@ -48,13 +49,17 @@ text_area :: proc(parent: bf.Element, th: core.Theme, id: u64, lines: ^[dynamic]
 	return text_block(parent, th, id, lines, s, false)
 }
 
+// Emits one Text_Run per wrapped visual line so hit testing, caret, selection,
+// reveal, and Up/Down operate on whole lines. Highlighted visual lines wrap
+// adjacent non-shrinking piece labels in a zero-gap row container that owns the
+// paint hook; plain and empty visual lines stay a single label.
 @(private)
 editor_text_block :: proc(
 	parent: bf.Element, th: core.Theme, id: u64, lines: ^[dynamic]edit.Edit, style: bf.Style,
 	history: ^Editor_History, highlight: proc(user: rawptr, row: int, text: string) -> []Editor_Span,
-	highlight_user: rawptr, gutter: bool,
+	highlight_user: rawptr, gutter, reset: bool,
 ) -> bf.Element {
-	return text_block(parent, th, id, lines, style, false, history, highlight, highlight_user, gutter)
+	return text_block(parent, th, id, lines, style, false, history, highlight, highlight_user, gutter, reset)
 }
 
 // Read-only wrapped text with pointer selection, Shift+arrows and Ctrl/Cmd+C.
@@ -77,33 +82,57 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 		text = text[i + 1:]
 	}
 	s := core.style_merge({align = .Stretch, fg = th.colors.text, font_size = th.font.body}, style)
- return text_block(parent, th, id, lines, s, true)
+	return text_block(parent, th, id, lines, s, true)
 }
 
-@(private) text_block :: proc(parent: bf.Element, th: core.Theme, id: u64, lines: ^[dynamic]edit.Edit, style: bf.Style, read_only: bool, history: ^Editor_History = nil, highlight: proc(user: rawptr, row: int, text: string) -> []Editor_Span = nil, highlight_user: rawptr = nil, gutter: bool = false) -> bf.Element {
+// reset drops selection, scroll and drag state. Only the caller knows when its document was replaced.
+@(private) text_block :: proc(parent: bf.Element, th: core.Theme, id: u64, lines: ^[dynamic]edit.Edit, style: bf.Style, read_only: bool, history: ^Editor_History = nil, highlight: proc(user: rawptr, row: int, text: string) -> []Editor_Span = nil, highlight_user: rawptr = nil, gutter: bool = false, reset: bool = false) -> bf.Element {
 	ui := parent.ui
 	st, created := bf.keep(ui, id, Area)
 	x := bf.frame_new(ui, Area_View)
 	x.ui, x.id, x.lines, x.state, x.read_only = ui, id, lines, st, read_only
 	x.history, x.highlight, x.highlight_user, x.gutter = history, highlight, highlight_user, gutter
 	x.runs.allocator = bf.frame_allocator(ui)
+	disabled := style.disabled || (parent.index >= 0 && ui.items[parent.index].style.disabled)
+	x.disabled = disabled
 	s := style
-	if s.disabled do core.inert_disabled(&s)
+	if disabled {
+		s.disabled = true
+		s.border.a *= 0.5
+		s.focusable, s.aux_buttons = false, false
+		s.on_click, s.on_event = nil, nil
+		s.hover, s.pressed = {}, {}
+	}
 	core.hook(ui, &s, x, paint = area_layout)
 	box: bf.Element
 	if read_only {
 		s.id = id
 		box = bf.div(parent, s)
 	} else {
-		box = overlays.scroll_view(parent, th, bf.sub(id, core.Part.Body), s)
+		body := bf.sub(id, core.Part.Body)
+		if reset && ui.state.pressed == body do ui.state.pressed = 0
+		box = overlays.scroll_view(parent, th, body, s)
 	}
+	if disabled {
+		box_style := &ui.items[box.index].style
+		box_style.focusable, box_style.aux_buttons = false, false
+		box_style.on_click, box_style.on_event = nil, nil
+		box_style.hover, box_style.pressed = {}, {}
+		st.restore, st.reveal = 0, false
+	}
+	resolved := ui.items[box.index].style
 	if len(lines) == 0 do return box
+	if reset && !created {
+		st.anchor, st.caret = {}, {}
+		st.dragging, st.reveal, st.restore = false, false, 0
+		if sc := bf.kept(ui, bf.sub(id, core.Part.Body), bf.Scroll); sc != nil do sc.y = 0
+	}
 	if created && !read_only {
 		st.caret.col, st.anchor.col = lines[0].cursor, lines[0].anchor
 	}
 	st.caret = area_clamp(x, st.caret)
 	st.anchor = area_clamp(x, st.anchor)
-	if !s.disabled && st.restore != 0 && bf.focused(ui) == st.restore {
+	if !disabled && st.restore != 0 && bf.focused(ui) == st.restore {
 		ui.state.focused = area_id(x, st.caret.row)
 	}
 	st.restore = 0
@@ -113,9 +142,15 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 	pad := f32(0) if read_only else th.space.sm
 	width -= p.left + p.right + 2 * pad + 1.5
 	x.selection = core.fade(th.colors.accent, 0.35)
-	x.line = {clip = true, font_size = s.font_size, mono = s.mono, bold = s.bold}
+	x.line = {
+		clip      = true,
+		font_size = resolved.font_size,
+		fg        = resolved.fg,
+		mono      = resolved.mono,
+		bold      = resolved.bold,
+	}
 	m := para_metrics(&ui.font, &x.line)
-	cw, _ := bft.measure(&ui.font, "0", s.font_size, s.bold, s.mono)
+	cw, _ := bft.measure(&ui.font, "0", resolved.font_size, resolved.bold, resolved.mono)
 	gutter_width := f32(0)
 	if gutter {
 		digits := 1
@@ -126,17 +161,20 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 	for &line, i in lines {
 		row := bf.Style{align = .Stretch, padding = bf.xy(pad, 1), focus = core.CLEAR}
 		if gutter do row.direction = .Row
-		if !s.disabled {
+		if !disabled {
 			row.id, row.focusable = area_id(x, i), i == st.caret.row
 			row.user, row.on_event = x, area_event
 		}
 		container := bf.div(box, row)
-		if gutter do bf.label(container, fmt.aprintf("%d", i+1, allocator = bf.frame_allocator(ui)), {width = gutter_width, text_align = .End, padding = {right = th.space.sm}, fg = th.colors.muted, mono = s.mono, font_size = s.font_size})
+		if gutter do bf.label(container, fmt.aprintf("%d", i+1, allocator = bf.frame_allocator(ui)), {width = gutter_width, text_align = .End, padding = {right = th.space.sm}, fg = th.colors.muted, bold = resolved.bold, mono = resolved.mono, font_size = resolved.font_size})
 		content := container
 		if gutter do content = bf.div(container, {direction = .Column, align = .Stretch, grow = 1, shrink = 1})
 		value := edit.value(&line)
-		spans := ([]Editor_Span)(nil)
-		if highlight != nil do spans = highlight(highlight_user, i, value)
+		spans: []Editor_Span
+		if highlight != nil {
+			spans = editor_normalize_spans(highlight(highlight_user, i, value), value, bf.frame_allocator(ui))
+		}
+		span_idx := 0
 		start := 0
 		for {
 			end := len(value)
@@ -144,34 +182,46 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 				_, n := para_break(&m, value[start:], width)
 				end = start + n
 			}
-			if len(spans) == 0 {
-				el := bf.label(content, value[start:end] if end > start else " ", x.line)
-				append(&x.runs, Text_Run{x, el, i, start, end})
-			} else {
-				at := start
-				for span in spans {
-					lo, hi := max(start, span.start), min(end, span.end)
-					if hi <= lo do continue
-					if at < lo {
-						el := bf.label(content, value[at:lo], x.line)
-						append(&x.runs, Text_Run{x, el, i, at, lo})
-					}
-					st := x.line; st.fg = span.color
-					el := bf.label(content, value[lo:hi], st)
-					append(&x.runs, Text_Run{x, el, i, lo, hi})
-					at = hi
-				}
-				if at < end {
-					el := bf.label(content, value[at:end], x.line)
-					append(&x.runs, Text_Run{x, el, i, at, end})
-				}
+			for span_idx < len(spans) && spans[span_idx].end <= start {
+				span_idx += 1
 			}
+			el: bf.Element
+			if end <= start || span_idx >= len(spans) || spans[span_idx].start >= end {
+				el = bf.label(content, value[start:end] if end > start else " ", x.line)
+			} else {
+				// Zero-gap row owns the paint hook; piece labels inherit metrics and fallback fg and do not shrink.
+				row_style := bf.Style{
+					direction = .Row,
+					gap       = 0,
+					clip      = true,
+					font_size = x.line.font_size,
+					mono      = x.line.mono,
+					bold      = x.line.bold,
+					fg        = x.line.fg,
+				}
+				el = bf.div(content, row_style)
+				at := start
+				for span_idx < len(spans) {
+					span := spans[span_idx]
+					if span.start >= end do break
+					lo, hi := max(start, span.start), min(end, span.end)
+					if at < lo do bf.label(el, value[at:lo], x.line)
+					st := x.line
+					if span.color != {} do st.fg = span.color
+					bf.label(el, value[lo:hi], st)
+					at = hi
+					if span.end > end do break
+					span_idx += 1
+				}
+				if at < end do bf.label(el, value[at:end], x.line)
+			}
+			append(&x.runs, Text_Run{x, el, i, start, end})
 			if end >= len(value) do break
 			start = end
 		}
 	}
 	// Install paint hooks only after the run array has stopped growing.
-	if !s.disabled && bf.focused(ui) == area_id(x, st.caret.row) {
+	if !disabled && bf.focused(ui) == area_id(x, st.caret.row) {
 		for &run in x.runs {
 			item := &ui.items[run.el.index].style
 			item.user, item.paint = &run, area_paint
@@ -209,7 +259,7 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 	x := cast(^Area_View)user
 	st := x.state
 	para_measure(c, &st.measured)
-	if !st.reveal || x.read_only do return
+	if !st.reveal || x.read_only || x.disabled do return
 	st.reveal = false
 	sc := bf.kept(c.ui, bf.sub(x.id, core.Part.Body), bf.Scroll)
 	if sc == nil do return
@@ -308,6 +358,8 @@ selectable_paragraph :: proc(parent: bf.Element, th: core.Theme, id: u64, value:
 	st, lines := x.state, x.lines
 	if ev.kind == .Down || ev.kind == .Move {
 		if x.changed || !bf.captured(x.ui, id) do return false
+		if ev.kind == .Down do st.dragging = true
+		if !st.dragging do return false
 		for run, i in x.runs {
 			b := bf.bounds(run.el)
 			if ev.y < b.y+b.h || i == len(x.runs)-1 {

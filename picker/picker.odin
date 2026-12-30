@@ -3,9 +3,9 @@ package picker
 import "base:runtime"
 import bf "bifrost:."
 import "bifrost:edit"
-import ui ".."
 import "../controls"
 import "../core"
+import "../overlays"
 import "core:strings"
 
 Entry :: struct { name, path: string, is_dir: bool, size: i64 }
@@ -25,14 +25,26 @@ Shortcut :: struct { label, path: string }
 // Result.path is temp-allocated. Clone it inside the callback to retain it.
 Result :: struct { path: string, accepted: bool }
 
+// Path_Policy configures path rules for a custom Lister. Set user when the lister and policy need different state.
+// Strings returned by parent and join may be borrowed for the call or allocated in context.temp_allocator.
+Path_Policy :: struct {
+	user: rawptr, // defaults to the lister user at init
+	direct: bool,
+	parent: proc(user: rawptr, path: string) -> string,
+	join: proc(user: rawptr, dir, name: string) -> string,
+	valid_name: proc(user: rawptr, name: string) -> bool,
+}
+
 Picker :: struct {
 	allocator: runtime.Allocator,
 	lister: Lister,
+	path_policy: Path_Policy,
 	id: u64,
 	mode: Mode,
 	open: bool,
 	was_open: bool,
 	pending: bool,
+	checking_file: bool,
 	token, generation: u64,
 	active_generation: u64,
 	path: edit.Edit,
@@ -143,16 +155,35 @@ Picker :: struct {
 	if p.mode != .Open_File do return true
 	if selected >= 0 && selected < len(p.entries) && !p.entries[selected].is_dir do return true
 	name := edit.value(&p.filename)
-	return open_match(p, name) != nil
+	return open_match(p, name) != nil || can_check_file(p, name)
 }
 
 @(private) choose_enabled :: proc(p: ^Picker) -> bool {
 	return choose_enabled_at(p, source_index(p, p.selected))
 }
 
-init :: proc(p: ^Picker, id: u64, lister := os_lister, allocator := context.allocator) {
+@(private) picker_valid_filename :: proc(p: ^Picker, name: string) -> bool {
+	if p.path_policy.valid_name != nil do return p.path_policy.valid_name(p.path_policy.user, name)
+	return valid_filename(name)
+}
+
+@(private) picker_path_join :: proc(p: ^Picker, dir, name: string, allocator: runtime.Allocator) -> string {
+	if p.path_policy.join != nil do return p.path_policy.join(p.path_policy.user, dir, name)
+	return path_join(dir, name, allocator)
+}
+
+@(private) picker_parent_path :: proc(p: ^Picker, path: string) -> string {
+	if p.path_policy.parent != nil {
+		parent := p.path_policy.parent(p.path_policy.user, path)
+		return path if parent == "" else parent
+	}
+	return parent_path(path)
+}
+
+init :: proc(p: ^Picker, id: u64, lister := os_lister, allocator := context.allocator, path_policy := Path_Policy{}) {
 	assert(id != 0)
-	p.allocator, p.id, p.lister = allocator, id, lister
+	p.allocator, p.id, p.lister, p.path_policy = allocator, id, lister, path_policy
+	if p.path_policy.user == nil do p.path_policy.user = lister.user
 	p.search.bytes.allocator = allocator
 	p.history_index = -1
 	clear_selection_tracking(p)
@@ -213,7 +244,7 @@ open :: proc(p: ^Picker, path: string, mode := Mode.Directory, filter: []string 
 close :: proc(p: ^Picker) {
 	p.open, p.was_open = false, false
 	if p.pending && p.lister.cancel != nil do p.lister.cancel(p.lister.user, p.token)
-	p.pending, p.listing_error = false, false
+	p.pending, p.listing_error, p.checking_file = false, false, false
 	clear_selection_tracking(p)
 	p.generation += 1
 	owned_options_destroy(p)
@@ -226,6 +257,16 @@ poll :: proc(p: ^Picker) {
 	if !done do return
 	p.pending = false
 	if !p.open || p.active_generation != p.generation { result_destroy(r, p.allocator); return }
+	if p.checking_file {
+		p.checking_file = false
+		a := p.allocator
+		defer result_destroy(r, a)
+		name := edit.value(&p.filename)
+		if !can_check_file(p, name) || r.path != picker_path_join(p, p.current_dir, name, context.temp_allocator) do return
+		if r.error != "" { set_error(p, r.error); return }
+		accept_path(p, r.path)
+		return
+	}
 	retire(&p.retired, p.allocator, &p.entries)
 	retire(&p.retired_errors, p.allocator, &p.error)
 	p.entries, p.error, p.selected, p.truncated = r.entries, r.error, -1, r.truncated
@@ -244,6 +285,7 @@ request :: proc(p: ^Picker) {
 	p.generation += 1
 	if p.pending && p.lister.cancel != nil do p.lister.cancel(p.lister.user, p.token)
 	p.pending, p.selected, p.truncated, p.listing_error = false, -1, false, false
+	p.checking_file = false
 	clear_selection_tracking(p)
 	p.view_dirty = true
 	retire(&p.retired_errors, p.allocator, &p.error)
@@ -308,7 +350,10 @@ choose :: proc(p: ^Picker) {
 			if entry == nil do entry = open_match(p, name)
 			if entry == nil {
 				if name == "" { set_error(p, "Enter a file name"); return }
-				if !valid_filename(name) { set_error(p, "Enter a valid file name"); return }
+				if !picker_valid_filename(p, name) { set_error(p, "Enter a valid file name"); return }
+				when ODIN_OS != .JS {
+					if can_check_file(p, name) { check_file(p, path, name); return }
+				}
 				set_error(p, "Choose an existing file")
 				return
 			}
@@ -317,13 +362,18 @@ choose :: proc(p: ^Picker) {
 			path = entry.path
 		} else {
 			if name == "" { set_error(p, "Enter a file name"); return }
-			if !valid_filename(name) { set_error(p, "Enter a valid file name"); return }
+			if !picker_valid_filename(p, name) { set_error(p, "Enter a valid file name"); return }
 			if has_folder_collision(p, name) { set_error(p, "A folder with that name already exists"); return }
-			joined := path_join(path, name, context.temp_allocator)
+			joined := picker_path_join(p, path, name, context.temp_allocator)
+			if joined == "" { set_error(p, "Cannot build the save path"); return }
 			if p.lister.start == os_lister.start && is_dir(joined) { set_error(p, "A folder with that name already exists"); return }
 			path = joined
 		}
 	}
+	accept_path(p, path)
+}
+
+@(private) accept_path :: proc(p: ^Picker, path: string) {
 	result_path, _ := strings.clone(path, context.temp_allocator)
 	callback, callback_user := p.on_result, p.user
 	close(p)
@@ -372,7 +422,9 @@ choose :: proc(p: ^Picker) {
 		return false
 	}
 	if return_focus != 0 do p.return_focus = return_focus
-	return true
+	// Completing a background filename check can close the picker.
+	poll(p)
+	return p.open
 }
 
 on_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
@@ -389,41 +441,37 @@ on_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
 	return false
 }
 
-view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Style{}, return_focus: u64 = 0, title := "Choose a location", list_height: f32 = 260) {
+view :: proc(parent: bf.Element, p: ^Picker, th: core.Theme, style := bf.Style{}, return_focus: u64 = 0, title := "Choose a location", list_height: f32 = 260) {
 	if !begin_view(parent, p, return_focus) {
 		if p.was_open do cancel_and_report(p)
 		p.was_open = false
 		return
 	}
 	p.was_open = true
-	poll(p)
 	dialog_width := min(f32(720), max(parent.ui.viewport.w - 2 * th.space.xl, 1))
 	dialog_title := title if title != "" else "Choose a location"
 	sheet_style := card_style_hook(parent.ui, p, style)
-	body, footer, visible := ui.dialog(parent.ui, th, p.id, &p.open, dialog_title, ui.Sheet{size = dialog_width, style = sheet_style})
+	body, footer, visible := overlays.dialog(parent.ui, th, p.id, &p.open, dialog_title, overlays.Sheet{size = dialog_width, style = sheet_style})
 	if !visible do return
 	browser_contents(body, footer, p, th, default_list_height(parent.ui.viewport.h, list_height))
 }
 
 // card_view embeds the picker in a modal the caller owns. title "" keeps "Choose a location";
 // list_height defaults to 260. Pass zero to fill the available height in a bounded card.
-card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Style{}, return_focus: u64 = 0, title := "", list_height: f32 = 260) {
+card_view :: proc(parent: bf.Element, p: ^Picker, th: core.Theme, style := bf.Style{}, return_focus: u64 = 0, title := "", list_height: f32 = 260) {
 	if !begin_view(parent, p, return_focus) do return
-	poll(p)
 	card_style := card_style_hook(parent.ui, p, style)
 	card_style.id, card_style.focusable = p.id, true
 	card_title := title if title != "" else "Choose a location"
-	body, footer := ui.modal_card(parent, th, p.id, card_title, style = card_style)
+	body, footer := overlays.modal_card(parent, th, p.id, card_title, style = card_style)
 	browser_contents(body, footer, p, th, default_list_height(parent.ui.viewport.h, list_height))
 }
 
 @(private) card_style_hook :: proc(gui: ^bf.UI, p: ^Picker, style: bf.Style) -> bf.Style {
 	s := style
 	ctx := bf.frame_new(gui, Card_Ctx)
-	ctx^ = {p, style, gui}
-	s.user, s.on_event = ctx, card_event
-	if style.paint != nil do s.paint = card_paint
-	if style.on_click != nil do s.on_click = card_click
+	ctx^ = {p, gui}
+	core.hook(gui, &s, ctx, on_event = card_event)
 	return s
 }
 
@@ -440,26 +488,14 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 	return on_event(p, id, ev)
 }
 
-@(private) Card_Ctx :: struct { picker: ^Picker, style: bf.Style, ui: ^bf.UI }
+@(private) Card_Ctx :: struct { picker: ^Picker, ui: ^bf.UI }
 
 @(private) card_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
 	c := cast(^Card_Ctx)user
 	if ev.kind == .Key_Down && ev.key == .Escape {
 		if on_event(c.picker, id, ev) do return true
 	}
-	if keyboard_shortcut(c.picker, c.ui, ev) do return true
-	if on_event(c.picker, id, ev) do return true
-	return c.style.on_event != nil && c.style.on_event(c.style.user, id, ev)
-}
-
-@(private) card_paint :: proc(canvas: bf.Canvas, user: rawptr) {
-	c := cast(^Card_Ctx)user
-	c.style.paint(canvas, c.style.user)
-}
-
-@(private) card_click :: proc(user: rawptr, id: u64) {
-	c := cast(^Card_Ctx)user
-	c.style.on_click(c.style.user, id)
+	return keyboard_shortcut(c.picker, c.ui, ev) || on_event(c.picker, id, ev)
 }
 
 @(private) filename_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
@@ -506,9 +542,43 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: ui.Theme, style := bf.Styl
 	return parts[:]
 }
 
+@(private) crumb_join :: proc(path: string, parts: []string, index: int, allocator: runtime.Allocator) -> string {
+	sep := "\\" if strings.contains(path, "\\") else "/"
+	selected := parts[:index+1]
+	last := selected[0][len(selected[0]) - 1]
+	if last == '/' || last == '\\' {
+		rest, _ := strings.join(selected[1:], sep, allocator)
+		joined, _ := strings.concatenate({selected[0], rest}, allocator)
+		return joined
+	}
+	joined, _ := strings.join(selected, sep, allocator)
+	return joined
+}
+
+@(private) crumb_matches_parent :: proc(p: ^Picker, path: string, parts: []string) -> bool {
+	if len(parts) <= 1 do return true
+	if crumb_join(path, parts, len(parts) - 1, context.temp_allocator) != path do return false
+	cur := path
+	for i := len(parts) - 1; i > 0; i -= 1 {
+		want := crumb_join(path, parts, i - 1, context.temp_allocator)
+		if picker_parent_path(p, cur) != want do return false
+		cur = want
+	}
+	root := parts[0]
+	return picker_parent_path(p, root) == root
+}
+
+@(private) picker_crumb_parts :: proc(p: ^Picker, path: string, allocator: runtime.Allocator) -> []string {
+	parts := path_parts(path, allocator)
+	if p.path_policy.parent == nil || len(parts) <= 1 do return parts
+	if crumb_matches_parent(p, path, parts) do return parts
+	parts[0] = path
+	return parts[:1]
+}
+
 Nav_Ctx :: struct { picker: ^Picker, index: int }
 // generation guards queued activations and renders that outlive the listing they were built from.
-Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation: u64 }
+Row_Ctx :: struct { picker: ^Picker, theme: core.Theme, visible: []int, generation: u64 }
 @(private) Footer_Ctx :: struct { picker: ^Picker, generation: u64, ui: ^bf.UI }
 @(private) Shortcut_Ctx :: struct { using nav: Nav_Ctx, generation: u64 }
 
@@ -516,7 +586,7 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation
 	p := cast(^Picker)user
 	if !p.open do return
 	path := current_path(p)
-	parent := parent_path(path)
+	parent := picker_parent_path(p, path)
 	if parent != path do navigate(p, parent)
 }
 
@@ -545,17 +615,11 @@ Row_Ctx :: struct { picker: ^Picker, theme: ui.Theme, visible: []int, generation
 	p := cast(^Picker)user
 	if !p.open do return
 	path := current_path(p)
-	parts := path_parts(path, context.temp_allocator)
+	parts := picker_crumb_parts(p, path, context.temp_allocator)
 	if p.crumb < 0 || p.crumb >= len(parts) do return
-	sep := "\\" if strings.contains(path, "\\") else "/"
-	selected := parts[:p.crumb+1]
-	joined: string
-	last := selected[0][len(selected[0]) - 1]
-	if last == '/' || last == '\\' {
-		rest, _ := strings.join(selected[1:], sep, context.temp_allocator)
-		joined, _ = strings.concatenate({selected[0], rest}, context.temp_allocator)
-	} else { joined, _ = strings.join(selected, sep, context.temp_allocator) }
-	navigate(p, joined)
+	target := path if p.path_policy.parent != nil && len(parts) == 1 && parts[0] == path else crumb_join(path, parts, p.crumb, context.temp_allocator)
+	if p.path_policy.parent != nil && target == path do return
+	navigate(p, target)
 }
 
 @(private) row_source :: proc(ctx: ^Row_Ctx, index: int) -> int {

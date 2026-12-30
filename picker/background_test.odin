@@ -1,6 +1,7 @@
 #+build !js
 package picker
 
+import "base:runtime"
 import "core:os"
 import "core:strings"
 import "core:sync"
@@ -18,6 +19,90 @@ bg_test_wake :: proc() {
 	bg_test_wake_count += 1
 	sync.cond_signal(&bg_test_wake_cond)
 	sync.mutex_unlock(&bg_test_wake_mutex)
+}
+
+@(private)
+Background_Wake_Context :: struct {
+	mutex: sync.Mutex,
+	cond:  sync.Cond,
+	count: u64,
+}
+
+@(private)
+bg_test_wake_context :: proc(user: rawptr) {
+	ctx := cast(^Background_Wake_Context)user
+	sync.mutex_lock(&ctx.mutex)
+	ctx.count += 1
+	sync.cond_signal(&ctx.cond)
+	sync.mutex_unlock(&ctx.mutex)
+}
+
+@(private)
+bg_wait_wake_context :: proc(ctx: ^Background_Wake_Context, timeout := 5 * time.Second) -> bool {
+	start := time.tick_now()
+	sync.mutex_lock(&ctx.mutex)
+	defer sync.mutex_unlock(&ctx.mutex)
+	for ctx.count == 0 {
+		elapsed := time.tick_since(start)
+		if elapsed >= timeout do return false
+		_ = sync.cond_wait_with_timeout(&ctx.cond, &ctx.mutex, timeout - elapsed)
+	}
+	return true
+}
+
+@(private)
+Background_Test_Scan_Context :: struct {
+	calls: u64,
+}
+
+@(private)
+bg_test_scan_context :: proc(user: rawptr, dir: string, allocator: runtime.Allocator, show_hidden: bool) -> List_Result {
+	_ = show_hidden
+	ctx := cast(^Background_Test_Scan_Context)user
+	ctx.calls += 1
+	path, err := strings.clone(dir, allocator)
+	if err != nil do return {}
+	return {path = path}
+}
+
+@(test)
+background_instances_wake_their_own_contexts :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", "bifrost-picker-wake-*", context.temp_allocator)
+	if !testing.expect_value(t, err, os.ERROR_NONE) do return
+	defer os.remove_all(dir)
+
+	wake_a: Background_Wake_Context
+	wake_b: Background_Wake_Context
+	scan_a: Background_Test_Scan_Context
+	scan_b: Background_Test_Scan_Context
+	bg_a: Background_Lister
+	if !testing.expect(t, background_init_with_wake(&bg_a, bg_test_wake_context, &wake_a, bg_test_scan_context, &scan_a)) do return
+	defer background_destroy(&bg_a)
+	bg_b: Background_Lister
+	if !testing.expect(t, background_init_with_wake(&bg_b, bg_test_wake_context, &wake_b, bg_test_scan_context, &scan_b)) do return
+	defer background_destroy(&bg_b)
+
+	l_a := background_lister(&bg_a)
+	l_b := background_lister(&bg_b)
+	token_a, ok_a := l_a.start(l_a.user, dir, context.allocator, false)
+	token_b, ok_b := l_b.start(l_b.user, dir, context.allocator, false)
+	if !testing.expect(t, ok_a && ok_b) do return
+
+	testing.expect(t, bg_wait_wake_context(&wake_a), "first wake callback ran")
+	testing.expect(t, bg_wait_wake_context(&wake_b), "second wake callback ran")
+	res_a, done_a := l_a.poll(l_a.user, token_a)
+	res_b, done_b := l_b.poll(l_b.user, token_b)
+	defer result_destroy(res_a, context.allocator)
+	defer result_destroy(res_b, context.allocator)
+	testing.expect(t, done_a && done_b, "both listers published their scans")
+	testing.expect(t, scan_a.calls == 1 && scan_b.calls == 1, "scan users stayed with their listers")
+	sync.mutex_lock(&wake_a.mutex)
+	wake_count_a := wake_a.count
+	sync.mutex_unlock(&wake_a.mutex)
+	sync.mutex_lock(&wake_b.mutex)
+	wake_count_b := wake_b.count
+	sync.mutex_unlock(&wake_b.mutex)
+	testing.expect(t, wake_count_a == 1 && wake_count_b == 1, "wake users stayed with their listers")
 }
 
 @(private)
@@ -207,4 +292,55 @@ background_shutdown_with_pending :: proc(t: ^testing.T) {
 
 	_, ok := l.start(l.user, root, context.allocator, false)
 	testing.expect(t, !ok, "stopped lister rejects new scans")
+}
+
+@(test)
+truncated_file_lookup_respects_backend_filters_and_edits :: proc(t: ^testing.T) {
+	sync.mutex_guard(&bg_test_serial)
+	dir, err := os.make_directory_temp("", "bifrost-picker-lookup-*", context.temp_allocator)
+	if !testing.expect_value(t, err, os.ERROR_NONE) do return
+	defer os.remove_all(dir)
+
+	worker: Background_Lister
+	if !testing.expect(t, background_init(&worker, bg_test_wake)) do return
+	defer background_destroy(&worker)
+	p: Picker
+	init(&p, 91, background_lister(&worker))
+	defer destroy(&p)
+	log: Result_Log
+	open(&p, dir, .Open_File, {".txt"}, user = &log, on_result = record_result)
+	if !testing.expect(t, bg_wait_picker(&p)) do return
+	// Simulate a truncated snapshot that predates the new file.
+	p.truncated = true
+	bg_write_file(t, dir, "extra.txt")
+	for name in ([]string{"../extra.txt", ".secret.txt", "other.bin"}) {
+		set_filename(&p, name)
+		testing.expect(t, !choose_enabled(&p))
+	}
+	set_filename(&p, "extra.txt")
+	choose(&p)
+	testing.expect(t, p.pending && p.checking_file)
+	set_filename(&p, "missing.txt")
+	testing.expect(t, bg_wait_picker(&p))
+	testing.expect(t, !log.called && p.open)
+	choose(&p)
+	testing.expect(t, bg_wait_picker(&p))
+	testing.expect(t, !log.called && p.error != "")
+	set_filename(&p, "extra.txt")
+	choose(&p)
+	testing.expect(t, bg_wait_picker(&p))
+	testing.expect(t, log.accepted && !p.open)
+
+	// A virtual backend owns its namespace even when the same path exists on disk.
+	m: Mock
+	virtual: Picker
+	init(&virtual, 92, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&virtual)
+	open(&virtual, dir, .Open_File, direct_path = true)
+	m.ready_token, m.result.truncated = virtual.token, true
+	poll(&virtual)
+	set_filename(&virtual, "extra.txt")
+	testing.expect(t, !choose_enabled(&virtual))
+	choose(&virtual)
+	testing.expect(t, virtual.open && virtual.error != "")
 }

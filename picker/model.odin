@@ -3,6 +3,7 @@ package picker
 import "base:runtime"
 import bf "bifrost:."
 import "bifrost:edit"
+import "../overlays"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -162,28 +163,6 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 	return false
 }
 
-@(private) name_contains_fold :: proc(name, query: string) -> bool {
-	if len(query) == 0 do return true
-	if len(query) > len(name) do return false
-	for start := 0; start <= len(name) - len(query); start += 1 {
-		matched := true
-		for j in 0 ..< len(query) {
-			a, b := name[start + j], query[j]
-			if a >= 'A' && a <= 'Z' do a += 'a' - 'A'
-			if b >= 'A' && b <= 'Z' do b += 'a' - 'A'
-			if a != b { matched = false; break }
-		}
-		if matched do return true
-	}
-	return false
-}
-
-@(private) row_matches :: proc(p: ^Picker, e: Entry, query: string) -> bool {
-	if !filtered(p, e) do return false
-	if len(query) == 0 do return true
-	return name_contains_fold(e.name, query)
-}
-
 @(private) compare_entry_index :: proc(ia, ib: int, user_data: rawptr) -> bool {
 	p := cast(^Picker)user_data
 	a, b := p.entries[ia], p.entries[ib]
@@ -286,8 +265,10 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 		buf := &p.view_bufs[next_slot]
 		if buf.allocator.procedure == nil do buf.allocator = p.allocator
 		clear(buf)
+		f: overlays.Fold_Needle
+		overlays.fold_set(&f, query)
 		for e, i in p.entries {
-			if row_matches(p, e, query) do append(buf, i)
+			if filtered(p, e) && (len(query) == 0 || overlays.fold_contains(e.name, &f)) do append(buf, i)
 		}
 		if p.sort != .Default {
 			slice.sort_by_with_data(buf[:], compare_entry_index, p)

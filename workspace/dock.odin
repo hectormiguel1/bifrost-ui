@@ -62,7 +62,12 @@ dock_tabs :: proc(
 	active_keys: ^[2]string, state: ^Dock_State, o: Dock_Options,
 ) -> bf.Element {
 	ui, c := parent.ui, th.colors
-	bar := bf.div(parent, {direction = .Row, align = .Stretch, height = core.control_height(th), gap = th.space.xs, bg = c.surface, clip = true})
+	bar_style := bf.Style{direction = .Row, align = .Stretch, height = core.control_height(th), gap = th.space.xs, bg = c.surface, clip = true}
+	if root == 0 {
+		bar_style = core.style_merge(bar_style, o.style)
+		bar_style.id = id
+	}
+	bar := bf.div(parent, bar_style)
 	for doc in documents {
 		if doc.pane != pane do continue
 		selected := active_key != nil && active_key^ == doc.key
@@ -270,24 +275,32 @@ dock_key_for_id :: proc(documents: []Dock_Document, id, target: u64) -> string {
 
 @(private)
 dock_reorder :: proc(documents: []Dock_Document, key: string, pane: int, before_key: string) {
-	from := -1
-	for doc, i in documents do if doc.key == key { from = i; break }
+	from := dock_doc_index(documents, key)
 	if from < 0 do return
 	if documents[from].pane == pane && before_key == key do return
 	moving := documents[from]
 	moving.pane = pane
-	for i in from ..< len(documents) - 1 do documents[i] = documents[i + 1]
-	to := len(documents) - 1
-	if before_key != "" {
-		for doc, i in documents[:to] {
-			if doc.key == before_key { to = i; break }
+	n := len(documents) - 1
+	for i in from ..< n do documents[i] = documents[i + 1]
+	to := -1
+	first_unpinned, last_pinned, pane_end := -1, -1, n
+	for doc, i in documents[:n] {
+		if doc.pane != pane do continue
+		pane_end = i + 1
+		if doc.pinned {
+			last_pinned = i
+		} else if first_unpinned < 0 {
+			first_unpinned = i
 		}
-	} else {
-		for doc, i in documents[:to] {
-			if doc.pane == pane do to = i + 1
-		}
+		if before_key != "" && to < 0 && doc.key == before_key do to = i
 	}
-	for i := len(documents) - 1; i > to; i -= 1 do documents[i] = documents[i - 1]
+	if to < 0 do to = pane_end
+	if moving.pinned {
+		if first_unpinned >= 0 && to > first_unpinned do to = first_unpinned
+	} else if last_pinned >= 0 && to <= last_pinned {
+		to = last_pinned + 1
+	}
+	for i := n; i > to; i -= 1 do documents[i] = documents[i - 1]
 	documents[to] = moving
 }
 

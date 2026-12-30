@@ -39,6 +39,8 @@ Run `build/widget-gallery --capture build/shots` to save a 1440 × 900 PNG of ea
 
 Run `tools/web.sh check` to check the browser target or `tools/web.sh build` to regenerate the [GitHub Pages site](docs/index.html) with the pinned SDK. Run `node tools/test-web.mjs` to check the module, sidebar navigation and theme switch. GitHub Pages publishes the checked-in `docs/` directory on `next`. Regenerate and commit the browser assets when the views or renderer change.
 
+For release checks, initialize submodules in a clean checkout, build the site, run the smoke test and check `git diff --exit-code -- docs`. Serve the repository root over localhost and open [the browser input test](tools/test-browser.html). It dispatches DOM events at two canvas sizes, checks widget state and forces a second run on WebGL 2. Check the reported preferred backend before counting WebGPU as tested. This test covers committed input events only. It does not exercise a native IME.
+
 Both versions call the same [gallery view](examples/gallery/main.odin). The [browser host](examples/gallery/web_js.odin) passes pointer, keyboard and text events to Bifröst. The file picker uses an in-memory project. It cannot read or change files on your computer.
 
 ## Quick start
@@ -126,7 +128,7 @@ To deliver results from a worker, copy the mounted widget's `target` on the UI t
   <img src="docs/figures/stack@2x.png" width="100%" alt="Your Odin application calls ui, picker and viewport, which build on Bifröst through -collection:bifrost=vendor/bifrost. Optional Weave tasks handle background I/O and async Lister jobs.">
 </picture>
 
-The root `ui` package gives you all the [widget families](#widgets) through one import. In a file that only builds a tree, you can import `data "bifrost_ui:data"` and call `data.tree_view`. Both imports use the same theme, selection and row callback types. Import [`picker`](picker/README.md) for file dialogs or [`viewport`](viewport/README.md) for mesh rendering, camera controls and picking. A custom `picker.Lister` can run directory scans in the background with [Weave](https://github.com/hectormiguel1/weave).
+The root `ui` package gives you all the [widget families](#widgets) through one import. In a file that only builds a tree, you can import `data "bifrost_ui:data"` and call `data.tree_view`. Both imports use the same theme, selection and row callback types. Import [`picker`](picker/README.md) for file dialogs or [`viewport`](viewport/README.md) for mesh rendering, camera controls and picking. The optional [Weave example](picker/README.md#weave-example) scans virtual folders in the background and drops stale results.
 
 ## Themes and style overrides
 
@@ -227,9 +229,17 @@ By default, widgets remember scroll positions, open panels and tree expansion by
 
 The [Assets page](examples/gallery/assets.odin) shows how to draw thumbnails without uploading textures. Set `Asset_Grid.count` and `Asset_Grid.render` to build the visible tiles. Pass `Image_Viewer.paint` to draw the selected item on a canvas that follows zoom and pan. For GPU textures, use `Asset_Grid.images` and `Image_Viewer.image`. These hold one-based image IDs. The host must bind the matching textures and keep them alive until the GPU finishes drawing. See [Vulkan image bindings](https://github.com/hectormiguel1/bifrost/blob/next/docs/embedding.md#external-images) or the [WebGPU and Metal guides](https://github.com/hectormiguel1/bifrost/blob/next/docs/renderers.md).
 
+Automatic asset columns use the grid's measured width minus padding. A width change requests another frame. Specify `columns` to fix the count. Disabling the grid also disables interactive descendants. Home and the viewer’s **100%** button reset zoom and pan to show the top left at natural size.
+
+For `reorderable_list`, increment `revision` whenever a different sequence replaces the current one at the same length. A count or revision change cancels an active drag. Keep column widths in stable storage during a resize. Replacing that storage ends the drag.
+
 Use `data_grid` when each cell has its own editor. Supply a `Grid.cell` callback that returns the corresponding `^edit.Edit` and keep those editors alive through input dispatch. To let users drag column boundaries, supply one `Grid.widths` entry per column. Otherwise leave the slice empty. For a hierarchy with extra columns, give `tree_table` the nodes in preorder with a depth for each node.
 
+For an editable grid that can reorder, supply one unique `Grid.row_keys` value per row. Increment `projection` when replacing or reordering rows. The grid follows the selected key when present and cancels pending focus from the previous projection. Omit keys for positional identity.
+
 To share an action between a menu and a keyboard shortcut, create a registry with `commands_new` each frame. Register the same action pointer with `commands_add` for each binding. Pass the registry to `menu_bar` and build the editor inside `commands_scope`. A shortcut for the current scope takes precedence over an `.All` binding. To show a shortcut in the menu, register a `.Menu` binding for the action. Keep the actions and their callback data alive until the next frame.
+
+Call `commands_validate(registry)` during setup or in tests to find missing IDs, duplicate IDs on distinct actions, or duplicate bindings in a scope. It returns the first conflict and its indices. A disabled scoped action still takes precedence and leaves the shortcut inactive.
 
 Use `workbench_view` for a list and an inspector. Pass the available width and height, two tab labels and a pointer to the selected tab index. At 760 logical units and above, both slots in `page` are available. Below that width, build only the populated slot. Set `narrow_w` to change the breakpoint and `side_w` to size the sidebar.
 
@@ -291,11 +301,17 @@ For larger views, [mount a widget model](https://github.com/hectormiguel1/bifros
 
 ## Text and input
 
+To preserve tags across unmounts, pass `Tag_Input.tags` a pointer to a dynamic string array. Allocate each starting tag with the array allocator. Removal frees that tag. Free the remaining strings and the array after the field retires.
+
+For persistent multi-select choices, pass aligned unique `Multi_Select.keys` and a pointer to the caller’s dynamic `picked_keys` array. Filtering keeps hidden selections. The callback receives the current option index. Without matching keys, the widget tracks positions locally.
+
 `password_field` masks the displayed characters and blocks copy and cut. Your editor still holds the original text.
 
 `markdown_view` supports headings up to level three, unordered lists, bold and inline code. `diff_view` shows one virtualized column. Supply context, added and removed lines in display order. To compare two columns, build a separate view for each side.
 
 `code_editor` adds line numbers and undo history to the same line array used by `text_area`. Highlight callbacks return UTF-8 byte ranges within a line. Each history entry stores a copy of the document and selection. Set `Code_Editor.history_limit` to cap the number of entries in each direction. The default is 100.
+
+When reloading text into the same array, increment `Code_Editor.document_generation` and rebuild before dispatching more input. Replacement clears history, selection, scrolling and active drags. Keep the generation stable for ordinary edits, wrapping and theme changes.
 
 Use `paragraph` for wrapped prose, `paragraph_clamped` for a short preview, and `selectable_paragraph` for text the reader can select and copy. A fixed width or a stretched column with a known width lets text wrap on the first frame. When the width depends on layout, the widget measures it during paint and requests another frame.
 
@@ -351,6 +367,8 @@ ui.timed_toast(root.ui, th, bf.sub(app.id, "saved"), &app.saved, "Saved", 2 * ti
 A pending tooltip or a visible timed toast requests frames until its timer expires. If the host schedules its own wakeups, use `tooltip`, `toast` and `spinner` to control timing from the application loop.
 
 ## Contributing
+
+See [release verification](tools/release-evidence.md) for native and browser checks. The [asset workflow](examples/asset_workflow/) combines asset browsing, a Weave worker, progress and cancellation with a CPU preview and an editable inspector.
 
 [Hector R.](https://github.com/hectormiguel1) designed the widget library and directed its development. Language models generated the code with his engineering feedback and review.
 

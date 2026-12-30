@@ -187,3 +187,262 @@ dock_nudge_moves_in_direction_and_respects_pinned_section :: proc(t: ^testing.T)
 	testing.expect_value(t, docs[0].key, "pinned")
 	testing.expect_value(t, docs[1].key, "b")
 }
+
+@(private = "file")
+dock_pane_keys :: proc(docs: []Dock_Document, pane: int, buf: []string) -> []string {
+	n := 0
+	for doc in docs {
+		if doc.pane != pane do continue
+		buf[n] = doc.key
+		n += 1
+	}
+	return buf[:n]
+}
+
+@(private = "file")
+expect_keys :: proc(t: ^testing.T, docs: []Dock_Document, pane: int, expected: []string) {
+	buf: [8]string
+	actual := dock_pane_keys(docs, pane, buf[:])
+	testing.expect_value(t, len(actual), len(expected))
+	if len(actual) != len(expected) do return
+	for key, i in expected {
+		testing.expect_value(t, actual[i], key)
+	}
+}
+
+@(test)
+dock_reorder_clamps_pinned_and_uses_destination_pane_only :: proc(t: ^testing.T) {
+	docs := []Dock_Document{
+		{key = "p1_a", pane = 1, pinned = true},
+		{key = "p0_pin1", pane = 0, pinned = true},
+		{key = "p1_b", pane = 1},
+		{key = "p0_u1", pane = 0},
+		{key = "p0_u2", pane = 0},
+	}
+
+	dock_reorder(docs, "p0_pin1", 0, "p0_pin1")
+	expect_keys(t, docs, 0, {"p0_pin1", "p0_u1", "p0_u2"})
+	expect_keys(t, docs, 1, {"p1_a", "p1_b"})
+
+	// Pinned move before an unpinned target clamps at or before the first unpinned doc.
+	dock_reorder(docs, "p0_pin1", 0, "p0_u2")
+	expect_keys(t, docs, 0, {"p0_pin1", "p0_u1", "p0_u2"})
+	expect_keys(t, docs, 1, {"p1_a", "p1_b"})
+
+	// Unpinned move before a pinned target clamps after the last pinned doc.
+	dock_reorder(docs, "p0_u2", 0, "p0_pin1")
+	expect_keys(t, docs, 0, {"p0_pin1", "p0_u2", "p0_u1"})
+	expect_keys(t, docs, 1, {"p1_a", "p1_b"})
+
+	// before_key from another pane is ignored within destination pane only.
+	dock_reorder(docs, "p0_pin1", 0, "p1_b")
+	expect_keys(t, docs, 0, {"p0_pin1", "p0_u2", "p0_u1"})
+	expect_keys(t, docs, 1, {"p1_a", "p1_b"})
+
+	// Cross-pane pinned move past unpinned clamps at first unpinned in destination pane.
+	dock_reorder(docs, "p0_pin1", 1, "")
+	expect_keys(t, docs, 0, {"p0_u2", "p0_u1"})
+	expect_keys(t, docs, 1, {"p1_a", "p0_pin1", "p1_b"})
+
+	// Cross-pane unpinned move before pinned clamps after last pinned in destination pane.
+	dock_reorder(docs, "p0_u1", 1, "p1_a")
+	expect_keys(t, docs, 0, {"p0_u2"})
+	expect_keys(t, docs, 1, {"p1_a", "p0_pin1", "p0_u1", "p1_b"})
+}
+
+@(private = "file")
+dock_drag_tab :: proc(gui: ^bf.UI, root: u64, docs: []Dock_Document, active: ^[2]string, from_pane: int, key: string, target_x: f32) {
+	build :: proc(gui: ^bf.UI, root: u64, docs: []Dock_Document, active: ^[2]string) {
+		dock_area(test_page(gui), core.dark_theme(), root, docs, active, nil)
+		bf.finish(gui)
+	}
+	build(gui, root, docs, active)
+	tab_id := bf.sub(bf.sub(bf.sub(root, core.Part.Item, u64(from_pane)), core.Part.Item), key)
+	from := testutil.rect_of(gui, tab_id)
+	start_x, start_y := from.x + 4, from.y + from.h / 2
+	testutil.point(gui, .Down, start_x, start_y)
+	build(gui, root, docs, active)
+	testutil.point(gui, .Move, target_x, start_y)
+	build(gui, root, docs, active)
+	testutil.point(gui, .Up, target_x, start_y)
+}
+
+@(test)
+dock_area_pointer_drag_respects_pinned_sections_across_and_within_panes :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	docs := []Dock_Document{
+		{key = "p0", title = "P0", pane = 0, pinned = true},
+		{key = "u0", title = "U0", pane = 0},
+		{key = "p1", title = "P1", pane = 1, pinned = true},
+		{key = "u1", title = "U1", pane = 1},
+	}
+	active := [2]string{"p0", "p1"}
+	root := u64(94)
+	dock_area(test_page(&gui), core.dark_theme(), root, docs, &active, nil)
+	bf.finish(&gui)
+
+	// Cross-pane: drag pinned p0 past unpinned u1 in pane 1.
+	u1_rect := testutil.rect_of(&gui, bf.sub(bf.sub(bf.sub(root, core.Part.Item, 1), core.Part.Item), "u1"))
+	dock_drag_tab(&gui, root, docs, &active, 0, "p0", u1_rect.x + u1_rect.w - 2)
+	expect_keys(t, docs, 0, {"u0"})
+	expect_keys(t, docs, 1, {"p1", "p0", "u1"})
+	testing.expect_value(t, active[0], "u0")
+	testing.expect_value(t, active[1], "p0")
+
+	// Cross-pane: drag unpinned u0 onto left half of pinned p1 in pane 1.
+	dock_area(test_page(&gui), core.dark_theme(), root, docs, &active, nil)
+	bf.finish(&gui)
+	p1_rect := testutil.rect_of(&gui, bf.sub(bf.sub(bf.sub(root, core.Part.Item, 1), core.Part.Item), "p1"))
+	dock_drag_tab(&gui, root, docs, &active, 0, "u0", p1_rect.x + 2)
+	expect_keys(t, docs, 0, {})
+	expect_keys(t, docs, 1, {"p1", "p0", "u0", "u1"})
+	testing.expect_value(t, active[0], "")
+	testing.expect_value(t, active[1], "u0")
+
+	// Within-pane: drag unpinned u1 onto left half of pinned p1.
+	dock_area(test_page(&gui), core.dark_theme(), root, docs, &active, nil)
+	bf.finish(&gui)
+	p1_rect = testutil.rect_of(&gui, bf.sub(bf.sub(bf.sub(root, core.Part.Item, 1), core.Part.Item), "p1"))
+	dock_drag_tab(&gui, root, docs, &active, 1, "u1", p1_rect.x + 2)
+	expect_keys(t, docs, 1, {"p1", "p0", "u1", "u0"})
+	testing.expect_value(t, active[1], "u1")
+
+	// Within-pane: drag pinned p1 past unpinned u0.
+	dock_area(test_page(&gui), core.dark_theme(), root, docs, &active, nil)
+	bf.finish(&gui)
+	u0_rect := testutil.rect_of(&gui, bf.sub(bf.sub(bf.sub(root, core.Part.Item, 1), core.Part.Item), "u0"))
+	dock_drag_tab(&gui, root, docs, &active, 1, "p1", u0_rect.x + u0_rect.w - 2)
+	expect_keys(t, docs, 1, {"p0", "p1", "u1", "u0"})
+	testing.expect_value(t, active[1], "p1")
+}
+
+@(private = "file")
+Dock_Bar_Probe :: struct {
+	changes:     Dock_Test_Changes,
+	bg_clicks:   int,
+	behind_hits: int,
+}
+
+@(private = "file")
+build_styled_tabs :: proc(gui: ^bf.UI, id: u64, docs: []Dock_Document, active: ^string, probe: ^Dock_Bar_Probe, disabled: bool) -> bf.Element {
+	page := test_page(gui, 520, 120)
+	stack := bf.div(page, {width = 500, height = 40, gap = -40})
+	bf.div(stack, {
+		id       = bf.sub(id, "behind"),
+		width    = 500,
+		height   = 40,
+		user     = probe,
+		on_click = proc(user: rawptr, _: u64) { (cast(^Dock_Bar_Probe)user).behind_hits += 1 },
+	})
+	bar := document_tabs(stack, core.dark_theme(), id, docs, 0, active, {
+		on_change = dock_test_change,
+		user      = &probe.changes,
+		style     = {
+			id           = 99999,
+			width        = 500,
+			bg           = bf.rgb(0x112233),
+			border       = bf.rgb(0x445566),
+			border_width = 2,
+			radius       = core.SQUARE,
+			padding      = bf.xy(6, 2),
+			disabled     = disabled,
+			user         = probe,
+			on_click     = proc(user: rawptr, _: u64) { (cast(^Dock_Bar_Probe)user).bg_clicks += 1 },
+		},
+	})
+	bf.finish(gui)
+	return bar
+}
+
+@(test)
+document_tabs_merges_style_blocks_disabled_and_reenables :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	th := core.dark_theme()
+	docs := []Dock_Document{
+		{key = "a", title = "A", pane = 0, pinned = true},
+		{key = "b", title = "B", pane = 0},
+		{key = "c", title = "C", pane = 0},
+	}
+	active := "a"
+	id := u64(95)
+	probe := Dock_Bar_Probe{}
+	tab_b := bf.sub(bf.sub(id, core.Part.Item), "b")
+	pin_c := bf.sub(bf.sub(id, core.Part.Action), bf.sub(bf.sub(id, core.Part.Item), "c"))
+	close_b := bf.sub(bf.sub(id, core.Part.Close), "b")
+
+	// Enabled: options.style merges onto outer bar while retaining internal ids.
+	bar := build_styled_tabs(&gui, id, docs, &active, &probe, false)
+	testing.expect(t, !testutil.has(&gui, 99999), "internal id wins over style.id")
+	testing.expect(t, testutil.has(&gui, id), "bar uses caller id")
+	bs := gui.items[bar.index].style
+	testing.expect_value(t, bs.bg, bf.rgb(0x112233))
+	testing.expect_value(t, bs.border, bf.rgb(0x445566))
+	testing.expect_value(t, bs.border_width, f32(2))
+	testing.expect_value(t, bs.radius, f32(0))
+	testing.expect_value(t, bs.padding, bf.xy(6, 2))
+	bar_rect := testutil.rect_of(&gui, id)
+	testutil.click_at(&gui, bar_rect.x + bar_rect.w - 8, bar_rect.y + bar_rect.h / 2)
+	testing.expect_value(t, probe.bg_clicks, 1)
+	testing.expect_value(t, probe.behind_hits, 0)
+	testing.expect(t, bf.focus(&gui, tab_b))
+
+	// Disabled: children inherit disabled and ignore clicks, drag/release, and keys.
+	bar = build_styled_tabs(&gui, id, docs, &active, &probe, true)
+	testing.expect(t, gui.items[bar.index].style.disabled)
+	testing.expect(t, gui.items[gui.indices[tab_b]].style.disabled)
+	testing.expect(t, gui.items[gui.indices[pin_c]].style.disabled)
+	testing.expect(t, gui.items[gui.indices[close_b]].style.disabled)
+	testing.expect_value(t, bf.focused(&gui), u64(0))
+	testing.expect(t, !bf.focus(&gui, tab_b))
+
+	probe.bg_clicks = 0
+	probe.changes = {}
+	tab_b_rect := testutil.rect_of(&gui, tab_b)
+	testutil.click_at(&gui, tab_b_rect.x + 4, tab_b_rect.y + tab_b_rect.h / 2)
+	testutil.click(&gui, pin_c)
+	testutil.click(&gui, close_b)
+	bar_rect = testutil.rect_of(&gui, id)
+	bg_x, bg_y := bar_rect.x + bar_rect.w - 8, bar_rect.y + bar_rect.h / 2
+	testutil.point(&gui, .Down, bg_x, bg_y)
+	testutil.point(&gui, .Move, bg_x - 40, bg_y)
+	testutil.point(&gui, .Up, bg_x - 40, bg_y)
+	testutil.key(&gui, .Right)
+	testutil.key(&gui, .Delete)
+	testing.expect_value(t, active, "a")
+	testing.expect_value(t, docs[1].pinned, false)
+	testing.expect_value(t, docs[2].pinned, false)
+	testing.expect_value(t, probe.changes.pinned, "")
+	testing.expect_value(t, probe.changes.closed, "")
+	testing.expect_value(t, probe.bg_clicks, 0)
+	testing.expect_value(t, probe.behind_hits, 0)
+
+	// Re-enabled: select, pin (with ordering), and close work again.
+	build_styled_tabs(&gui, id, docs, &active, &probe, false)
+	tab_b_rect = testutil.rect_of(&gui, tab_b)
+	testutil.click_at(&gui, tab_b_rect.x + 4, tab_b_rect.y + tab_b_rect.h / 2)
+	testing.expect_value(t, active, "b")
+	testing.expect(t, !docs[1].pinned)
+	build_styled_tabs(&gui, id, docs, &active, &probe, false)
+	testutil.click(&gui, pin_c)
+	testing.expect_value(t, probe.changes.pinned, "c")
+	expect_keys(t, docs, 0, {"a", "c", "b"})
+	testing.expect(t, docs[1].pinned)
+	build_styled_tabs(&gui, id, docs, &active, &probe, false)
+	testutil.click(&gui, close_b)
+	testing.expect_value(t, probe.changes.closed, "b")
+
+	// dock_area keeps o.style on its outer container instead of inner tab bars.
+	area_docs := []Dock_Document{{key = "x", title = "X", pane = 0}, {key = "y", title = "Y", pane = 1}}
+	area_active := [2]string{"x", "y"}
+	dock_area(test_page(&gui), th, 96, area_docs, &area_active, nil, nil, {
+		style = {id = 99998, border = bf.rgb(0x445566), border_width = 2, radius = th.radii.medium},
+	})
+	bf.finish(&gui)
+	testing.expect(t, testutil.has(&gui, 99998), "dock_area keeps outer style.id semantics")
+	box_style := gui.items[gui.indices[99998]].style
+	testing.expect_value(t, box_style.border_width, f32(2))
+	testing.expect(t, !testutil.has(&gui, bf.sub(96, core.Part.Item, 0)), "inner dock_area tab bar stays un-merged")
+	testing.expect(t, !testutil.has(&gui, bf.sub(96, core.Part.Item, 1)), "second dock_area tab bar stays un-merged")
+}

@@ -2,11 +2,15 @@
 package picker
 
 import "core:testing"
+import "core:fmt"
+import "core:mem"
+import "core:time"
 import "core:strings"
 import "base:runtime"
 import bf "bifrost:."
 import "core:os"
-import ui ".."
+import "../core"
+import "../overlays"
 import "bifrost:edit"
 import "bifrost:input"
 
@@ -52,11 +56,10 @@ async_navigation_filter_and_stale_result :: proc(t: ^testing.T) {
 	owned_path, _ := strings.clone("/other", p.allocator)
 	m.result = {path = owned_path, entries = make([]Entry, 3, p.allocator)}
 	m.result.truncated = true
-	m.ready_token = p.token
 	m.result.entries[0] = owned_entry(p.allocator, "child", "/root/child", true)
 	m.result.entries[1] = owned_entry(p.allocator, "a.dat", "/root/a.dat", false)
 	m.result.entries[2] = owned_entry(p.allocator, "a.txt", "/root/a.txt", false)
-	poll(&p)
+	land_listing(&m, &p)
 	testing.expect_value(t, len(p.entries), 3)
 	testing.expect(t, p.truncated, "truncated lister result reaches picker")
 	testing.expect(t, filtered(&p, p.entries[0]), "folders remain visible")
@@ -68,9 +71,8 @@ async_navigation_filter_and_stale_result :: proc(t: ^testing.T) {
 	p.active_generation = old - 1
 	owned_path, _ = strings.clone("/root/child", p.allocator)
 	m.result = {path = owned_path, entries = make([]Entry, 1, p.allocator)}
-	m.ready_token = p.token
 	m.result.entries[0] = owned_entry(p.allocator, "stale", "/root/child/stale", false)
-	poll(&p)
+	land_listing(&m, &p)
 	testing.expect_value(t, len(p.entries), 0)
 	_ = first
 }
@@ -119,8 +121,8 @@ roots_and_breadcrumb_click_navigation :: proc(t: ^testing.T) {
 	defer destroy(&p)
 	open(&p, leaf, .Directory)
 	set_error(&p, "stale error")
-	page := ui.layers(bf.begin(&gui, 1000, 600))
-	card_view(page, &p, ui.dark_theme())
+	page := overlays.layers(bf.begin(&gui, 1000, 600))
+	card_view(page, &p, core.dark_theme())
 	bf.finish(&gui)
 	found := false
 	target: bf.Rect
@@ -199,6 +201,22 @@ start_path_resolution_and_standard_places :: proc(t: ^testing.T) {
 }
 
 @(test)
+direct_path_keeps_missing_absolute_folder :: proc(t: ^testing.T) {
+	m: Mock
+	p: Picker
+	init(&p, 47, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
+	defer destroy(&p)
+	path := "/bundle/virtual-only/levels"
+	shortcuts := [1]Shortcut{{"Home", "/fallback"}}
+	open(&p, path, .Save_File, shortcuts = shortcuts[:], direct_path = true)
+	testing.expect_value(t, m.next, u64(1))
+	testing.expect_value(t, m.dir, path)
+	testing.expect_value(t, edit.value(&p.path), path)
+	testing.expect_value(t, edit.value(&p.filename), "")
+	testing.expect(t, len(p.history) == 1 && p.history[0] == path, "direct open records the original path as first history entry")
+}
+
+@(test)
 card_escape_cancels_and_choose_callback_can_reopen :: proc(t: ^testing.T) {
 	m: Mock
 	p: Picker
@@ -209,8 +227,8 @@ card_escape_cancels_and_choose_callback_can_reopen :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui), "UI init") do testing.fail_now(t)
 	defer bf.destroy(&gui)
-	root := ui.layers(bf.begin(&gui, 640, 480))
-	card_view(root, &p, ui.dark_theme())
+	root := overlays.layers(bf.begin(&gui, 640, 480))
+	card_view(root, &p, core.dark_theme())
 	_ = bf.finish(&gui)
 	_ = bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 1))
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Escape})
@@ -255,25 +273,17 @@ escape_dispatch_closes_dialog :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui), "UI init") do testing.fail_now(t)
 	defer bf.destroy(&gui)
-	root := ui.layers(bf.begin(&gui, 640, 480))
-	view(root, &p, ui.dark_theme())
-	_ = bf.finish(&gui)
+	keyboard_frame(&gui, &p)
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Escape})
 	testing.expect(t, !p.open, "Escape closes the picker")
-	root = ui.layers(bf.begin(&gui, 640, 480))
-	view(root, &p, ui.dark_theme())
-	_ = bf.finish(&gui)
+	keyboard_frame(&gui, &p)
 	testing.expect(t, log.called && !log.accepted, "Escape reports cancellation")
 	open(&p, "/", .Directory, user = &log, on_result = record_result)
 	token = p.token
-	root = ui.layers(bf.begin(&gui, 640, 480))
-	view(root, &p, ui.dark_theme())
-	_ = bf.finish(&gui)
+	keyboard_frame(&gui, &p)
 	for kind in ([]input.Kind{.Move, .Down, .Up}) do bf.dispatch(&gui, {kind = kind, x = 1, y = 1})
 	testing.expect(t, !p.open, "scrim dismisses picker")
-	root = ui.layers(bf.begin(&gui, 640, 480))
-	view(root, &p, ui.dark_theme())
-	_ = bf.finish(&gui)
+	keyboard_frame(&gui, &p)
 	testing.expect(t, m.cancelled == token && log.called && !log.accepted, "scrim closes and cancels pending request")
 }
 
@@ -322,9 +332,7 @@ dispatch_enters_folder_and_navigates_parent :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui), "UI init") do testing.fail_now(t)
 	defer bf.destroy(&gui)
-	root := ui.layers(bf.begin(&gui, 640, 480))
-	view(root, &p, ui.dark_theme())
-	_ = bf.finish(&gui)
+	keyboard_frame(&gui, &p)
 	list_id := bf.sub(p.id, Picker_Part.List)
 	bf.focus(&gui, list_id)
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Down})
@@ -343,8 +351,7 @@ double_click_folder_activation_navigates_once :: proc(t: ^testing.T) {
 	init(&p, 57, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
 	defer destroy(&p)
 	open(&p, "/root", .Directory)
-	m.ready_token = p.token
-	poll(&p)
+	land_listing(&m, &p)
 	p.entries = make([]Entry, 1, p.allocator)
 	p.entries[0] = owned_entry(p.allocator, "child", "/root/child", true)
 	ctx := Row_Ctx{picker = &p, visible = []int{0}, generation = p.generation}
@@ -428,20 +435,55 @@ hidden_files_only_truncate_when_included :: proc(t: ^testing.T) {
 	dir, err := os.make_directory_temp("", "bifrost-picker-cap-*", context.temp_allocator)
 	if !testing.expect_value(t, err, os.ERROR_NONE) do return
 	defer os.remove_all(dir)
-	for _ in 0 ..< MAX_ENTRIES + 1 {
-		file, file_err := os.create_temp_file(dir, ".hidden-*")
-		if !testing.expect_value(t, file_err, os.ERROR_NONE) do return
-		os.close(file)
+	for i in 0 ..< MAX_ENTRIES - 1 {
+		bg_write_file(t, dir, fmt.tprintf(".hidden-%d", i))
 	}
-	for show in ([2]bool{false, true}) {
-		token, ok := os_start(nil, dir, context.allocator, show)
-		if !testing.expect(t, ok, "OS listing starts") do return
-		r, _ := os_poll(nil, token)
-		defer result_destroy(r, context.allocator)
-		testing.expect_value(t, r.error, "")
-		testing.expect_value(t, r.truncated, show)
-		testing.expect_value(t, len(r.entries), MAX_ENTRIES if show else 0)
+	p: Picker
+	init(&p, 95)
+	defer destroy(&p)
+	log: Result_Log
+	open(&p, dir, .Open_File, user = &log, on_result = record_result)
+	poll(&p)
+	testing.expect(t, !p.truncated && len(p.entries) == 0)
+	toggle_hidden(&p)
+	poll(&p)
+	for n in MAX_ENTRIES-1 ..= MAX_ENTRIES {
+		testing.expect_value(t, len(p.entries), n)
+		testing.expect(t, !p.truncated)
+		bg_write_file(t, dir, fmt.tprintf(".hidden-%d", n))
+		refresh(&p)
+		poll(&p)
 	}
+	testing.expect_value(t, p.error, "")
+	testing.expect(t, p.truncated)
+	testing.expect_value(t, len(p.entries), MAX_ENTRIES)
+	// Filesystem order varies. Find a name that was omitted from this snapshot.
+	shown := make(map[string]bool, context.temp_allocator)
+	for e in p.entries do shown[e.name] = true
+	if os.get_env("GALLERY_BENCH", context.temp_allocator) != "" {
+		track: mem.Tracking_Allocator
+		mem.tracking_allocator_init(&track, context.allocator)
+		defer mem.tracking_allocator_destroy(&track)
+		allocator := mem.tracking_allocator(&track)
+		start := time.tick_now()
+		token, ok := os_start(nil, dir, allocator, true)
+		if !testing.expect(t, ok) do return
+		listing, _ := os_poll(nil, token)
+		elapsed := time.tick_diff(start, time.tick_now())
+		fmt.printfln("PICKER,visible=%d,scan_ns=%d,owned_peak_bytes=%d", len(listing.entries), time.duration_nanoseconds(elapsed), track.peak_memory_allocated)
+		result_destroy(listing, allocator)
+		testing.expect_value(t, len(track.allocation_map), 0)
+	}
+	for i in 0 ..< MAX_ENTRIES + 1 {
+		name := fmt.tprintf(".hidden-%d", i)
+		if shown[name] do continue
+		set_filename(&p, name)
+		testing.expect(t, choose_enabled(&p))
+		choose(&p)
+		testing.expect(t, log.accepted && !p.open)
+		return
+	}
+	testing.expect(t, false, "Expected one omitted file")
 }
 
 @(test)
@@ -457,8 +499,7 @@ identity_rows_handle_activation_and_callback_navigation :: proc(t: ^testing.T) {
 	row_activate(&ctx, 0)
 	testing.expect_value(t, p.selected, -1)
 
-	m.ready_token = p.token
-	poll(&p)
+	land_listing(&m, &p)
 	p.entries = make([]Entry, 3, p.allocator)
 	p.entries[0] = owned_entry(p.allocator, "one.txt", "/one.txt", false)
 	p.entries[1] = owned_entry(p.allocator, "child", "/child", true)
@@ -480,8 +521,7 @@ identity_rows_handle_activation_and_callback_navigation :: proc(t: ^testing.T) {
 	testing.expect_value(t, m.dir, "/child")
 	testing.expect_value(t, p.selected, -1)
 
-	m.ready_token = p.token
-	poll(&p)
+	land_listing(&m, &p)
 	p.entries = make([]Entry, 1, p.allocator)
 	p.entries[0] = owned_entry(p.allocator, "two.dat", "/child/two.dat", false)
 	ctx = Row_Ctx{picker = &p, generation = p.generation} // navigate bumped the generation
@@ -548,8 +588,8 @@ card_callbacks_use_caller_data :: proc(t: ^testing.T) {
 	if !testing.expect(t, bf.init(&gui)) do return
 	defer bf.destroy(&gui)
 	calls: [3]int
-	root := ui.layers(bf.begin(&gui, 640, 480))
-	card_view(root, &p, ui.dark_theme(), {
+	root := overlays.layers(bf.begin(&gui, 640, 480))
+	card_view(root, &p, core.dark_theme(), {
 		user = &calls,
 		paint = proc(_: bf.Canvas, user: rawptr) { (cast(^[3]int)user)[0] += 1 },
 		on_click = proc(user: rawptr, _: u64) { (cast(^[3]int)user)[1] += 1 },
@@ -583,10 +623,10 @@ dismiss_ignores_queued_click_and_restores_focus_once :: proc(t: ^testing.T) {
 			s.calls += 1
 			if s.reopen do open(s.picker, "/", shortcuts = {{"New shortcut", "/tmp"}})
 		})
-		root := ui.layers(bf.begin(&gui, 640, 480))
+		root := overlays.layers(bf.begin(&gui, 640, 480))
 		bf.button(root, 7, "Return")
 		bf.button(root, 8, "Other")
-		card_view(root, &p, ui.dark_theme(), return_focus = 7)
+		card_view(root, &p, core.dark_theme(), return_focus = 7)
 		_ = bf.finish(&gui)
 		_ = bf.focus(&gui, p.id)
 		bf.dispatch(&gui, {kind = .Key_Down, key = .Escape})
@@ -604,10 +644,10 @@ dismiss_ignores_queued_click_and_restores_focus_once :: proc(t: ^testing.T) {
 
 		if reopen do continue
 		for id in ([2]u64{7, 8}) {
-			root = ui.layers(bf.begin(&gui, 640, 480))
+			root = overlays.layers(bf.begin(&gui, 640, 480))
 			bf.button(root, 7, "Return")
 			bf.button(root, 8, "Other")
-			card_view(root, &p, ui.dark_theme(), return_focus = 7)
+			card_view(root, &p, core.dark_theme(), return_focus = 7)
 			_ = bf.finish(&gui)
 			testing.expect_value(t, bf.focused(&gui), id)
 			_ = bf.focus(&gui, 8)
@@ -633,7 +673,7 @@ filename_enter_opens_the_typed_file_after_row_selection :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
 	defer bf.destroy(&gui)
-	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	card_view(overlays.layers(bf.begin(&gui, 800, 600)), &p, core.dark_theme())
 	bf.finish(&gui)
 	p.selected = 0
 	testing.expect(t, bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 2)))
@@ -657,24 +697,24 @@ card_title_list_height_and_stale_row_activation :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
 	defer bf.destroy(&gui)
-	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme(), title = "Pick folder", list_height = 120)
+	card_view(overlays.layers(bf.begin(&gui, 800, 600)), &p, core.dark_theme(), title = "Pick folder", list_height = 120)
 	bf.finish(&gui)
 	titled := false
 	for item in gui.items do if item.value == "Pick folder" do titled = true
 	testing.expect(t, titled, "custom card title is built")
 	list := bf.bounds({&gui, gui.indices[bf.sub(p.id, Picker_Part.List)]})
 	testing.expect_value(t, list.h, f32(120))
-	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme(), title = "Pick folder", list_height = 120)
+	card_view(overlays.layers(bf.begin(&gui, 800, 600)), &p, core.dark_theme(), title = "Pick folder", list_height = 120)
 	bf.finish(&gui)
 	testing.expect(t, gui.layout_cache.replaying, "unchanged file row should replay")
 
 
 	// A queued activation from a superseded listing must not navigate.
 	poll(&p)
-	stale := Row_Ctx{&p, ui.dark_theme(), []int{0}, p.generation - 1}
+	stale := Row_Ctx{&p, core.dark_theme(), []int{0}, p.generation - 1}
 	row_activate(&stale, 0)
 	testing.expect_value(t, m.dir, "/root")
-	current := Row_Ctx{&p, ui.dark_theme(), []int{0}, p.generation}
+	current := Row_Ctx{&p, core.dark_theme(), []int{0}, p.generation}
 	p.pending = true
 	testing.expect_value(t, row_source(&current, 0), -1)
 	row_activate(&current, 0)
@@ -697,15 +737,14 @@ enter_in_filename_is_ignored_while_listing_is_pending :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
 	defer bf.destroy(&gui)
-	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	card_view(overlays.layers(bf.begin(&gui, 800, 600)), &p, core.dark_theme())
 	bf.finish(&gui)
 	testing.expect(t, p.pending, "listing is still pending")
 	testing.expect(t, bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 2)))
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Enter})
 	testing.expect(t, p.open && !result.called, "Enter while pending keeps the picker open")
 	m.result = {path = strings.clone("/root", p.allocator)}
-	m.ready_token = p.token
-	poll(&p)
+	land_listing(&m, &p)
 	choose(&p)
 	testing.expect(t, result.accepted, "choose works once the listing lands")
 }
@@ -724,13 +763,13 @@ down_in_path_focuses_list :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui)) do testing.fail_now(t)
 	defer bf.destroy(&gui)
-	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	card_view(overlays.layers(bf.begin(&gui, 800, 600)), &p, core.dark_theme())
 	bf.finish(&gui)
 	testing.expect(t, bf.focus(&gui, bf.sub(p.id, Picker_Part.Item, 1)))
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Down})
 	testing.expect_value(t, bf.focused(&gui), bf.sub(p.id, Picker_Part.List))
 	testing.expect_value(t, p.selected, 0)
-	card_view(ui.layers(bf.begin(&gui, 800, 600)), &p, ui.dark_theme())
+	card_view(overlays.layers(bf.begin(&gui, 800, 600)), &p, core.dark_theme())
 	bf.finish(&gui)
 	testing.expect_value(t, bf.focused(&gui), bf.sub(p.id, Picker_Part.List))
 }

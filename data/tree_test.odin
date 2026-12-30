@@ -2,6 +2,7 @@
 package data
 
 import bf "bifrost:."
+import "bifrost:input"
 import "core:testing"
 import "../controls"
 import "../core"
@@ -415,6 +416,70 @@ list_view_takes_the_theme_row_for_a_bad_row_height :: proc(t: ^testing.T) {
 	}
 	build(&gui)
 	testing.expect(t, testutil.shown(&gui, "row") > 0)
+}
+
+// The same keyboard walk through tree_view and a multi-column tree_table.
+// Right opens, Right steps to the first child, Left returns, Enter toggles.
+@(test)
+tree_view_matches_multi_column_tree_table_on_keyboard :: proc(t: ^testing.T) {
+	gv := testutil.test_ui(t)
+	defer bf.destroy(&gv)
+	gt := testutil.test_ui(t)
+	defer bf.destroy(&gt)
+	open_v, open_t := [7]bool{}, [7]bool{}
+	cursor_v, cursor_t := 0, 0
+	State :: struct {
+		open: ^[7]bool,
+		node: int,
+		calls: int,
+		saw: bool,
+	}
+	st := State{open = &open_v, node = -1}
+	view_act :: proc(user: rawptr, node: int) {
+		s := cast(^State)user
+		s.node = node
+		s.calls += 1
+		s.saw = s.open[node] // the callback sees the expansion it caused
+	}
+	columns := [2]Column{{title = "Name"}, {title = "Kind", width = 90}}
+	view_build :: proc(gv: ^bf.UI, open: []bool, cursor: ^int, st: ^State) {
+		tree_view(test_page(gv), core.dark_theme(), 1, nodes[:], Tree{
+			height = 224, expanded = open, cursor = cursor, user = st, activate = view_act,
+		})
+		bf.finish(gv)
+	}
+	table_build :: proc(gt: ^bf.UI, open: []bool, cursor: ^int, columns: []Column) {
+		tree_table(test_page(gt), core.dark_theme(), 520, nodes[:], open, cursor, 112, {}, columns, nil, nil)
+		bf.finish(gt)
+	}
+	view_build(&gv, open_v[:], &cursor_v, &st)
+	table_build(&gt, open_t[:], &cursor_t, columns[:])
+	testing.expect(t, bf.focus(&gv, 1))
+	testing.expect(t, bf.focus(&gt, 520))
+	testing.expect(t, testutil.shown(&gt, "Kind") > 0, "multi-column tree table draws its headers")
+
+	Step :: struct {
+		key:  input.Key,
+		node: int,
+		open: [7]bool,
+	}
+	steps := []Step{
+		{.Right, 0, {0 = true}}, // Right opens Root
+		{.Right, 1, {0 = true}}, // Right steps into A
+		{.Left, 0, {0 = true}}, // Left returns to Root
+		{.Enter, 0, {}}, // Enter closes Root and activates it
+	}
+	for s, i in steps {
+		testutil.key(&gv, s.key)
+		view_build(&gv, open_v[:], &cursor_v, &st)
+		testutil.key(&gt, s.key)
+		table_build(&gt, open_t[:], &cursor_t, columns[:])
+		testing.expectf(t, cursor_v == s.node && open_v == s.open, "view step %d: want node %d open %v, got %d %v", i, s.node, s.open, cursor_v, open_v)
+		testing.expectf(t, cursor_t == s.node && open_t == s.open, "table step %d: want node %d open %v, got %d %v", i, s.node, s.open, cursor_t, open_t)
+		testing.expectf(t, cursor_v == cursor_t && open_v == open_t, "step %d: view and table diverge", i)
+		testing.expectf(t, st.calls == (1 if i == 3 else 0), "step %d: view activations %d", i, st.calls)
+	}
+	testing.expect(t, st.node == 0 && st.saw == open_v[0], "view callback sees the post-toggle flag once")
 }
 
 @(test)

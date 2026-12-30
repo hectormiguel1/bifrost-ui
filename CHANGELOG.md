@@ -2,6 +2,8 @@
 
 ## Unreleased (next)
 
+- Native file pickers stop after detecting a 4,097th visible entry. Open an omitted file by typing its exact name. The [Weave example](picker/README.md#weave-example) demonstrates background scans of virtual folders.
+
 - The [browser gallery](https://hectormiguel1.github.io/bifrost-ui/) runs the desktop gallery's Odin views in WebAssembly. It uses WebGPU with a WebGL 2 fallback.
 
 - The [desktop gallery](README.md#widget-gallery) uses SDL3 and Vulkan. It can capture each page in light and dark themes.

@@ -213,23 +213,28 @@ tables_asset_less :: proc(a, b: Tables_Asset_Row, col: int) -> bool {
 	return strings.compare(a.name, b.name) < 0
 }
 
+// Insertion-sorts row indices by one column. "No sort" and unknown columns leave order as it is.
+@(private)
+tables_sort_order :: proc(order: []int, rows: []$T, columns: []ui.Column, s: ui.Sort, less: proc(a, b: T, col: int) -> bool) {
+	if s.order == .None || s.column < 0 || s.column >= len(columns) do return
+	for i in 1 ..< len(order) {
+		key := order[i]
+		j := i - 1
+		for j >= 0 {
+			a, b := rows[order[j]], rows[key]
+			move := less(b, a, s.column) if s.order == .Ascending else less(a, b, s.column)
+			if !move do break
+			order[j + 1] = order[j]
+			j -= 1
+		}
+		order[j + 1] = key
+	}
+}
+
 @(private)
 tables_sort_assets :: proc(d: ^Tables) {
 	for i in 0 ..< TABLES_ASSET_COUNT do d.asset_order[i] = i
-	s := d.asset_sort
-	if s.order == .None || s.column < 0 || s.column >= len(TABLES_ASSET_COLUMNS) do return
-	for i in 1 ..< TABLES_ASSET_COUNT {
-		key := d.asset_order[i]
-		j := i - 1
-		for j >= 0 {
-			a, b := TABLES_ASSETS[d.asset_order[j]], TABLES_ASSETS[key]
-			move := tables_asset_less(b, a, s.column) if s.order == .Ascending else tables_asset_less(a, b, s.column)
-			if !move do break
-			d.asset_order[j + 1] = d.asset_order[j]
-			j -= 1
-		}
-		d.asset_order[j + 1] = key
-	}
+	tables_sort_order(d.asset_order[:], TABLES_ASSETS[:], TABLES_ASSET_COLUMNS[:], d.asset_sort, tables_asset_less)
 }
 
 @(private)
@@ -272,32 +277,22 @@ tables_job_less :: proc(a, b: Tables_Job_Row, col: int) -> bool {
 	return strings.compare(a.name, b.name) < 0
 }
 
+// An empty query matches every job, because tables_contains_fold accepts an empty needle.
+@(private)
+tables_job_matches :: proc(job: Tables_Job_Row, query: string) -> bool {
+	return tables_contains_fold(job.name, query) || tables_contains_fold(job.owner, query) || tables_contains_fold(job.state, query)
+}
+
 @(private)
 tables_keyed_rebuild :: proc(d: ^Tables) {
 	query := edit.value(&d.keyed_filter)
 	d.keyed_count = 0
 	for job, i in TABLES_JOBS {
-		if len(query) > 0 && !tables_contains_fold(job.name, query) &&
-		   !tables_contains_fold(job.owner, query) && !tables_contains_fold(job.state, query) {
-			continue
-		}
+		if !tables_job_matches(job, query) do continue
 		d.keyed_visible[d.keyed_count] = i
 		d.keyed_count += 1
 	}
-	s := d.keyed_sort
-	if s.order == .None || s.column < 0 || s.column >= len(TABLES_JOB_COLUMNS) do return
-	for i in 1 ..< d.keyed_count {
-		key := d.keyed_visible[i]
-		j := i - 1
-		for j >= 0 {
-			a, b := TABLES_JOBS[d.keyed_visible[j]], TABLES_JOBS[key]
-			move := tables_job_less(b, a, s.column) if s.order == .Ascending else tables_job_less(a, b, s.column)
-			if !move do break
-			d.keyed_visible[j + 1] = d.keyed_visible[j]
-			j -= 1
-		}
-		d.keyed_visible[j + 1] = key
-	}
+	tables_sort_order(d.keyed_visible[:d.keyed_count], TABLES_JOBS[:], TABLES_JOB_COLUMNS[:], d.keyed_sort, tables_job_less)
 }
 
 @(private)
@@ -389,9 +384,10 @@ tables_reorder_row :: proc(row: bf.Element, index: int, user: rawptr) {
 	bf.label(line, "Layer", {shrink = 0, fg = c.muted, font_size = d.th.font.caption})
 }
 
+// Hairline frame shared by the grids and lists. clip rounds the content to the frame.
 @(private)
-tables_note :: proc(parent: bf.Element, th: ui.Theme, text: string) {
-	bf.label(parent, text, {fg = th.colors.muted, font_size = th.font.caption})
+tables_frame :: proc(th: ui.Theme, clip := false) -> bf.Style {
+	return {border = th.colors.divider, border_width = 1, radius = th.radii.medium, clip = clip}
 }
 
 tables_init :: proc(d: ^Tables) {
@@ -449,7 +445,7 @@ tables_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Tables) {
 		user    = d,
 		height  = 196,
 	})
-	tables_note(card, th, "Click a header to sort. Failed assets carry a soft danger tint.")
+	section_note(card, th, "Click a header to sort. Failed assets carry a soft danger tint.")
 
 	card = section(left, th, "Keyed table")
 	ui.keyed_table(card, th, TABLES_KEYED_ID, ui.Table{
@@ -463,7 +459,7 @@ tables_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Tables) {
 		user    = d,
 		height  = 168,
 	}, &d.keyed_selected, tables_keyed_key, &d.keyed_filter, TABLES_KEYED_FILTER_ID)
-	tables_note(card, th, "Type to filter. The selected record keeps its key when hidden.")
+	section_note(card, th, "Type to filter. The selected record keeps its key when hidden.")
 
 	// Middle: editable cells with resizable columns and a read-only property grid.
 	card = section(middle, th, "Editable data grid")
@@ -475,18 +471,13 @@ tables_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Tables) {
 		selection = &d.grid_selection,
 		user      = d,
 		height    = 196,
-		style     = {border = th.colors.divider, border_width = 1, radius = th.radii.medium},
+		style     = tables_frame(th),
 	})
-	tables_note(card, th, "Drag header edges to resize. Tab moves between live cell editors.")
+	section_note(card, th, "Drag header edges to resize. Tab moves between live cell editors.")
 
 	card = section(middle, th, "Property grid")
-	ui.property_grid(card, th, TABLES_PROPS[:], 104, {
-		border       = th.colors.divider,
-		border_width = 1,
-		radius       = th.radii.medium,
-		clip         = true,
-	})
-	tables_note(card, th, "Grouped inspector rows. A dirty value shows an amber dot.")
+	ui.property_grid(card, th, TABLES_PROPS[:], 104, tables_frame(th, clip = true))
+	section_note(card, th, "Grouped inspector rows. A dirty value shows an amber dot.")
 
 	// Right: selectable tiles, a virtual list and a drag-reorder list.
 	card = section(right, th, "List tiles")
@@ -507,12 +498,7 @@ tables_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Tables) {
 		cursor = &d.list_cursor,
 		user   = d,
 		height = 168,
-		style  = {
-			bg           = th.colors.surface,
-			border       = th.colors.divider,
-			border_width = 1,
-			radius       = th.radii.medium,
-		},
+		style  = ui.style_merge(tables_frame(th), {bg = th.colors.surface}),
 	})
 
 	card = section(right, th, "Reorderable list")
@@ -523,11 +509,6 @@ tables_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Tables) {
 		user       = d,
 		render     = tables_reorder_row,
 		move       = tables_reorder_move,
-		style      = {
-			border       = th.colors.divider,
-			border_width = 1,
-			radius       = th.radii.medium,
-			clip         = true,
-		},
+		style      = tables_frame(th, clip = true),
 	})
 }

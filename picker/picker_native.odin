@@ -35,6 +35,37 @@ os_places :: proc(allocator: runtime.Allocator) -> []Shortcut {
 	return err == nil && info.type == .Directory
 }
 
+// Never probe the host for an entry omitted by a virtual filesystem.
+@(private) can_check_file :: proc(p: ^Picker, name: string) -> bool {
+	if !p.truncated || !picker_valid_filename(p, name) || !os_entry_visible(name, p.lister.show_hidden) do return false
+	if !filtered(p, {name = name}) do return false
+	if p.lister.start == os_start do return true
+	if p.lister.start != background_start || p.lister.user == nil do return false
+	return (^Background_Lister)(p.lister.user).scan == nil
+}
+
+@(private) check_file :: proc(p: ^Picker, dir, name: string) {
+	if p.pending do return
+	path := picker_path_join(p, dir, name, context.temp_allocator)
+	if p.lister.start == background_start {
+		retire(&p.retired_errors, p.allocator, &p.error)
+		p.token, p.pending = background_enqueue((^Background_Lister)(p.lister.user), path, p.allocator, false, true)
+		p.checking_file = p.pending
+		if !p.pending do set_error(p, "Could not check file")
+		return
+	}
+	if !regular_file(path) { set_error(p, "Choose an existing file"); return }
+	accept_path(p, path)
+}
+
+@(private)
+regular_file :: proc(path: string) -> bool {
+	info, err := os.stat(path, context.temp_allocator)
+	if err != nil do return false
+	defer os.file_info_delete(info, context.temp_allocator)
+	return info.type == .Regular
+}
+
 @(private) resolve_start :: proc(path: string, shortcuts: []Shortcut) -> string {
 	candidate := path
 	if os.exists(candidate) {
@@ -52,7 +83,7 @@ os_places :: proc(allocator: runtime.Allocator) -> []Shortcut {
 }
 
 @(private) is_direct_open :: proc(p: ^Picker, path: string, direct_path: bool) -> bool {
-	return direct_path || (p.lister.start == background_start && os.is_absolute_path(path))
+	return direct_path || p.path_policy.direct || (p.lister.start == background_start && os.is_absolute_path(path))
 }
 
 @(private) initial_filename :: proc(path: string) -> string {
@@ -82,35 +113,53 @@ os_places :: proc(allocator: runtime.Allocator) -> []Shortcut {
 	job.allocator = a
 	defer job.result.path, _ = strings.clone(dir, a)
 	token := u64(uintptr(rawptr(job)))
-	infos, read_err := os.read_all_directory_by_path(dir, a)
-	defer os.file_info_slice_delete(infos, a)
-	if read_err != nil {
+	file, open_err := os.open(dir)
+	if open_err != nil {
+		job.result.error, _ = strings.clone(os.error_string(open_err), a)
+		return token, true
+	}
+	defer os.close(file)
+	it := os.read_directory_iterator_create(file)
+	defer os.read_directory_iterator_destroy(&it)
+	entries := make([dynamic]Entry, 0, 0, a)
+	defer {
+		if job.result.entries == nil {
+			for e in entries { delete(e.name, a); delete(e.path, a) }
+		}
+		delete(entries)
+	}
+	for info in os.read_directory_iterator(&it) {
+		if _, read_err := os.read_directory_iterator_error(&it); read_err != nil do break
+		if !os_entry_visible(info.name, show_hidden) do continue
+		if len(entries) == MAX_ENTRIES {
+			job.result.truncated = true
+			break
+		}
+		// The iterator reuses its strings on the next step.
+		if _, append_err := append(&entries, Entry{}); append_err != nil {
+			job.result.error, _ = strings.clone("Out of memory", a)
+			return token, true
+		}
+		entry := &entries[len(entries)-1]
+		entry.name, err = strings.clone(info.name, a)
+		if err == nil do entry.path, err = strings.clone(info.fullpath, a)
+		if err != nil {
+			job.result.error, _ = strings.clone("Out of memory", a)
+			return token, true
+		}
+		entry.is_dir = info.type == .Directory || (info.type == .Symlink && is_dir(info.fullpath))
+		entry.size = info.size
+	}
+	if _, read_err := os.read_directory_iterator_error(&it); read_err != nil {
 		job.result.error, _ = strings.clone(os.error_string(read_err), a)
 		return token, true
 	}
-	count := 0
-	for info in infos {
-		if !os_entry_visible(info.name, show_hidden) do continue
-		if count == MAX_ENTRIES { job.result.truncated = true; break }
-		count += 1
-	}
-	if count == 0 do return token, true
-	entries, alloc_err := make([]Entry, count, a)
-	if alloc_err != nil {
+	if len(entries) == 0 do return token, true
+	job.result.entries, err = slice.clone(entries[:], a)
+	if err != nil {
 		job.result.error, _ = strings.clone("Out of memory", a)
 		return token, true
 	}
-	at := 0
-	for &info in infos {
-		if at == len(entries) do break
-		if !os_entry_visible(info.name, show_hidden) do continue
-		name, _ := strings.clone(info.name, a)
-		directory := info.type == .Directory || (info.type == .Symlink && is_dir(info.fullpath))
-		entries[at] = {name, info.fullpath, directory, info.size}
-		info.fullpath = "" // Ownership moved to entries.
-		at += 1
-	}
-	job.result.entries = entries
 	slice.sort_by(job.result.entries, proc(a, b: Entry) -> bool {
 		return a.is_dir if a.is_dir != b.is_dir else name_compare_fold(a.name, b.name) < 0
 	})

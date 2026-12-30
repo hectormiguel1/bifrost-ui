@@ -10,11 +10,16 @@ import "../core"
 import "../overlays"
 import "../testutil"
 
+// UI plus the dark theme. The caller destroys gui.
+@(private = "file")
+layout_open :: proc(t: ^testing.T) -> (gui: bf.UI, th: core.Theme) {
+	return testutil.test_ui(t), core.dark_theme()
+}
+
 @(test)
 scaffold_places_bars_sides_and_main :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	s := scaffold(test_page(&gui), th)
 	leading, actions := app_bar(s.top, th, "Title", "Subtitle")
 	controls.icon_button(leading, th, 1, .Left)
@@ -40,9 +45,8 @@ scaffold_places_bars_sides_and_main :: proc(t: ^testing.T) {
 
 @(test)
 tabs_breadcrumbs_and_pager_store_the_pick :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	labels := []string{"One", "Two", "Three"}
 	tab, rail, crumb, page_at := 0, 0, 2, 0
 	hits: testutil.Hits
@@ -97,9 +101,8 @@ tabs_breadcrumbs_and_pager_store_the_pick :: proc(t: ^testing.T) {
 
 @(test)
 expansion_tile_and_accordion_fold :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	titles := []string{"First", "Second", "Third"}
 	Out :: struct {
 		tile, section:  bf.Element,
@@ -312,26 +315,15 @@ studio_center_passes_through_and_slots_clip_when_narrow :: proc(t: ^testing.T) {
 
 @(test)
 tabs_show_dirty_dots_and_close_without_selecting :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	sel := 0
 	picks, closes := testutil.Hits{}, testutil.Hits{}
-	build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, picks, closes: ^testutil.Hits) -> []scene.Quad {
-		tab_bar(test_page(gui), th, 1, {"One", "Two"}, sel, Tabs{
-			dirty = {false, true}, user = closes, style = {on_click = testutil.hit, user = picks},
-			on_close = proc(user: rawptr, index: int) {
-				h := cast(^testutil.Hits)user
-				h.n, h.id = h.n + 1, u64(index)
-			},
-		})
-		return bf.finish(gui)
-	}
-	quads := build(&gui, th, &sel, &picks, &closes)
+	quads := dirty_tab_bar_build(&gui, th, &sel, &picks, &closes)
 	testing.expect_value(t, testutil.count_color(quads, th.colors.warning), 1)
 
 	testutil.click(&gui, bf.sub(1, core.Part.Close, 1))
-	build(&gui, th, &sel, &picks, &closes)
+	dirty_tab_bar_build(&gui, th, &sel, &picks, &closes)
 	testing.expect_value(t, closes, testutil.Hits{1, 1})
 	testing.expect_value(t, picks.n, 0)
 	testing.expect_value(t, sel, 0)
@@ -347,12 +339,33 @@ close_hit :: proc(user: rawptr, index: int) {
 	h.n, h.id = h.n + 1, u64(index)
 }
 
+@(private = "file")
+dirty_tab_bar_build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, picks, closes: ^testutil.Hits) -> []scene.Quad {
+	tab_bar(test_page(gui), th, 1, {"One", "Two"}, sel, Tabs{
+		dirty = {false, true},
+		user = closes,
+		on_close = close_hit,
+		style = {on_click = testutil.hit, user = picks},
+	})
+	return bf.finish(gui)
+}
+
+@(private = "file")
+dirty_tab_view_build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, picks, closes: ^testutil.Hits) -> []scene.Quad {
+	tab_view(test_page(gui), th, 1, {"One", "Two"}, sel, Tabs{
+		dirty = {false, true},
+		user = closes,
+		on_close = close_hit,
+		style = {on_click = testutil.hit, user = picks},
+	})
+	return bf.finish(gui)
+}
+
 // A close button gives the focus back, and Delete or Ctrl+W closes the focused tab once it has one.
 @(test)
 tab_close_keeps_the_focus_and_closes_from_the_keyboard :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	sel := 0
 	closes := testutil.Hits{}
 	build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, closes: ^testutil.Hits, on_close: bool) {
@@ -391,9 +404,8 @@ tab_close_keeps_the_focus_and_closes_from_the_keyboard :: proc(t: ^testing.T) {
 // The close button of a tab in a dialog keeps the focus inside the dialog.
 @(test)
 tab_close_in_a_dialog_keeps_the_focus :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	open, sel := true, 0
 	closes := testutil.Hits{}
 	build :: proc(gui: ^bf.UI, th: core.Theme, open: ^bool, sel: ^int, closes: ^testutil.Hits) {
@@ -418,9 +430,8 @@ tab_close_in_a_dialog_keeps_the_focus :: proc(t: ^testing.T) {
 // Disabled tabs take no pick and no close.
 @(test)
 disabled_tabs_take_no_pick_and_no_close :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	sel := 0
 	picks, closes := testutil.Hits{}, testutil.Hits{}
 	build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, picks, closes: ^testutil.Hits) {
@@ -440,22 +451,15 @@ disabled_tabs_take_no_pick_and_no_close :: proc(t: ^testing.T) {
 // tab_view takes the same options as tab_bar: dirty dots and close buttons, and on_click in its style.
 @(test)
 tab_view_shows_dirty_dots_and_closes_its_tabs :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
+	gui, th := layout_open(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	sel := 0
 	picks, closes := testutil.Hits{}, testutil.Hits{}
-	build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, picks, closes: ^testutil.Hits) -> []scene.Quad {
-		tab_view(test_page(gui), th, 1, {"One", "Two"}, sel, Tabs{
-			dirty = {false, true}, on_close = close_hit, user = closes, style = {on_click = testutil.hit, user = picks},
-		})
-		return bf.finish(gui)
-	}
-	quads := build(&gui, th, &sel, &picks, &closes)
+	quads := dirty_tab_view_build(&gui, th, &sel, &picks, &closes)
 	testing.expect_value(t, testutil.count_color(quads, th.colors.warning), 1)
 
 	testutil.click(&gui, bf.sub(1, core.Part.Close, 1))
-	build(&gui, th, &sel, &picks, &closes)
+	dirty_tab_view_build(&gui, th, &sel, &picks, &closes)
 	testing.expect_value(t, closes, testutil.Hits{1, 1})
 	testing.expect_value(t, picks.n, 0)
 	testing.expect_value(t, sel, 0)

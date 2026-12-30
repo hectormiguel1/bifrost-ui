@@ -34,6 +34,7 @@ flags=(
 if [[ "$mode" == check ]]; then
 	echo "==> check examples/gallery (js_wasm32)"
 	"$ODIN" check examples/gallery "${flags[@]}"
+	node tools/gallery-renderer.mjs --check
 	exit 0
 fi
 
@@ -52,6 +53,7 @@ echo "==> build examples/gallery (js_wasm32)"
 	-o:speed \
 	-extra-linker-flags:"-z stack-size=8388608" \
 	-out:build/gallery.wasm
+node tools/gallery-renderer.mjs --write
 
 cp "$odin_root/core/sys/wasm/js/odin.js" docs/odin.js
 cp "$odin_root/LICENSE" docs/ODIN-LICENSE
@@ -59,4 +61,4 @@ cp "$liberation_license" docs/LiberationSans-LICENSE.txt
 cp "$BIFROST_DIR/LICENSE" docs/Bifrost-LICENSE.txt
 cp "$BIFROST_DIR/webgpu/renderer.mjs" docs/webgpu.mjs
 cp build/gallery.wasm docs/gallery.wasm
-echo "==> wrote docs/gallery.wasm, docs/odin.js, docs/ODIN-LICENSE, docs/LiberationSans-LICENSE.txt, docs/Bifrost-LICENSE.txt, docs/webgpu.mjs"
+echo "==> wrote docs/gallery.wasm, docs/odin.js, docs/ODIN-LICENSE, docs/LiberationSans-LICENSE.txt, docs/Bifrost-LICENSE.txt, docs/webgpu.mjs, docs/renderer.js"

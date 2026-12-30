@@ -17,28 +17,49 @@ Asset_Grid :: struct {
 	style: bf.Style,
 }
 
-@(private) Asset_Grid_Ctx :: struct { g: Asset_Grid, th: core.Theme, id: u64, count, cols: int, tile, gap, row_h: f32 }
+@(private) Asset_Grid_Ctx :: struct { g: Asset_Grid, th: core.Theme, id: u64, state: ^Asset_Grid_State, count, cols: int, tile, gap, row_h: f32 }
 
 // Only visible thumbnail rows are built. Selection is stored in the caller's bool slice.
 asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -> bf.Element {
+	st := asset_grid_scroll(parent.ui, id)
+	s := core.style_merge({clip = true, bg = th.colors.surface, fg = th.colors.text}, g.style)
 	x := bf.frame_new(parent.ui, Asset_Grid_Ctx)
-	x.g, x.th, x.id = g, th, id
+	x.g, x.th, x.id, x.state = g, th, id, st
 	x.count = max(g.count, 0) if g.render != nil && g.count > 0 else len(g.images)
-	x.tile = g.tile if g.tile > 0 else 112
-	x.gap = g.gap if g.gap > 0 else th.space.sm
-	w := g.style.width
-	if w <= 0 { w = parent.ui.viewport.w }
+	x.tile = g.tile if g.tile > 0 && g.tile <= max(f32) else 112
+	x.gap = g.gap if g.gap > 0 && g.gap <= max(f32) else max(th.space.sm, 0)
+	w := st.width
+	if !(w > 0 && w <= max(f32)) {
+		w = s.width if s.width > 0 && s.width <= max(f32) else parent.ui.viewport.w
+	}
+	if !(w > 0 && w <= max(f32)) do w = 0
+	inner_w := max(w - s.padding.left - s.padding.right, 0)
+	if !(inner_w > 0 && inner_w <= max(f32)) do inner_w = 0
 	x.cols = g.columns
-	if x.cols < 1 { x.cols = max(1, int((w + x.gap) / (x.tile + x.gap))) }
+	if x.cols < 1 {
+		denom := f64(x.tile) + f64(x.gap)
+		fit := int((f64(inner_w) + f64(x.gap)) / denom) if denom > 0 else 1
+		x.cols = max(1, fit)
+	}
 	x.row_h = x.tile + x.gap
-	return bf.list(parent, id, &asset_grid_scroll(parent.ui, id).scroll, (x.count+x.cols-1)/x.cols, x.row_h, g.height, asset_grid_row, x,
-		{clip = true, bg = th.colors.surface, fg = th.colors.text, width = g.style.width, height = g.style.height})
+	vh := g.height if g.height > 0 && g.height <= max(f32) else s.height
+	if !(vh > 0 && vh <= max(f32)) do vh = 0
+	core.hook(parent.ui, &s, x, paint = asset_grid_measure)
+	return bf.list(parent, id, &st.scroll, (x.count+x.cols-1)/x.cols, x.row_h, vh, asset_grid_row, x, s)
 }
 
-@(private) Asset_Grid_State :: struct { scroll: bf.Scroll }
+@(private) Asset_Grid_State :: struct { scroll: bf.Scroll, width: f32 }
 @(private) asset_grid_scroll :: proc(ui: ^bf.UI, id: u64) -> ^Asset_Grid_State {
 	s, _ := bf.keep(ui, bf.sub(id, core.Part.Body), Asset_Grid_State)
 	return s
+}
+
+@(private) asset_grid_measure :: proc(c: bf.Canvas, user: rawptr) {
+	x := cast(^Asset_Grid_Ctx)user
+	w := c.bounds.w
+	if !(w > 0 && w <= max(f32)) || x.state.width == w do return
+	x.state.width = w
+	if x.g.columns < 1 do bf.notify(c.ui)
 }
 
 @(private) asset_grid_row :: proc(row: bf.Element, ri: int, user: rawptr) {
@@ -48,11 +69,13 @@ asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -
 		i := ri*x.cols+col
 		if i >= x.count do break
 		sel := i < len(x.g.selected) && x.g.selected[i]
-		ctx := bf.frame_new(row.ui, Asset_Tile_Ctx)
-		ctx.x, ctx.index = x, i
 		s := bf.Style{id = bf.sub(x.id, core.Part.Item, u64(i)), grow = 1, shrink = 1, clip = true, radius = x.th.radii.small,
 			bg = x.th.colors.inset, hover = x.th.colors.hover, pressed = x.th.colors.pressed, border = x.th.colors.accent,
-			border_width = 2 if sel else 0, focusable = true, user = ctx, on_click = asset_tile_click}
+			border_width = 2 if sel else 0, focusable = true}
+		// Bifröst inherits disabled through the entire subtree, including custom content.
+		ctx := bf.frame_new(row.ui, Asset_Tile_Ctx)
+		ctx.x, ctx.index = x, i
+		s.user, s.on_click = ctx, asset_tile_click
 		if x.g.render != nil {
 			s.direction, s.align = .Column, .Stretch
 		}
@@ -82,17 +105,24 @@ Image_Viewer :: struct {
 	style: bf.Style,
 }
 
-// A clipped image canvas. Wheel zooms around the pointer; primary drag pans; fit resets it.
+// A clipped image canvas. Wheel zooms around the pointer; primary drag pans. Home resets to 100% at the top left.
 image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewer) -> bf.Element {
 	s, _ := bf.keep(parent.ui, bf.sub(id, core.Part.Body), Image_Viewer_State)
 	if v.state != nil { s = v.state }
-	if !(s.zoom > 0) do s.zoom = 1
+	if !(s.zoom > 0 && s.zoom <= max(f32)) do s^ = {zoom = 1}
+	if !(v.width > 0 && v.width <= max(f32)/32 && v.height > 0 && v.height <= max(f32)/32) {
+		s^ = {zoom = 1}
+		return bf.div(parent, core.style_merge({id = id, grow = 1, shrink = 1, clip = true}, v.style))
+	}
+	s.zoom = clamp(s.zoom, 0.05, 32)
 	c := bf.frame_new(parent.ui, Viewer_Ctx)
 	c.state, c.th, c.image_w, c.image_h = s, th, v.width, v.height
 	style := core.style_merge({id = id, grow = 1, shrink = 1, clip = true, focusable = true, bg = th.colors.inset}, v.style)
 	core.hook(parent.ui, &style, c, on_event = viewer_event)
 	root := bf.div(parent, style)
 	c.root = root
+	// A drag needs a live primary press on this viewer. A disabled or rebuilt viewer without that press drops the drag.
+	if s.dragging && (parent.ui.items[root.index].style.disabled || !bf.captured(parent.ui, id)) do s.dragging = false
 	w, h := max(v.width*s.zoom, 1), max(v.height*s.zoom, 1)
 	line := bf.div(root, {direction = .Column, gap = min(s.pan_y, 0), grow = 1, shrink = 1})
 	bf.div(line, {height = max(s.pan_y, 0), shrink = 0})
@@ -108,8 +138,9 @@ image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewe
 	return root
 }
 @(private) Viewer_Ctx :: struct { state: ^Image_Viewer_State, th: core.Theme, root: bf.Element, image_w, image_h: f32 }
-@(private) viewer_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
+@(private) viewer_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
 	c := cast(^Viewer_Ctx)user
+	ui := c.root.ui
 	#partial switch ev.kind {
 	case .Scroll:
 		b := bf.bounds(c.root)
@@ -120,8 +151,9 @@ image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewe
 		c.state.pan_y = clamp(ev.y-b.y - (ev.y-b.y-c.state.pan_y)*k, min(0, b.h-c.image_h*c.state.zoom), 0)
 		return true
 	case .Down:
-		if ev.button == .Primary { c.state.dragging, c.state.pointer_x, c.state.pointer_y = true, ev.x, ev.y; return true }
+		if ev.button == .Primary && bf.captured(ui, id) { c.state.dragging, c.state.pointer_x, c.state.pointer_y = true, ev.x, ev.y; return true }
 	case .Move:
+		if c.state.dragging && !bf.captured(ui, id) do c.state.dragging = false
 		if c.state.dragging {
 			b := bf.bounds(c.root)
 			c.state.pan_x = clamp(c.state.pan_x+ev.x-c.state.pointer_x, min(0, b.w-c.image_w*c.state.zoom), 0)
@@ -129,8 +161,10 @@ image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewe
 			c.state.pointer_x, c.state.pointer_y = ev.x, ev.y
 			return true
 		}
-	case .Up: c.state.dragging = false
+	case .Up:
+		if ev.button == .Primary && bf.released_from(ui) == id do c.state.dragging = false
 	case .Key_Down:
+		if ev.key == .Escape do c.state.dragging = false
 		if ev.key == .Home { c.state.zoom, c.state.pan_x, c.state.pan_y, c.state.dragging = 1, 0, 0, false; return true }
 	case .Blur, .Leave: c.state.dragging = false
 	}
@@ -138,6 +172,7 @@ image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewe
 }
 
 Reorderable_List :: struct {
+	revision: u64, // Change when replacing or reordering items without changing the count.
 	count: int,
 	height, row_height: f32,
 	user: rawptr,
@@ -145,7 +180,7 @@ Reorderable_List :: struct {
 	move: proc(user: rawptr, from, to: int),
 	style: bf.Style,
 }
-@(private) Reorder_State :: struct { from, to: int, active: bool }
+@(private) Reorder_State :: struct { from, to, count: int, revision: u64, active: bool }
 @(private) Reorder_Ctx :: struct { id: u64, count: int, row_h: f32, state: ^Reorder_State, user: rawptr, th: core.Theme, move: proc(user: rawptr, from, to: int), render: proc(row: bf.Element, index: int, user: rawptr), el: bf.Element, scroll: ^bf.Scroll }
 
 // Virtual rows can be reordered by dragging. The accent bar marks the current insertion row.
@@ -154,6 +189,11 @@ reorderable_list :: proc(parent: bf.Element, th: core.Theme, id: u64, l: Reorder
 	c.state, _ = bf.keep(parent.ui, bf.sub(id, core.Part.Body, 1), Reorder_State)
 	c.id, c.count, c.row_h, c.user, c.move, c.render, c.th = id, l.count, l.row_height, l.user, l.move, l.render, th
 	if !(c.row_h > 0) do c.row_h = core.row_height(th)
+	d := c.state
+	if d.active && (d.count != l.count || d.revision != l.revision || !bf.captured(parent.ui, id)) {
+		d.active = false
+	}
+	d.count, d.revision = l.count, l.revision
 	s := core.style_merge({bg = th.colors.surface, fg = th.colors.text}, l.style)
 	core.hook(parent.ui, &s, c, on_event = reorder_event, paint = reorder_paint)
 	c.scroll, _ = bf.keep(parent.ui, bf.sub(id, core.Part.Body), bf.Scroll)
@@ -166,18 +206,34 @@ reorderable_list :: proc(parent: bf.Element, th: core.Theme, id: u64, l: Reorder
 }
 @(private) reorder_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
 	c := cast(^Reorder_Ctx)user
+	d, ui := c.state, c.el.ui
 	#partial switch ev.kind {
 	case .Down:
-		if c.count <= 0 do return false
-		i := clamp(int((ev.y-bf.bounds(c.el).y+c.scroll.y)/c.row_h), 0, c.count-1)
-		c.state.from, c.state.to, c.state.active = i, i, true
-	case .Move: if c.state.active && c.count > 0 do c.state.to = clamp(int((ev.y-bf.bounds(c.el).y+c.scroll.y)/c.row_h), 0, c.count-1)
-	case .Up: if c.state.active && c.move != nil && c.state.from != c.state.to do c.move(c.user, c.state.from, c.state.to); c.state.active = false
-	case .Blur: c.state.active = false
+		if ev.button != .Primary || !bf.captured(ui, c.id) do return false
+		y := ev.y - bf.bounds(c.el).y + c.scroll.y
+		d.active = y >= 0 && y < f32(c.count)*c.row_h
+		if d.active {
+			d.from = int(y/c.row_h)
+			d.to = d.from
+		}
+	case .Move:
+		if !bf.captured(ui, c.id) do d.active = false
+		if d.active do d.to = clamp(int((ev.y-bf.bounds(c.el).y+c.scroll.y)/c.row_h), 0, c.count-1)
+	case .Up:
+		if !d.active || ev.button != .Primary do return false
+		d.active = false
+		if bf.released_from(ui) == c.id && c.move != nil && d.from != d.to &&
+		   d.from >= 0 && d.from < c.count && d.to >= 0 && d.to < c.count {
+			c.move(c.user, d.from, d.to)
+			return true
+		}
+	case .Blur: d.active = false
+	case .Key_Down: if ev.key == .Escape do d.active = false
+	case: return false
 	}
-	return c.state.active
+	return d.active
 }
 @(private) reorder_paint :: proc(c: bf.Canvas, user: rawptr) {
 	x := cast(^Reorder_Ctx)user
-	if x.state.active { bf.quad(c, {0, f32(x.state.to)*x.row_h, c.bounds.w, 3}, x.th.colors.accent) }
+	if x.state.active && bf.captured(c.ui, x.id) { bf.quad(c, {0, f32(x.state.to)*x.row_h - x.scroll.y, c.bounds.w, 3}, x.th.colors.accent) }
 }

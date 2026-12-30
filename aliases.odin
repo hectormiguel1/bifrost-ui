@@ -162,10 +162,13 @@ Shortcut :: commands.Shortcut
 Focus :: commands.Focus
 Command_Binding :: commands.Command_Binding
 Commands :: commands.Commands
+Conflict_Kind :: commands.Conflict_Kind
+Conflict :: commands.Conflict
 commands_new :: commands.commands_new
 commands_add :: commands.commands_add
 commands_get :: commands.commands_get
 commands_match :: commands.commands_match
+commands_validate :: commands.commands_validate
 commands_invoke :: commands.commands_invoke
 commands_dispatch :: commands.commands_dispatch
 commands_scope :: commands.commands_scope

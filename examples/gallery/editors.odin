@@ -100,6 +100,12 @@ EDITORS_LOG_ENTRIES := [?]ui.Log_Entry{
 	{.Info, "Export finished: 24 tiles"},
 }
 
+// Log filter chips, in the order of their EDITORS_LOG_CHIP_BASE ids. Each chip toggles one severity.
+@(private)
+EDITORS_LOG_CHIP_LABELS := [?]string{"Debug", "Info", "Warn", "Error"}
+@(private)
+EDITORS_LOG_LEVELS := [?]ui.Severity{.Debug, .Info, .Warning, .Error}
+
 @(private)
 EDITORS_DIFF_LINES := [?]ui.Diff_Line{
 	{.Context, "split :: proc(c: Clip, t: f64) -> (left, right: Clip) {", 12},
@@ -213,9 +219,22 @@ editors_highlight :: proc(user: rawptr, _: int, text: string) -> []ui.Editor_Spa
 	return d.highlight_spans[:n]
 }
 
+// Inset chrome shared by the read-only and editable panels. Callers add sizes or text overrides.
 @(private)
-editors_note :: proc(parent: bf.Element, th: ui.Theme, text: string) {
-	bf.label(parent, text, {fg = th.colors.muted, font_size = th.font.caption})
+editors_inset :: proc(th: ui.Theme, padding: bf.Insets) -> bf.Style {
+	return {
+		bg           = th.colors.inset,
+		border       = th.colors.outline,
+		border_width = 1,
+		radius       = th.radii.medium,
+		padding      = padding,
+	}
+}
+
+// Padded column that holds one formatted-text tab.
+@(private)
+editors_text_column :: proc(body: bf.Element, th: ui.Theme) -> bf.Element {
+	return bf.div(body, {direction = .Column, align = .Stretch, gap = th.space.sm, padding = bf.all(th.space.md)})
 }
 
 editors_init :: proc(d: ^Editors) {
@@ -263,35 +282,24 @@ editors_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Editors) {
 		history_limit  = 80,
 		highlight      = editors_highlight,
 		highlight_user = d,
-		style          = {
-			height       = 188,
-			bg           = c.inset,
-			fg           = c.text,
-			border       = c.outline,
-			border_width = 1,
-			radius       = th.radii.medium,
-			padding      = bf.all(th.space.sm),
-			font_size    = th.font.body,
-			mono         = true,
-		},
+		style          = ui.style_merge(editors_inset(th, bf.all(th.space.sm)), {
+			height    = 188,
+			fg        = c.text,
+			font_size = th.font.body,
+			mono      = true,
+		}),
 	})
-	editors_note(card, th, "Live lines with syntax colors. Ctrl+Z undoes, Ctrl+Y redoes.")
+	section_note(card, th, "Live lines with syntax colors. Ctrl+Z undoes, Ctrl+Y redoes.")
 
 	card = section(left, th, "Text area")
 	ui.text_area(card, th, EDITORS_AREA_ID, &d.note_lines, {height = 96, font_size = th.font.body})
-	editors_note(card, th, "Soft wraps keep one logical line. Drag to select, then copy or paste.")
+	section_note(card, th, "Soft wraps keep one logical line. Drag to select, then copy or paste.")
 
 	card = section(left, th, "Code view")
 	ui.code_view(card, th, EDITORS_CODE_VIEW_ID, EDITORS_CODE_VIEW_LINES[:], {
 		marked = 3,
 		height = 140,
-		style  = {
-			bg           = c.inset,
-			border       = c.outline,
-			border_width = 1,
-			radius       = th.radii.medium,
-			padding      = bf.xy(th.space.sm, th.space.xs),
-		},
+		style  = editors_inset(th, bf.xy(th.space.sm, th.space.xs)),
 	})
 
 	// Middle: byte-level hex selection and a severity-filtered log.
@@ -302,55 +310,35 @@ editors_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Editors) {
 		selection = &d.hex_selection,
 		cursor    = &d.hex_cursor,
 		height    = 188,
-		style     = {
-			bg           = c.inset,
-			border       = c.outline,
-			border_width = 1,
-			radius       = th.radii.medium,
-			padding      = bf.all(th.space.sm),
-		},
+		style     = editors_inset(th, bf.all(th.space.sm)),
 	})
-	editors_note(card, th, "Click or drag bytes. Shift extends; arrows and Page keys move the cursor.")
+	section_note(card, th, "Click or drag bytes. Shift extends; arrows and Page keys move the cursor.")
 
 	card = section(middle, th, "Log console")
 	chips := bf.div(card, {direction = .Row, align = .Center, gap = th.space.xs})
-	ui.chip(chips, th, EDITORS_LOG_CHIP_BASE + 0, "Debug", .Filter, &d.log_show[0])
-	ui.chip(chips, th, EDITORS_LOG_CHIP_BASE + 1, "Info", .Filter, &d.log_show[1])
-	ui.chip(chips, th, EDITORS_LOG_CHIP_BASE + 2, "Warn", .Filter, &d.log_show[2])
-	ui.chip(chips, th, EDITORS_LOG_CHIP_BASE + 3, "Error", .Filter, &d.log_show[3])
+	for label, i in EDITORS_LOG_CHIP_LABELS {
+		ui.chip(chips, th, EDITORS_LOG_CHIP_BASE + u64(i), label, .Filter, &d.log_show[i])
+	}
 
 	show: bit_set[ui.Severity]
-	if d.log_show[0] do show += {.Debug}
-	if d.log_show[1] do show += {.Info}
-	if d.log_show[2] do show += {.Warning}
-	if d.log_show[3] do show += {.Error}
+	for on, i in d.log_show {
+		if on do show += {EDITORS_LOG_LEVELS[i]}
+	}
 	ui.log_view(card, th, EDITORS_LOG_ID, EDITORS_LOG_ENTRIES[:], {
 		show   = show,
 		follow = true,
 		height = 212,
-		style  = {
-			bg           = c.inset,
-			border       = c.outline,
-			border_width = 1,
-			radius       = th.radii.medium,
-			padding      = bf.xy(th.space.sm, th.space.xs),
-		},
+		style  = editors_inset(th, bf.xy(th.space.sm, th.space.xs)),
 	})
-	editors_note(card, th, "Severity chips filter the stream. The view follows new entries at the bottom.")
+	section_note(card, th, "Severity chips filter the stream. The view follows new entries at the bottom.")
 
 	// Right: a virtualized diff and formatted text behind one tab strip.
 	card = section(right, th, "Diff viewer")
 	ui.diff_view(card, th, EDITORS_DIFF_ID, EDITORS_DIFF_LINES[:], {
 		height = 184,
-		style  = {
-			bg           = c.inset,
-			border       = c.outline,
-			border_width = 1,
-			radius       = th.radii.medium,
-			padding      = bf.xy(th.space.sm, th.space.xs),
-		},
+		style  = editors_inset(th, bf.xy(th.space.sm, th.space.xs)),
 	})
-	editors_note(card, th, "Removed lines are tinted red, added lines green. Scroll for the rest.")
+	section_note(card, th, "Removed lines are tinted red, added lines green. Scroll for the rest.")
 
 	card = section(right, th, "Formatted text")
 	tabs := [?]string{"Markdown", "Rich", "Prose", "Select"}
@@ -371,22 +359,12 @@ editors_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Editors) {
 		}
 		ui.rich_text(body, th, EDITORS_RICH_ID, rich^[:], {padding = bf.all(th.space.md)})
 	case 2:
-		prose := bf.div(body, {
-			direction = .Column,
-			align     = .Stretch,
-			gap       = th.space.sm,
-			padding   = bf.all(th.space.md),
-		})
+		prose := editors_text_column(body, th)
 		ui.paragraph(prose, th, EDITORS_PARAGRAPH_ID, EDITORS_PROSE_TEXT)
 		bf.label(prose, "Clamped to two lines", {fg = c.muted, font_size = th.font.caption})
 		ui.paragraph_clamped(prose, th, EDITORS_CLAMPED_ID, EDITORS_PROSE_LONG, 2, {fg = c.muted})
 	case 3:
-		sel := bf.div(body, {
-			direction = .Column,
-			align     = .Stretch,
-			gap       = th.space.sm,
-			padding   = bf.all(th.space.md),
-		})
+		sel := editors_text_column(body, th)
 		ui.selectable_paragraph(sel, th, EDITORS_SELECTABLE_ID, EDITORS_SELECTABLE_TEXT)
 		bf.label(sel, "Drag to select, then Ctrl+C to copy.", {fg = c.muted, font_size = th.font.caption})
 	}

@@ -15,8 +15,10 @@ Grid :: struct {
 	widths:    []f32, // caller-owned, one width per column; resize handles write here
 	selection: ^Grid_Cell,
 	user:      rawptr,
-	height:    f32,
-	style:     bf.Style,
+	height:     f32,
+	style:      bf.Style,
+	row_keys:   []u64, // optional aligned unique stable keys; nil uses positional IDs
+	projection: u64,   // revision changed when rows reorder or are replaced
 }
 
 // tree_table draws a depth-first tree in one column, or in the given columns with a header.
@@ -26,6 +28,22 @@ Tree_Cell :: #type proc(user: rawptr, node, column: int) -> string
 
 @(private) Grid_State :: struct {
 	cell: Grid_Cell, // the selection when Grid.selection is nil
+	pending_focus: bool,
+	focus_cell:    Grid_Cell,
+	focus_key:     u64,
+	focus_keyed:   bool,
+	focus_edit:    ^edit.Edit,
+	focus_fn:      proc(user: rawptr, row, column: int) -> ^edit.Edit,
+	focus_user:    rawptr,
+	focus_rows:    int,
+	focus_columns: int,
+	focus_proj:    u64,
+	has_proj:      bool,
+	projection:    u64,
+	keyed:         bool,
+	last_sel:      Grid_Cell,
+	selected_key:  u64,
+	has_sel_key:   bool,
 }
 
 @(private) Grid_Ctx :: struct {
@@ -44,11 +62,10 @@ Tree_Cell :: #type proc(user: rawptr, node, column: int) -> string
 }
 
 @(private) Grid_Resize :: struct {
-	ui:              ^bf.UI,
-	widths:          []f32,
-	column:          int,
-	start, original: f32,
-	active:          bool,
+	using g: controls.Dragger,
+	widths:      []f32,
+	column:      int,
+	column_key:  u64,
 }
 
 @(private) grid_column_style :: proc(col: Column, widths: []f32, i: int) -> bf.Style {
@@ -59,8 +76,30 @@ Tree_Cell :: #type proc(user: rawptr, node, column: int) -> string
 	return s
 }
 
-@(private) grid_cell_id :: proc(id: u64, columns, row, column: int) -> u64 {
-	return bf.sub(id, core.Part.Item, u64(row*columns + column))
+@(private) grid_cell_id :: proc(id: u64, columns, row, column: int, row_keys: []u64 = nil, projection: u64 = 0) -> u64 {
+	if len(row_keys) > 0 {
+		return bf.sub(bf.sub(id, "data.grid.row", row_keys[row]), core.Part.Item, u64(column))
+	}
+	scope := id if projection == 0 else bf.sub(id, "data.grid.projection", projection)
+	return bf.sub(scope, core.Part.Item, u64(row*columns + column))
+}
+
+@(private) grid_find_key :: proc(keys: []u64, target: u64) -> int {
+	for k, i in keys {
+		if k == target do return i
+	}
+	return -1
+}
+
+@(private) grid_record_selection :: proc(state: ^Grid_State, row_keys: []u64, sel: Grid_Cell) {
+	state.last_sel = sel
+	if len(row_keys) > 0 && sel.row >= 0 && sel.row < len(row_keys) {
+		state.selected_key = row_keys[sel.row]
+		state.has_sel_key = true
+	} else {
+		state.selected_key = 0
+		state.has_sel_key = false
+	}
 }
 
 // A virtualized editable table. Editors and persistent state belong to the caller; the context
@@ -68,20 +107,51 @@ Tree_Cell :: #type proc(user: rawptr, node, column: int) -> string
 data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.Element {
 	assert(g.cell != nil, "data_grid: cell is required")
 	assert(len(g.widths) == 0 || len(g.widths) == len(g.columns), "data_grid: widths must match columns")
+	assert(len(g.row_keys) == 0 || len(g.row_keys) == max(g.rows, 0), "data_grid: row_keys must match rows")
 	ui, c := parent.ui, th.colors
 	r := core.rows_keep(ui, id)
 	state, created := bf.keep(ui, bf.sub(id, core.Part.Body), Grid_State)
 	if created do state.cell = {}
 	cols := len(g.columns)
+	keyed := len(g.row_keys) > 0
+	gen_changed := state.has_proj && (state.projection != g.projection || state.keyed != keyed)
+	if gen_changed {
+		state.pending_focus = false
+		r.armed, r.clicked, r.hover = -1, -1, -1
+	}
 	sel := g.selection if g.selection != nil else &state.cell
 	if cols > 0 && g.rows > 0 {
+		// Compare before clamping so shrink + reorder does not look like a caller selection write.
+		caller_changed := state.has_proj && sel^ != state.last_sel
 		sel.row = clamp(sel.row, 0, g.rows - 1)
 		sel.column = clamp(sel.column, 0, cols - 1)
+		if keyed && gen_changed && state.has_sel_key && !caller_changed {
+			if found := grid_find_key(g.row_keys, state.selected_key); found >= 0 {
+				sel.row = found
+			}
+		}
+		if !state.has_proj || gen_changed || caller_changed || (keyed && !state.has_sel_key) {
+			grid_record_selection(state, g.row_keys, sel^)
+		} else {
+			state.last_sel = sel^
+		}
+	} else if state.has_proj && sel^ != state.last_sel {
+		state.last_sel = sel^
+		state.has_sel_key = false
+	}
+	state.has_proj, state.projection, state.keyed = true, g.projection, keyed
+	if state.pending_focus && (state.focus_fn != g.cell || state.focus_user != g.user ||
+	   state.focus_rows != g.rows || state.focus_columns != cols || state.focus_cell != sel^ ||
+	   state.focus_proj != g.projection || state.focus_keyed != keyed ||
+	   (state.focus_keyed && (sel.row < 0 || sel.row >= len(g.row_keys) || g.row_keys[sel.row] != state.focus_key)) ||
+	   bf.focused(ui) != id) {
+		state.pending_focus = false
 	}
 	x := bf.frame_new(ui, Grid_Ctx)
 	x.g, x.state, x.selection = g, state, sel
 	x.r, x.count, x.row_h = r, max(g.rows, 0), core.row_height(th)
 	x.cursor = &r.cursor
+	x.pointer = grid_clear_pending_focus
 	x.owner, x.render, x.keys = x, grid_row, grid_keys
 	r.cursor = sel.row
 	style := core.style_merge({
@@ -102,13 +172,19 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 		bf.label(h, col.title, {bold = true, fg = c.muted, font_size = th.font.caption, grow = 1, shrink = 1, clip = true})
 		if i + 1 < len(g.columns) && len(g.widths) == len(g.columns) {
 			hid := bf.sub(id, core.Part.Head, u64(i))
-			d, made := bf.keep(ui, hid, Grid_Resize)
-			d.ui, d.widths, d.column = ui, g.widths, i
-			if made do d.active = false
+			d := bf.frame_new(ui, Grid_Resize)
+			d.widths, d.column = g.widths, i
+			// Column descriptors may be frame-local. Keep a value key, never their titles.
+			d.column_key = bf.hash_values(col.title, col.width, col.align, col.sortable, col.mono)
+			d.take, d.seek, d.apply, d.same = grid_resize_take, grid_resize_seek, grid_resize_apply, grid_resize_same
+			controls.drag_keep(ui, hid, d)
+			if d.d.active && controls.drag_moved(d) do controls.drag_cancel(d)
 			rs := bf.Style{
 				id = hid, width = 6, grow = 0, shrink = 0, height = core.row_height(th),
-				hover = c.hover, pressed = c.pressed, user = d, on_event = grid_resize_event,
 			}
+			controls.drag_style(&rs, hid, d)
+			rs.focusable = false // Tab enters the rows, skipping pointer-only resize handles.
+			rs.hover, rs.pressed = c.hover, c.pressed
 			bf.div(h, rs)
 		}
 	}
@@ -118,25 +194,39 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	} else {
 		overlays.empty_state(box, th, "Nothing to show")
 	}
+	// A deferred focus gets exactly one build to reach its newly materialized cell.
+	state.pending_focus = false
 	return box
 }
 
-@(private) grid_resize_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
-	d := cast(^Grid_Resize)user
-	#partial switch ev.kind {
-	case .Down:
-		if ev.button != .Primary || !bf.captured(d.ui, id) || d.column >= len(d.widths) do return false
-		d.start, d.original, d.active = ev.x, d.widths[d.column], true
-	case .Move:
-		if !d.active || d.column >= len(d.widths) do return false
-		d.widths[d.column] = max(32, d.original + ev.x - d.start)
-	case .Up:
-		if !d.active || d.column >= len(d.widths) do return false
-		d.widths[d.column] = max(32, d.original + ev.x - d.start)
-		d.active = false
-	case: return false
-	}
+@(private) grid_resize_same :: proc(g: ^controls.Dragger) -> bool {
+	d := cast(^Grid_Resize)g
+	return g.d.id == u64(uintptr(raw_data(d.widths))) &&
+	       g.d.count == len(d.widths) && g.d.tag == d.column_key
+}
+
+@(private) grid_resize_take :: proc(g: ^controls.Dragger, _: bf.Event) -> bool {
+	d := cast(^Grid_Resize)g
+	if d.column < 0 || d.column >= len(d.widths) do return false
+	g.d.id, g.d.count, g.d.tag = u64(uintptr(raw_data(d.widths))), len(d.widths), d.column_key
+	g.d.part = d.column
+	g.d.value[0] = f64(d.widths[d.column])
 	return true
+}
+
+@(private) grid_resize_seek :: proc(g: ^controls.Dragger, ev: bf.Event, down: bool) -> bool {
+	d := cast(^Grid_Resize)g
+	if !grid_resize_same(g) || d.column < 0 || d.column >= len(d.widths) do return false
+	original := g.d.value[0] if down else g.d.saved[0]
+	g.d.value[0] = max(32, original + f64(ev.x) - g.d.grab[0])
+	return true
+}
+
+@(private) grid_resize_apply :: proc(g: ^controls.Dragger, _: core.Phase) {
+	d := cast(^Grid_Resize)g
+	if grid_resize_same(g) && d.column >= 0 && d.column < len(d.widths) {
+		d.widths[d.column] = f32(g.d.value[0])
+	}
 }
 
 @(private) grid_selected :: proc(c: ^Grid_Ctx, row, column: int) -> bool {
@@ -147,7 +237,7 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	c := cast(^Grid_Ctx)user
 	cols := len(c.g.columns)
 	for col, i in c.g.columns {
-		cid := grid_cell_id(c.id, cols, index, i)
+		cid := grid_cell_id(c.id, cols, index, i, c.g.row_keys, c.g.projection)
 		cc := bf.frame_new(c.ui, Grid_Cell_Ctx)
 		cc^ = {c = c, row = index, column = i, cell_id = cid, field_id = bf.sub(cid, core.Part.Field)}
 		s := grid_column_style(col, c.g.widths, i)
@@ -159,28 +249,64 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 		s.focusable = e == nil
 		cell := bf.div(row, s)
 		if e != nil {
-			controls.text_field(cell, c.th, cc.field_id, e, {style = {
+			parts := controls.text_field(cell, c.th, cc.field_id, e, {style = {
 				grow = 1, shrink = 1, height = core.row_height(c.th) - 2,
 				on_event = grid_field_event, user = cc,
 			}})
+			grid_pending_focus(c, index, i, e, parts.field)
+		} else {
+			grid_pending_focus(c, index, i, e, cell)
 		}
 	}
 }
 
-@(private) grid_focus_cell :: proc(c: ^Grid_Ctx, row, column: int) {
+@(private) grid_pending_focus :: proc(c: ^Grid_Ctx, row, column: int, e: ^edit.Edit, target: bf.Element) {
+	st := c.state
+	if !st.pending_focus || st.focus_cell != (Grid_Cell{row, column}) do return
+	if bf.focused(c.ui) != c.id || c.selection^ != st.focus_cell || st.focus_fn != c.g.cell ||
+	   st.focus_user != c.g.user || st.focus_rows != c.g.rows || st.focus_columns != len(c.g.columns) ||
+	   st.focus_proj != c.g.projection || st.focus_keyed != (len(c.g.row_keys) > 0) ||
+	   (st.focus_keyed && (row < 0 || row >= len(c.g.row_keys) || c.g.row_keys[row] != st.focus_key)) ||
+	   st.focus_edit != e {
+		st.pending_focus = false
+		return
+	}
+	item := c.ui.items[target.index]
+	if item.style.focusable && !item.style.disabled do c.ui.state.focused = c.ui.items[target.index].style.id
+	st.pending_focus = false
+}
+
+@(private) grid_focus_cell :: proc(c: ^Grid_Ctx, row, column: int, keyboard := false) {
 	if row < 0 || row >= c.count || column < 0 || column >= len(c.g.columns) do return
-	cid := grid_cell_id(c.id, len(c.g.columns), row, column)
-	if bf.focus(c.ui, bf.sub(cid, core.Part.Field)) || bf.focus(c.ui, cid) do return
-	bf.focus(c.ui, c.id) // the row list keeps the keyboard until the cell scrolls into view
+	cid := grid_cell_id(c.id, len(c.g.columns), row, column, c.g.row_keys, c.g.projection)
+	if bf.focus(c.ui, bf.sub(cid, core.Part.Field)) || bf.focus(c.ui, cid) {
+		c.state.pending_focus = false
+		return
+	}
+	if bf.focus(c.ui, c.id) && keyboard {
+		c.state.pending_focus = true
+		c.state.focus_cell = {row, column}
+		c.state.focus_edit = c.g.cell(c.g.user, row, column)
+		c.state.focus_fn, c.state.focus_user = c.g.cell, c.g.user
+		c.state.focus_rows, c.state.focus_columns = c.g.rows, len(c.g.columns)
+		c.state.focus_proj = c.g.projection
+		c.state.focus_keyed = len(c.g.row_keys) > 0
+		c.state.focus_key = c.g.row_keys[row] if c.state.focus_keyed else 0
+	} else {
+		c.state.pending_focus = false
+	}
 }
 
 @(private) grid_select :: proc(c: ^Grid_Ctx, row, column: int, focus := true) {
 	if c.count <= 0 || len(c.g.columns) <= 0 do return
 	r := clamp(row, 0, c.count - 1)
 	k := clamp(column, 0, len(c.g.columns) - 1)
-	if c.selection != nil do c.selection^ = Grid_Cell{r, k}
+	if c.selection != nil {
+		c.selection^ = Grid_Cell{r, k}
+		grid_record_selection(c.state, c.g.row_keys, c.selection^)
+	}
 	c.r.cursor = r
-	if focus do grid_focus_cell(c, r, k)
+	if focus do grid_focus_cell(c, r, k, keyboard = true)
 }
 
 // Moves the selection. Horizontal steps wrap across rows; vertical steps stop at the ends.
@@ -245,12 +371,21 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 
 @(private) grid_tab :: proc(c: ^Grid_Ctx, row, column: int) {
 	// Input traversal has already moved focus before this callback runs.
-	if c.selection != nil do c.selection^ = {row, column}
+	if c.selection != nil {
+		c.selection^ = {row, column}
+		grid_record_selection(c.state, c.g.row_keys, c.selection^)
+	}
 	c.r.cursor = row
 }
 
 @(private) grid_keys :: proc(owner: rawptr, ev: bf.Event) -> bool {
-	return grid_key(cast(^Grid_Ctx)owner, ev, false)
+	c := cast(^Grid_Ctx)owner
+	if c.state.pending_focus do c.state.pending_focus = false
+	return grid_key(c, ev, false)
+}
+
+@(private) grid_clear_pending_focus :: proc(owner: rawptr) {
+	(cast(^Grid_Ctx)owner).state.pending_focus = false
 }
 
 @(private) grid_cell_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
@@ -281,44 +416,13 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 }
 
 // tree_table renders a depth-first tree as indented virtual rows. Nodes must be in preorder and
-// children must immediately follow their parent. Expanded flags are caller-owned.
+// children must immediately follow their parent. nil expanded retains flags inside the widget.
 tree_table :: proc(
 	parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Node, expanded: []bool,
 	cursor: ^int = nil, height: f32 = 0, style := bf.Style{},
 	columns: []Column = nil, cell: Tree_Cell = nil, user: rawptr = nil,
 	icon: proc(slot: bf.Element, th: core.Theme, user: rawptr, node: int, expanded: bool) = nil,
 ) -> bf.Element {
-	ui := parent.ui
-	st, created := bf.keep(ui, id, Tree_Table_State, proc(p: rawptr) {
-		st := cast(^Tree_Table_State)p
-		delete(st.open)
-		delete(st.visible)
-		tree_branches_destroy(&st.branches)
-	})
-	if created {
-		st.node, st.last_node = -1, -1
-		st.open.allocator, st.visible.allocator = ui.allocator, ui.allocator
-		tree_branches_init(&st.branches, ui.allocator)
-	}
-	c := bf.frame_new(ui, Tree_Table_Ctx)
-	c.nodes, c.open, c.columns, c.cell, c.user, c.icon = nodes, expanded, columns, cell, user, icon
-	if c.open == nil {
-		resize(&st.open, len(nodes))
-		c.open = st.open[:]
-	}
-	assert(len(c.open) == len(nodes), "tree_table: one expanded flag per node")
-	c.node = cursor if cursor != nil else &st.node
-	visible: int
-	c.visible, visible, c.row = tree_visible_rows(nodes, c.open, &st.visible, c.node^)
-	vh := height if height > 0 else (f32(0) if len(columns) > 0 else style.height)
-	if vh <= 0 do vh = st.rows.h
-	tree_branches_reset(&st.branches, nodes, c.visible, visible, core.row_height(th), vh)
-	c.branches = &st.branches
-	c.r, c.count, c.cursor = &st.rows, visible, &c.row
-	c.moved, c.activate, c.keys = tree_table_moved, tree_table_activate, tree_table_keys
-	c.press, c.render, c.owner = tree_table_press, tree_table_row, c
-	// Only a cursor on another node reveals again when the row index happens to be unchanged.
-	st.rows.last_cursor = c.row if c.node^ == st.last_node else -1
 	host := parent
 	if len(columns) > 0 {
 		colors := th.colors
@@ -345,93 +449,17 @@ tree_table :: proc(
 		host = box
 	}
 	rows_style := bf.Style{} if len(columns) > 0 else style
-	el := core.rows(host, th, id, &c.rc, height, rows_style)
-	tree_branches_clear(&st.branches)
-	if c.row >= 0 && st.rows.last_cursor == c.row do st.last_node = tree_table_node_at(c, c.row)
-	return el
+	return tree_rows(host, th, id, nodes, {
+		expanded = expanded, cursor = cursor, icon = icon, user = user,
+		height = height, style = rows_style,
+	}, tree_table_row, columns, cell)
 }
 
-@(private) Tree_Table_State :: struct {
-	using rows: core.Rows,
-	node:      int,
-	last_node: int,
-	open:      [dynamic]bool,
-	visible:   [dynamic]int,
-	branches:  Tree_Branches,
-}
-
-@(private) Tree_Table_Ctx :: struct {
-	using rc: core.Rows_Ctx,
-	nodes:    []Tree_Node,
-	open:     []bool,
-	visible:  []int,
-	branches: ^Tree_Branches,
-	columns:  []Column,
-	cell:     Tree_Cell,
-	icon:     proc(slot: bf.Element, th: core.Theme, user: rawptr, node: int, expanded: bool),
-	user:     rawptr,
-	node:     ^int,
-	row:      int,
-}
-
-@(private) tree_table_node_at :: proc(c: ^Tree_Table_Ctx, row: int) -> int {
-	if c.visible == nil do return row if row >= 0 && row < len(c.nodes) else -1
-	return c.visible[row] if row >= 0 && row < len(c.visible) else -1
-}
-
-@(private) tree_table_parent :: proc(c: ^Tree_Table_Ctx, node: int) -> bool {
-	return tree_is_parent(c.nodes, node)
-}
-
-@(private) tree_table_toggle :: proc(c: ^Tree_Table_Ctx, node: int) {
-	c.open[node] = !c.open[node]
-	bf.invalidate(c.ui)
-}
-
-@(private) tree_table_moved :: proc(owner: rawptr, row: int) {
-	c := cast(^Tree_Table_Ctx)owner
-	if node := tree_table_node_at(c, row); node >= 0 do c.node^ = node
-}
-
-@(private) tree_table_activate :: proc(owner: rawptr, row: int) {
-	c := cast(^Tree_Table_Ctx)owner
-	node := tree_table_node_at(c, row)
-	if tree_table_parent(c, node) do tree_table_toggle(c, node)
-}
-
-@(private) tree_table_keys :: proc(owner: rawptr, ev: bf.Event) -> bool {
-	c := cast(^Tree_Table_Ctx)owner
-	if c.row < 0 || (ev.key != .Left && ev.key != .Right) do return false
-	node := tree_table_node_at(c, c.row)
-	if node < 0 do return false
-	parent := tree_table_parent(c, node)
-	if parent && c.open[node] == (ev.key == .Left) {
-		tree_table_toggle(c, node)
-	} else if ev.key == .Right {
-		if parent do core.rows_select(&c.rc, c.row + 1)
-	} else {
-		for r := c.row - 1; r >= 0; r -= 1 {
-			if c.nodes[tree_table_node_at(c, r)].depth < c.nodes[node].depth {
-				core.rows_select(&c.rc, r)
-				break
-			}
-		}
-	}
-	return true
-}
-
-@(private) tree_table_press :: proc(owner: rawptr, row: int, ev: bf.Event) -> bool {
-	c := cast(^Tree_Table_Ctx)owner
-	node := tree_table_node_at(c, row)
-	if node < 0 || !tree_table_parent(c, node) || !tree_chevron_hit(c.el, c.th, c.nodes[node].depth, ev.x) do return false
-	core.rows_select(&c.rc, row)
-	tree_table_toggle(c, node)
-	return true
-}
+@(private) Tree_Table_State :: Tree_State
 
 @(private) tree_table_row :: proc(row: bf.Element, index: int, user: rawptr) {
-	c := cast(^Tree_Table_Ctx)user
-	node_i := tree_table_node_at(c, index)
+	c := cast(^Tree_Ctx)user
+	node_i := tree_node_at(c, index)
 	if node_i < 0 do return
 	node := c.nodes[node_i]
 	if len(c.columns) == 0 {

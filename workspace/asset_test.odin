@@ -35,7 +35,7 @@ asset_grid_virtualizes_and_selects_on_real_click :: proc(t: ^testing.T) {
 }
 
 @(test)
-image_viewer_wheel_zoom_and_home_fit_are_input_driven :: proc(t: ^testing.T) {
+image_viewer_wheel_zoom_and_home_reset_are_input_driven :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	state := Image_Viewer_State{}
@@ -55,7 +55,7 @@ image_viewer_wheel_zoom_and_home_fit_are_input_driven :: proc(t: ^testing.T) {
 	testutil.point(&gui, .Up, -300, -300)
 	testutil.click_at(&gui, 50, 40)
 	testutil.key(&gui, .Home)
-	testing.expect(t, state.zoom == 1 && state.pan_x == 0 && state.pan_y == 0, "Home fits the image")
+	testing.expect(t, state.zoom == 1 && state.pan_x == 0 && state.pan_y == 0, "Home restores actual size at the top left")
 }
 
 @(test)
@@ -151,4 +151,31 @@ image_viewer_custom_paint_tracks_zoom_and_pan :: proc(t: ^testing.T) {
 	testing.expect(t, probe.bounds.x < 0 && probe.bounds.y < 0, "zoom pans custom paint origin")
 	testing.expect(t, testutil.near(probe.bounds.x, state.pan_x) && testutil.near(probe.bounds.y, state.pan_y), "paint origin matches viewer pan")
 	testing.expect(t, testutil.near(probe.bounds.w, 160 * state.zoom) && testutil.near(probe.bounds.h, 120 * state.zoom), "paint size matches zoomed image")
+}
+
+@(test)
+viewer_reset_keeps_natural_dimensions :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	for size in ([][2]f32{{40, 70}, {320, 90}, {120, 300}, {0, 40}, {20, -1}}) {
+		state := Image_Viewer_State{zoom = 2, pan_x = -3, pan_y = -4}
+		bounds: bf.Rect
+		for i in 0..<2 {
+			image_viewer(test_page(&gui, 100, 80), core.dark_theme(), 85, {
+				width = size.x, height = size.y, state = &state, user = &bounds,
+				paint = proc(c: bf.Canvas, user: rawptr) { (cast(^bf.Rect)user)^ = c.bounds },
+			})
+			bf.finish(&gui)
+			if i == 0 {
+				testutil.click_at(&gui, 10, 10)
+				testutil.key(&gui, .Home)
+			}
+		}
+		testing.expect(t, state.zoom == 1 && state.pan_x == 0 && state.pan_y == 0)
+		if size.x > 0 && size.y > 0 {
+			testing.expect_value(t, bounds, bf.Rect{0, 0, size.x, size.y})
+		} else {
+			testing.expect_value(t, bounds, bf.Rect{})
+		}
+	}
 }

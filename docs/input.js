@@ -99,7 +99,7 @@ export function bindInput(canvas, wasm, invalidate) {
     "pointerdown",
     (e) => {
       canvas.focus({ preventScroll: true });
-      canvas.setPointerCapture(e.pointerId);
+      if (e.isTrusted) canvas.setPointerCapture(e.pointerId);
       pointer(Kind.Down, e);
     },
     { signal },

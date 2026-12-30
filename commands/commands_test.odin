@@ -47,28 +47,65 @@ import "../testutil"
 	log.last = shortcut
 }
 
-@(test)
-commands_match_shortcut_all_context :: proc(t: ^testing.T) {
-	state := Test_State{
-		invoked = make([dynamic]string),
-	}
-	defer delete(state.invoked)
+@(private = "file") test_state :: proc() -> Test_State {
+	return {invoked = make([dynamic]string)}
+}
 
-	bold := Action{
-		id = "edit.bold",
-		label = "Bold",
-		description = "Make text bold",
-		category = "Edit",
-		invoke = test_make_bold,
-		enabled = test_bold_enabled,
-		checked = test_bold_checked,
-		user = &state,
-	}
-
-	commands := Commands{
+@(private = "file") test_commands :: proc() -> Commands {
+	return {
 		actions = make([dynamic]^Action),
 		bindings = make([dynamic]Command_Binding),
 	}
+}
+
+@(private = "file") bold_action :: proc(state: ^Test_State) -> Action {
+	return {
+		id = "edit.bold",
+		label = "Bold",
+		invoke = test_make_bold,
+		enabled = test_bold_enabled,
+		checked = test_bold_checked,
+		user = state,
+	}
+}
+
+@(private = "file") increment_action :: proc(state: ^Test_State) -> Action {
+	return {
+		id = "value.increment",
+		label = "Increment",
+		invoke = test_increment,
+		user = state,
+	}
+}
+
+@(private = "file") MENU_BAR_ID :: u64(900)
+@(private = "file") REC_ID :: u64(950)
+
+@(private = "file") menu_bar_build :: proc(gui: ^bf.UI, th: core.Theme, save, bold, ping: ^Action) {
+	page := test_page(gui)
+	cmds := commands_new(gui)
+	commands_add(&cmds, save, {.S, MOD_CTRL}, .Menu)
+	commands_add(&cmds, bold, {.B, MOD_CTRL}, .Menu)
+	commands_add(&cmds, bold, {.B, MOD_CTRL | MOD_SHIFT}, .Editor)
+	commands_add(&cmds, ping, {}, .All)
+	menu_bar(page, th, MENU_BAR_ID, cmds)
+}
+
+@(private = "file") recorder_build :: proc(gui: ^bf.UI, th: core.Theme, sc: ^Shortcut, log: ^Record_Log) {
+	page := test_page(gui)
+	shortcut_recorder(page, th, REC_ID, sc, test_on_record, log)
+}
+
+@(test)
+commands_match_shortcut_all_context :: proc(t: ^testing.T) {
+	state := test_state()
+	defer delete(state.invoked)
+
+	bold := bold_action(&state)
+	bold.description = "Make text bold"
+	bold.category = "Edit"
+
+	commands := test_commands()
 	defer delete(commands.actions)
 	defer delete(commands.bindings)
 
@@ -94,22 +131,12 @@ commands_match_shortcut_all_context :: proc(t: ^testing.T) {
 
 @(test)
 commands_match_shortcut_specific_context :: proc(t: ^testing.T) {
-	state := Test_State{
-		invoked = make([dynamic]string),
-	}
+	state := test_state()
 	defer delete(state.invoked)
 
-	increment := Action{
-		id = "value.increment",
-		label = "Increment",
-		invoke = test_increment,
-		user = &state,
-	}
+	increment := increment_action(&state)
 
-	commands := Commands{
-		actions = make([dynamic]^Action),
-		bindings = make([dynamic]Command_Binding),
-	}
+	commands := test_commands()
 	defer delete(commands.actions)
 	defer delete(commands.bindings)
 
@@ -127,19 +154,10 @@ commands_match_shortcut_specific_context :: proc(t: ^testing.T) {
 
 @(test)
 commands_invoke_enabled_check :: proc(t: ^testing.T) {
-	state := Test_State{
-		invoked = make([dynamic]string),
-	}
+	state := test_state()
 	defer delete(state.invoked)
 
-	bold := Action{
-		id = "edit.bold",
-		label = "Bold",
-		invoke = test_make_bold,
-		enabled = test_bold_enabled,
-		checked = test_bold_checked,
-		user = &state,
-	}
+	bold := bold_action(&state)
 
 	// Bold should be disabled (no selection)
 	ok := commands_invoke(&bold)
@@ -159,20 +177,11 @@ commands_invoke_enabled_check :: proc(t: ^testing.T) {
 
 @(test)
 commands_checked_state :: proc(t: ^testing.T) {
-	state := Test_State{
-		selection = true,
-		invoked = make([dynamic]string),
-	}
+	state := test_state()
+	state.selection = true
 	defer delete(state.invoked)
 
-	bold := Action{
-		id = "edit.bold",
-		label = "Bold",
-		invoke = test_make_bold,
-		enabled = test_bold_enabled,
-		checked = test_bold_checked,
-		user = &state,
-	}
+	bold := bold_action(&state)
 
 	testing.expect(t, !bold.checked(bold.user), "bold should start unchecked")
 
@@ -185,10 +194,7 @@ commands_checked_state :: proc(t: ^testing.T) {
 
 @(test)
 commands_get_by_id :: proc(t: ^testing.T) {
-	commands := Commands{
-		actions = make([dynamic]^Action),
-		bindings = make([dynamic]Command_Binding),
-	}
+	commands := test_commands()
 	defer delete(commands.actions)
 	defer delete(commands.bindings)
 
@@ -241,11 +247,9 @@ commands_shortcut_to_string :: proc(t: ^testing.T) {
 
 @(test)
 commands_action_to_option :: proc(t: ^testing.T) {
-	state := Test_State{
-		is_bold = true,
-		selection = true,
-		invoked = make([dynamic]string),
-	}
+	state := test_state()
+	state.is_bold = true
+	state.selection = true
 	defer delete(state.invoked)
 
 	bold := Action{
@@ -269,22 +273,12 @@ commands_action_to_option :: proc(t: ^testing.T) {
 
 @(test)
 commands_multiple_bindings :: proc(t: ^testing.T) {
-	state := Test_State{
-		invoked = make([dynamic]string),
-	}
+	state := test_state()
 	defer delete(state.invoked)
 
-	increment := Action{
-		id = "value.increment",
-		label = "Increment",
-		invoke = test_increment,
-		user = &state,
-	}
+	increment := increment_action(&state)
 
-	commands := Commands{
-		actions = make([dynamic]^Action),
-		bindings = make([dynamic]Command_Binding),
-	}
+	commands := test_commands()
 	defer delete(commands.actions)
 	defer delete(commands.bindings)
 
@@ -320,11 +314,11 @@ commands_shortcut_record :: proc(t: ^testing.T) {
 commands_dispatch_uses_real_scoped_key_event :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
-	state := Test_State{invoked = make([dynamic]string)}
+	state := test_state()
 	defer delete(state.invoked)
 	global := Action{id = "global", label = "Global", invoke = test_increment, user = &state}
 	scoped := Action{id = "scoped", label = "Scoped", invoke = test_make_bold, user = &state}
-	commands := Commands{actions = make([dynamic]^Action), bindings = make([dynamic]Command_Binding)}
+	commands := test_commands()
 	defer delete(commands.actions)
 	defer delete(commands.bindings)
 	commands_add(&commands, &global, {.B, MOD_CTRL}, .All)
@@ -353,36 +347,24 @@ commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	th := core.dark_theme()
-	state := Test_State{
-		selection = true,
-		invoked = make([dynamic]string),
-	}
+	state := test_state()
+	state.selection = true
 	defer delete(state.invoked)
 
 	save := Action{id = "file.save", label = "Save", category = "File", invoke = test_increment, user = &state}
-	bold := Action{id = "edit.bold", label = "Bold", category = "Edit", invoke = test_make_bold, enabled = test_bold_enabled, checked = test_bold_checked, user = &state}
+	bold := bold_action(&state)
+	bold.category = "Edit"
 	ping := Action{id = "misc.ping", label = "Ping", invoke = test_increment, user = &state}
 
-	bar_id :: u64(900)
-	file_id := bf.sub(bar_id, 1)
-	edit_id := bf.sub(bar_id, 2)
-	other_id := bf.sub(bar_id, 3)
+	file_id := bf.sub(MENU_BAR_ID, 1)
+	edit_id := bf.sub(MENU_BAR_ID, 2)
+	other_id := bf.sub(MENU_BAR_ID, 3)
 	edit_popup := bf.sub(edit_id, core.Part.Menu)
 	other_popup := bf.sub(other_id, core.Part.Menu)
 
-	build := proc(gui: ^bf.UI, th: core.Theme, save, bold, ping: ^Action) {
-		page := test_page(gui)
-		cmds := commands_new(gui)
-		commands_add(&cmds, save, {.S, MOD_CTRL}, .Menu)
-		commands_add(&cmds, bold, {.B, MOD_CTRL}, .Menu)
-		commands_add(&cmds, bold, {.B, MOD_CTRL | MOD_SHIFT}, .Editor)
-		commands_add(&cmds, ping, {}, .All)
-		menu_bar(page, th, bar_id, cmds)
-	}
-
 	// Render multiple frames to verify frame allocator usage leaves no leaks.
 	for _ in 0 ..< 4 {
-		build(&gui, th, &save, &bold, &ping)
+		menu_bar_build(&gui, th, &save, &bold, &ping)
 		quads := bf.finish(&gui)
 		testing.expect(t, len(quads) > 0, "menu_bar should draw quads")
 	}
@@ -395,7 +377,7 @@ commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 
 	// Open the Edit menu by clicking its trigger.
 	testutil.click(&gui, edit_id)
-	build(&gui, th, &save, &bold, &ping)
+	menu_bar_build(&gui, th, &save, &bold, &ping)
 	quads := bf.finish(&gui)
 	testing.expect(t, len(quads) > 0, "open menu_bar should draw quads")
 	testing.expect(t, testutil.has(&gui, bf.sub(edit_popup, core.Part.Panel)), "edit popup should open on click")
@@ -410,14 +392,14 @@ commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 	testing.expect_value(t, state.invoked[0], "edit.bold")
 
 	// Next frame closes the popup and keeps the category trigger label.
-	build(&gui, th, &save, &bold, &ping)
+	menu_bar_build(&gui, th, &save, &bold, &ping)
 	bf.finish(&gui)
 	testing.expect(t, !testutil.has(&gui, bf.sub(edit_popup, core.Part.Panel)), "edit popup should close after pick")
 	testing.expect_value(t, testutil.shown(&gui, "Edit"), 1)
 
 	// Open the Other menu (uncategorized action) and click Ping.
 	testutil.click(&gui, other_id)
-	build(&gui, th, &save, &bold, &ping)
+	menu_bar_build(&gui, th, &save, &bold, &ping)
 	bf.finish(&gui)
 	testing.expect(t, testutil.has(&gui, bf.sub(other_popup, core.Part.Panel)), "other popup should open on click")
 	testing.expect_value(t, testutil.shown(&gui, "Ping"), 1)
@@ -428,11 +410,11 @@ commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 	testing.expect_value(t, state.invoked[1], "value.increment")
 
 	// Verify File trigger is still intact and clickable too.
-	build(&gui, th, &save, &bold, &ping)
+	menu_bar_build(&gui, th, &save, &bold, &ping)
 	bf.finish(&gui)
 	testing.expect_value(t, testutil.shown(&gui, "File"), 1)
 	testutil.click(&gui, file_id)
-	build(&gui, th, &save, &bold, &ping)
+	menu_bar_build(&gui, th, &save, &bold, &ping)
 	bf.finish(&gui)
 	testing.expect(t, testutil.has(&gui, bf.sub(bf.sub(file_id, core.Part.Menu), core.Part.Panel)), "file popup should open on click")
 	testing.expect_value(t, testutil.shown(&gui, "Save"), 1)
@@ -446,24 +428,18 @@ commands_shortcut_recorder_draws_clicks_and_records :: proc(t: ^testing.T) {
 	th := core.dark_theme()
 	sc := Shortcut{.B, MOD_CTRL}
 	log := Record_Log{}
-	rec_id :: u64(950)
-
-	build := proc(gui: ^bf.UI, th: core.Theme, sc: ^Shortcut, log: ^Record_Log) {
-		page := test_page(gui)
-		shortcut_recorder(page, th, rec_id, sc, test_on_record, log)
-	}
 
 	// Render multiple frames to verify frame allocator usage leaves no leaks.
 	for _ in 0 ..< 4 {
-		build(&gui, th, &sc, &log)
+		recorder_build(&gui, th, &sc, &log)
 		quads := bf.finish(&gui)
 		testing.expect(t, len(quads) > 0, "shortcut_recorder should draw quads")
 	}
 	testing.expect_value(t, testutil.shown(&gui, "Ctrl+B"), 1)
 
 	// Click to start recording.
-	testutil.click(&gui, rec_id)
-	build(&gui, th, &sc, &log)
+	testutil.click(&gui, REC_ID)
+	recorder_build(&gui, th, &sc, &log)
 	bf.finish(&gui)
 	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 1)
 
@@ -473,13 +449,13 @@ commands_shortcut_recorder_draws_clicks_and_records :: proc(t: ^testing.T) {
 	testing.expect_value(t, log.n, 1)
 	testing.expect_value(t, log.last, Shortcut{.S, MOD_CTRL | MOD_SHIFT})
 
-	build(&gui, th, &sc, &log)
+	recorder_build(&gui, th, &sc, &log)
 	bf.finish(&gui)
 	testing.expect_value(t, testutil.shown(&gui, "Ctrl+Shift+S"), 1)
 
 	// Click again and press Escape to clear the shortcut.
-	testutil.click(&gui, rec_id)
-	build(&gui, th, &sc, &log)
+	testutil.click(&gui, REC_ID)
+	recorder_build(&gui, th, &sc, &log)
 	bf.finish(&gui)
 	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 1)
 
@@ -488,7 +464,7 @@ commands_shortcut_recorder_draws_clicks_and_records :: proc(t: ^testing.T) {
 	testing.expect_value(t, log.n, 2)
 	testing.expect_value(t, log.last, Shortcut{})
 
-	build(&gui, th, &sc, &log)
+	recorder_build(&gui, th, &sc, &log)
 	bf.finish(&gui)
 	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 0)
 }

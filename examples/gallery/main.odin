@@ -117,7 +117,6 @@ gallery_destroy :: proc(g: ^Gallery) {
 	workspace_destroy(&g.workspace)
 	charts_destroy(&g.charts)
 	motion_destroy(&g.motion)
-	assets_destroy(&g.assets)
 	g^ = {}
 }
 
@@ -137,6 +136,20 @@ section :: proc(parent: bf.Element, th: ui.Theme, title: string, style := bf.Sty
 		})
 	}
 	return box
+}
+
+// Shared card header with badge used by gallery pages.
+gallery_header :: proc(card: bf.Element, th: ui.Theme, title, badge_text: string, tone := ui.Tone.Neutral) -> bf.Element {
+	row := bf.div(card, {direction = .Row, align = .Center, gap = 8})
+	bf.label(row, title, {font_size = th.font.title, bold = true, fg = th.colors.text})
+	if badge_text != "" do ui.badge(row, th, badge_text, tone)
+	ui.spacer(row)
+	return row
+}
+
+// Compact 24px header button shared by gallery pages.
+gallery_head_button :: proc(head: bf.Element, th: ui.Theme, id: u64, label: string, variant: ui.Variant, on_click: proc(user: rawptr, id: u64), user: rawptr) -> bf.Element {
+	return ui.button(head, th, id, label, variant, {height = 24, padding = bf.xy(10, 0), font_size = th.font.caption, on_click = on_click, user = user})
 }
 
 @(private = "file")

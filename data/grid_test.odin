@@ -70,18 +70,22 @@ data_grid_edits_and_navigates_real_fields :: proc(t: ^testing.T) {
 	calls:     int,
 	last_row:  int,
 	seen:      [100]bool,
+	row_count: int,
+	replace_last: bool,
+	replacement: edit.Edit,
 }
 
 @(private = "file") grid_big_build :: proc(r: ^Grid_Big_Rig) {
 	r.calls, r.last_row = 0, -1
 	for &on in r.seen do on = false
 	data_grid(test_page(&r.gui), core.dark_theme(), 410, {
-		columns = {{title = "A"}, {title = "B", width = 80}, {title = "C", width = 60}}, rows = 100,
+		columns = {{title = "A"}, {title = "B", width = 80}, {title = "C", width = 60}}, rows = r.row_count if r.row_count > 0 else 100,
 		cell = proc(user: rawptr, row, col: int) -> ^edit.Edit {
 			r := cast(^Grid_Big_Rig)user
 			r.calls += 1
 			r.last_row = max(r.last_row, row)
 			r.seen[row] = true
+			if r.replace_last && row == 99 && col == 2 do return &r.replacement
 			return &r.values[row*3+col]
 		},
 		widths = r.widths[:], selection = &r.selection, user = r, height = 84,
@@ -94,6 +98,7 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	r := Grid_Big_Rig{gui = testutil.test_ui(t), widths = {140, 80, 60}}
 	defer {
 		for &e in r.values do edit.destroy(&e)
+		edit.destroy(&r.replacement)
 		bf.destroy(&r.gui)
 	}
 	grid_big_build(&r)
@@ -143,9 +148,52 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	testing.expect_value(t, bf.focused(&r.gui), u64(410))
 	grid_big_build(&r)
 	testing.expect_value(t, r.selection, Grid_Cell{99, 2})
+	last_field := bf.sub(bf.sub(410, core.Part.Item, u64(99*3+2)), core.Part.Field)
+	testing.expect_value(t, bf.focused(&r.gui), last_field)
 	last := testutil.rect_of(&r.gui, bf.sub(410, core.Part.Item, u64(99*3+2)))
 	list := testutil.rect_of(&r.gui, 410)
 	testing.expect(t, last.y >= list.y && last.y + last.h <= list.y + list.h, "keyboard navigation reveals the offscreen row")
+	testutil.type(&r.gui, "x")
+	testing.expect(t, edit.value(&r.values[99*3+2]) == "x", "the newly revealed editor receives text")
+
+	// Reverse navigation from the list can defer focus to the first row too.
+	testing.expect(t, bf.focus(&r.gui, 410), "the list can take focus intentionally")
+	testutil.key(&r.gui, .Home)
+	grid_big_build(&r)
+	first_field := bf.sub(bf.sub(410, core.Part.Item, u64(2)), core.Part.Field)
+	testing.expect_value(t, bf.focused(&r.gui), first_field)
+	testutil.type(&r.gui, "y")
+	testing.expect(t, edit.value(&r.values[2]) == "y", "reverse navigation focuses the selected editor")
+
+	// An editor replacement invalidates the request without dereferencing the old editor pointer.
+	edit_value, err := edit.init("replacement", r.gui.allocator)
+	if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
+	r.replacement = edit_value
+	testing.expect(t, bf.focus(&r.gui, 410))
+	testutil.key(&r.gui, .End)
+	r.replace_last = true
+	grid_big_build(&r)
+	testing.expect_value(t, bf.focused(&r.gui), u64(410))
+	r.replace_last = false
+
+	// Shrinking the data invalidates the old coordinate request.
+	r.row_count = 100
+	testing.expect(t, bf.focus(&r.gui, 410))
+	testutil.key(&r.gui, .Home)
+	grid_big_build(&r)
+	testing.expect_value(t, bf.focused(&r.gui), first_field)
+	testing.expect(t, bf.focus(&r.gui, 410))
+	testutil.key(&r.gui, .End)
+	testing.expect_value(t, bf.focused(&r.gui), u64(410))
+	r.row_count = 2
+	grid_big_build(&r)
+	testing.expect_value(t, r.selection, Grid_Cell{1, 2})
+	testing.expect_value(t, bf.focused(&r.gui), u64(410))
+
+	// An explicit list focus with no pending navigation stays on the list.
+	testing.expect(t, bf.focus(&r.gui, 410))
+	grid_big_build(&r)
+	testing.expect_value(t, bf.focused(&r.gui), u64(410))
 }
 
 @(test)
