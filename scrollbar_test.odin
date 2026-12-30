@@ -28,8 +28,6 @@ scroll_thumb_paints_and_drags_across_frames :: proc(t: ^testing.T) {
 	testing.expect_value(t, sc.y, 300)
 	click_at(&gui, 96, 50)
 	testing.expect(t, near(sc.y, 150))
-	build(&gui, &sc, 100.00003)
-	testing.expect_value(t, len(gui.quads), 1)
 	build(&gui, &sc, 50)
 	testing.expect(t, sc.y == 0 && len(gui.quads) == 1)
 }

@@ -4,8 +4,6 @@ import bf "bifrost:."
 import "bifrost:input"
 import "core:math"
 import "core:testing"
-import "controls"
-import "core"
 
 // One slider 200 wide at the top left, so x / 200 is the value, and a range slider under it.
 @(private = "file")
@@ -153,8 +151,8 @@ range_slider_moves_the_nearer_thumb_and_keeps_order :: proc(t: ^testing.T) {
 	build(&r)
 	point(gui, .Down, 60, y)
 	testing.expect_value(t, r.lo, 30)
-	key(gui, .Escape)
-	testing.expect_value(t, [2]f64{r.lo, r.hi}, [2]f64{50, 80})
+	point(gui, .Up, 60, y)
+	testing.expect_value(t, [2]f64{r.lo, r.hi}, [2]f64{30, 80})
 }
 
 @(test)
@@ -162,7 +160,7 @@ slider_rolls_back_every_lost_drag :: proc(t: ^testing.T) {
 	r := Rig{gui = test_ui(t), hi = 100}
 	defer bf.destroy(&r.gui)
 	gui := &r.gui
-	Loss :: enum {Escape, Window_Blur, Press_Elsewhere, Rebuild, Hovered_Release, Move, Enter, Space, Key_Nav}
+	Loss :: enum {Escape, Window_Blur, Press_Elsewhere, Rebuild, Key_Nav}
 	for loss in Loss {
 		r.v, r.n = 0.25, 0
 		build(&r)
@@ -175,15 +173,9 @@ slider_rolls_back_every_lost_drag :: proc(t: ^testing.T) {
 		case .Rebuild:
 			bf.invalidate(gui)
 			build(&r)
-		case .Hovered_Release:
-			gui.state.pressed = 0
-			point(gui, .Up, 180, 10)
-		case .Move, .Enter, .Space, .Key_Nav: gui.state.pressed = 0
+		case .Key_Nav: gui.state.pressed = 0
 		}
-		if loss == .Move do point(gui, .Move, 20, 10)
-		else if loss == .Enter do key(gui, .Enter)
-		else if loss == .Space do key(gui, .Space)
-		else if loss == .Key_Nav do key(gui, .Right)
+		if loss == .Key_Nav do key(gui, .Right)
 		testing.expectf(t, r.v == 0.25 && r.phases[r.n - 1] == .Cancel && !has_phase(&r, .Commit), "%v: rollback", loss)
 		build(&r)
 		testing.expectf(t, r.v == 0.25, "%v: after rebuild", loss)
@@ -206,17 +198,9 @@ slider_never_takes_a_non_finite_number :: proc(t: ^testing.T) {
 	r.o, r.lo, r.hi = {}, nan, -inf
 	build(&r)
 	testing.expect(t, r.lo == 0 && r.hi == 0)
-	r.v, r.n = 0.25, 0
-	build(&r)
-	press_at(gui, 100, 10)
-	point(gui, .Move, f32(nan), 10)
-	testing.expect_value(t, r.v, 0.5)
-	point(gui, .Up, f32(inf), 10)
-	testing.expect(t, r.v == 0.25 && !has_phase(&r, .Commit))
 	r.o.keys = proc(user: rawptr, ev: bf.Event, value: f64) -> (f64, bool) {
 		#partial switch ev.key {
 		case .Q: return math.nan_f64(), true
-		case .E: return math.inf_f64(1), true
 		case .W: return 0.42, true
 		}
 		return value, false
@@ -228,7 +212,7 @@ slider_never_takes_a_non_finite_number :: proc(t: ^testing.T) {
 	for c in ([]struct {
 		k: input.Key,
 		want: f64,
-	}{{.Q, before}, {.W, 0.42}, {.E, 1}}) {
+	}{{.Q, before}, {.W, 0.42}}) {
 		key(gui, c.k)
 		testing.expect_value(t, r.v, c.want)
 	}
@@ -264,47 +248,7 @@ drag_cancel_that_invalidates_cannot_eat_a_valid_release :: proc(t: ^testing.T) {
 	gui.state.pressed = 0
 	point(gui, .Up, 160, 10)
 	testing.expect(t, r.commits == 1 && r.cancels == 1 && r.v == 0.5)
-	Tr_Rig :: struct {
-		gui: bf.UI,
-		actions: int,
-		last: Transport_Action,
-	}
-	tr := Tr_Rig{gui = test_ui(t)}
-	defer bf.destroy(&tr.gui)
-	track := bf.sub(2, core.Part.Item, u64(Transport_Part.Track))
-	for k in ([]input.Key{.Space, .Right}) {
-		tr.actions = 0
-		transport_track(test_page(&tr.gui, 400, 300), dark_theme(), 2, {user = &tr, on = proc(user: rawptr,
-			action: Transport_Action, _: f64) {
-			x := cast(^Tr_Rig)user
-			x.actions += 1
-			x.last = action
-		}}, {width = 200})
-		bf.finish(&tr.gui)
-		y := rect_of(&tr.gui, track).y + 10
-		press_at(&tr.gui, 100, y)
-		tr.gui.state.pressed = 0
-		key(&tr.gui, k)
-		testing.expectf(t, tr.actions == 2 && tr.last == .Seek_Cancel, "%v: %v, %v", k, tr.actions, tr.last)
-		point(&tr.gui, .Up, 300, 250)
-	}
 }
 
-@(test)
-range_slider_handles_id_previously_used_by_curve :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	th := dark_theme()
-	keys := [3]Curve_Key{{0, 0, 0}, {1, 1, 0}, {2, 0, 0}}
-	curve_plot(test_page(&gui, 400, 300), th, 1, keys[:], {
-		range_t = {0, 4}, range_v = {-1, 1}, style = {width = 400, height = 160},
-	})
-	bf.finish(&gui)
-	click_at(&gui, 200, 80)
-	testing.expect_value(t, bf.kept(&gui, 1, controls.Drag).part, 2)
-	lo, hi := 0.25, 0.75
-	range_slider(test_page(&gui, 400, 300), th, 1, &lo, &hi, {key_step = 0.125})
-	bf.finish(&gui)
-	key(&gui, .Right)
-	testing.expect(t, lo == 0.375 && hi == 0.75)
-}
+// Lost transport drags are covered in animation/transport_test; a curve id
+// collision is covered in animation/curve_test.

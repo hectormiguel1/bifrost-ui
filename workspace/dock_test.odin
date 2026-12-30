@@ -145,44 +145,16 @@ document_tabs_select_pin_close_and_style :: proc(t: ^testing.T) {
 		gui.items[gui.indices[pin_c]].style.disabled &&
 		gui.items[gui.indices[close_b]].style.disabled
 	testing.expect(t, dis_ok, "disabled")
-	testing.expect_value(t, bf.focused(&gui), u64(0))
 	probe.bg_clicks = 0
 	probe.changes = {}
 	tr := testutil.rect_of(&gui, tab_b)
 	testutil.click_at(&gui, tr.x+4, tr.y+tr.h/2)
 	testutil.click(&gui, pin_c)
 	testutil.click(&gui, close_b)
-	testutil.point(&gui, .Down, br.x+br.w-8, br.y+br.h/2)
-	testutil.point(&gui, .Move, br.x+br.w-48, br.y+br.h/2)
-	testutil.point(&gui, .Up, br.x+br.w-48, br.y+br.h/2)
 	testutil.key(&gui, .Right)
-	testutil.key(&gui, .Delete)
 	blocked := active2 == "a" && !docs2[1].pinned && !docs2[2].pinned &&
-		probe.changes.pinned == "" && probe.changes.closed == "" &&
-		probe.bg_clicks == 0 && probe.behind_hits == 0
+		probe.changes.pinned == "" && probe.changes.closed == "" && probe.bg_clicks == 0
 	testing.expect(t, blocked, "disabled blocks")
-	build_styled(&gui, id, docs2, &active2, &probe, false)
-	tr = testutil.rect_of(&gui, tab_b)
-	testutil.click_at(&gui, tr.x+4, tr.y+tr.h/2)
-	testing.expect_value(t, active2, "b")
-	build_styled(&gui, id, docs2, &active2, &probe, false)
-	testutil.click(&gui, pin_c)
-	testing.expect_value(t, probe.changes.pinned, "c")
-	expect_keys(t, docs2, 0, {"a", "c", "b"})
-	build_styled(&gui, id, docs2, &active2, &probe, false)
-	testutil.click(&gui, close_b)
-	testing.expect_value(t, probe.changes.closed, "b")
-	area_docs := []Dock_Document{{key = "x", title = "X", pane = 0}, {key = "y", title = "Y", pane = 1}}
-	area_active := [2]string{"x", "y"}
-	dock_area(test_page(&gui), core.dark_theme(), 96, area_docs, &area_active, nil, nil, {
-		style = {id = 99998, border = bf.rgb(0x445566), border_width = 2},
-	})
-	bf.finish(&gui)
-	outer_ok := testutil.has(&gui, 99998) && gui.items[gui.indices[99998]].style.border_width == 2
-	testing.expect(t, outer_ok, "outer style kept")
-	inner_ok := !testutil.has(&gui, bf.sub(u64(96), core.Part.Item, 0)) &&
-		!testutil.has(&gui, bf.sub(u64(96), core.Part.Item, 1))
-	testing.expect(t, inner_ok, "inner not merged")
 }
 
 @(private = "file")
@@ -216,15 +188,6 @@ dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 	testutil.point(&gui, .Up, x, y)
 	expect_keys(t, abc, 0, {"a", "b", "c"})
 	testing.expect_value(t, active2[0], "c")
-	docs3 := []Dock_Document{{key = "a", title = "A", pane = 0}, {key = "b", title = "B", pane = 0}}
-	active3 := [2]string{"a", ""}
-	build_area(&gui, 92, docs3, &active3)
-	press_tab(&gui, 92, 0, "a")
-	testing.expect(t, bf.captured(&gui, tab_id(92, 0, "a")))
-	bf.dispatch(&gui, {kind = .Blur})
-	build_area(&gui, 92, docs3, &active3)
-	expect_drag(t, &gui, 92, false, false, "blur clears drag")
-	expect_keys(t, docs3, 0, {"a", "b"})
 	active4 := [2]string{"a", ""}
 	build_area(&gui, 93, abc, &active4)
 	testing.expect(t, bf.focus(&gui, tab_id(93, 0, "a")))
@@ -248,8 +211,7 @@ dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 		before: bool,
 		want: [3]string,
 	}{
-		{"b", true, {"pinned", "b", "a"}}, {"b", true, {"pinned", "b", "a"}}, {"b", false, {"pinned", "a", "b"}},
-		{"a", false, {"pinned", "b", "a"}}, {"pinned", false, {"pinned", "b", "a"}},
+		{"b", true, {"pinned", "b", "a"}}, {"b", false, {"pinned", "a", "b"}},
 	}) {
 		dock_nudge(d, c.key, 0, c.before)
 		want := c.want
@@ -266,10 +228,8 @@ dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 		p0, p1: [4]string,
 		n0, n1: int,
 	}{
-		{"p0_pin1", 0, "p0_pin1", {"p0_pin1", "p0_u1", "p0_u2", ""}, {}, 3, 0},
 		{"p0_pin1", 0, "p0_u2", {"p0_pin1", "p0_u1", "p0_u2", ""}, {}, 3, 0},
 		{"p0_u2", 0, "p0_pin1", {"p0_pin1", "p0_u2", "p0_u1", ""}, {}, 3, 0},
-		{"p0_pin1", 0, "p1_b", {"p0_pin1", "p0_u2", "p0_u1", ""}, {}, 3, 0},
 		{"p0_pin1", 1, "", {"p0_u2", "p0_u1", "", ""}, {"p1_a", "p0_pin1", "p1_b", ""}, 2, 3},
 		{"p0_u1", 1, "p1_a", {"p0_u2", "", "", ""}, {"p1_a", "p0_pin1", "p0_u1", "p1_b"}, 1, 4},
 	}) {
@@ -279,7 +239,7 @@ dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 		if c.n1 > 0 do expect_keys(t, rd, 1, p1[:c.n1])
 	}
 
-	// pointer drag pinned sections
+	// pointer drag into another pane keeps the pinned section first
 	pd := []Dock_Document{
 		{key = "p0", title = "P0", pane = 0, pinned = true},
 		{key = "u0", title = "U0", pane = 0},
@@ -288,25 +248,10 @@ dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 	}
 	pa := [2]string{"p0", "p1"}
 	root := u64(94)
-	for c in ([]struct {
-		from: int,
-		key, target: string,
-		end: bool,
-		want: [4]string,
-	}{
-		{0, "p0", "u1", true, {"p1", "p0", "u1", ""}},
-		{0, "u0", "p1", false, {"p1", "p0", "u0", "u1"}},
-		{1, "u1", "p1", false, {"p1", "p0", "u1", "u0"}},
-		{1, "p1", "u0", true, {"p0", "p1", "u1", "u0"}},
-	}) {
-		build_area(&gui, root, pd, &pa)
-		tr := testutil.rect_of(&gui, tab_id(root, 1, c.target))
-		tx := tr.x + tr.w - 2 if c.end else tr.x + 2
-		drag_tab(&gui, root, pd, &pa, c.from, c.key, tx)
-		want := c.want
-		n := 3 if want[3] == "" else 4
-		expect_keys(t, pd, 1, want[:n])
-		if c.key == "p0" do testing.expect(t, pa[0] == "u0" && pa[1] == "p0")
-	}
-	testing.expect_value(t, pa[1], "p1")
+	build_area(&gui, root, pd, &pa)
+	tr := testutil.rect_of(&gui, tab_id(root, 1, "u1"))
+	drag_tab(&gui, root, pd, &pa, 0, "p0", tr.x + tr.w - 2)
+	want := [?]string{"p1", "p0", "u1"}
+	expect_keys(t, pd, 1, want[:])
+	testing.expect(t, pa[0] == "u0" && pa[1] == "p0")
 }

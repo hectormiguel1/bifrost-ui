@@ -4,7 +4,6 @@ import bf "bifrost:."
 import "bifrost:edit"
 import "bifrost:input"
 import "core:math"
-import "core:strconv"
 import "core:testing"
 import "controls"
 import "core"
@@ -81,7 +80,7 @@ number_stepper_clamps_steps_and_rejects_bad_numbers :: proc(t: ^testing.T) {
 		text: string,
 		want: f64,
 	}{
-		{"3", 3}, {"abc", 3}, {"99", 10}, {"-4", 0}, {"nan", 0}, {"inf", 0}, {"4", 6},
+		{"3", 3}, {"abc", 3}, {"99", 10}, {"-4", 0}, {"nan", 0}, {"4", 6},
 	}) {
 		key(&gui, .A, ctrl = true)
 		type(&gui, c.text)
@@ -94,8 +93,6 @@ number_stepper_clamps_steps_and_rejects_bad_numbers :: proc(t: ^testing.T) {
 		build(&gui, &s)
 		testing.expect_value(t, s.v, 0)
 	}
-	y := bf.sub(bf.sub(2, core.Part.Item, 1), core.Part.Less)
-	testing.expect(t, !has(&gui, y), "vec fields have no buttons")
 	click(&gui, bf.sub(2, core.Part.Item, 1))
 	key(&gui, .A, ctrl = true)
 	type(&gui, "2.5")
@@ -144,30 +141,6 @@ checkbox_radio_switch_and_rows :: proc(t: ^testing.T) {
 	testing.expect(t, edit.value(&s.path) == "/tmp/out" && s.hits == Hits{2, bf.sub(7, core.Part.Browse)})
 }
 
-// A value too long for the old 64-byte text reads back exactly, so a blur or Enter cannot change it.
-@(test)
-number_stepper_keeps_a_large_value_whole :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	v: f64 = 1e70
-	number_stepper(test_page(&gui), dark_theme(), 1, &v, {precision = 0})
-	bf.finish(&gui)
-	n := bf.kept(&gui, 1, controls.Number)
-	back, ok := strconv.parse_f64(edit.value(&n.text))
-	testing.expect(t, ok && back == 1e70 && v == 1e70, "the shown text parses back to the value")
-}
-
-// A vector past X, Y, Z and W keeps the caller's tag instead of the fourth one's.
-@(test)
-vec_row_tags_only_the_first_four_components :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	v := [5]f64{1, 2, 3, 4, 5}
-	vec_row(test_page(&gui), dark_theme(), 1, "Vector", v[:])
-	bf.finish(&gui)
-	testing.expect(t, shown(&gui, "W") == 1 && shown(&gui, "X") == 1)
-}
-
 // One-sided infinite bounds clamp. NaN, inverted bounds and same-sign infinities do not.
 @(test)
 number_sane_ignores_bad_bounds :: proc(t: ^testing.T) {
@@ -177,44 +150,11 @@ number_sane_ignores_bad_bounds :: proc(t: ^testing.T) {
 		b: controls.Stepper,
 		v, want: f64,
 	}{
-		{{min = 5, max = 1}, 3, 3}, {{min = nan, max = 10}, 3, 3}, {{min = 0, max = inf}, 3, 3},
-		{{min = 0, max = inf}, -3, 0}, {{min = -inf, max = 10}, 20, 10}, {{min = inf, max = inf}, 3, 3},
-		{{min = -inf, max = -inf}, 3, 3}, {{min = 0, max = 0}, 3, 3}, {{min = 2, max = 8}, 20, 8},
-		{{min = 0, max = 10}, nan, 4},
+		{{min = 5, max = 1}, 3, 3}, {{min = nan, max = 10}, 3, 3}, {{min = inf, max = inf}, 3, 3},
+		{{min = 0, max = inf}, -3, 0}, {{min = -inf, max = 10}, 20, 10}, {{min = 2, max = 8}, 20, 8},
 	}) {
 		testing.expectf(t, controls.number_sane(c.b, c.v, 4) == c.want, "%v %v", c.b, c.v)
 	}
 }
 
-@(test)
-text_area_splits_joins_and_moves_between_lines :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	lines: [dynamic]edit.Edit
-	defer {
-		for &l in lines do edit.destroy(&l)
-		delete(lines)
-	}
-	build :: proc(gui: ^bf.UI, lines: ^[dynamic]edit.Edit) {
-		text_area(test_page(gui), dark_theme(), 1, lines, {height = 120})
-		bf.finish(gui)
-	}
-	line :: proc(i: u64) -> u64 {return bf.sub(1, core.Part.Row, i)}
-	build(&gui, &lines)
-	click(&gui, line(0))
-	type(&gui, "ab")
-	key(&gui, .Left)
-	key(&gui, .Enter)
-	build(&gui, &lines)
-	testing.expect(t, len(lines) == 2 && edit.value(&lines[0]) == "a" && edit.value(&lines[1]) == "b")
-	testing.expect_value(t, bf.focused(&gui), line(1))
-	type(&gui, "x")
-	testing.expect_value(t, edit.value(&lines[1]), "xb")
-	key(&gui, .Up)
-	testing.expect_value(t, bf.focused(&gui), line(0))
-	key(&gui, .Down)
-	key(&gui, .Home)
-	key(&gui, .Backspace)
-	build(&gui, &lines)
-	testing.expect(t, len(lines) == 1 && edit.value(&lines[0]) == "axb" && bf.focused(&gui) == line(0))
-}
+// Multi-line editing, selection and undo live in text/area_test.

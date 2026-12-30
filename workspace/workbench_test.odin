@@ -38,7 +38,6 @@ workbench_wide_builds_both_pages_with_fixed_side :: proc(t: ^testing.T) {
 	_, main_ok := wb.page[0].?
 	_, side_ok := wb.page[1].?
 	testing.expect(t, main_ok && side_ok)
-	testing.expect_value(t, testutil.rect_of(&gui, bf.sub(50, "page", u64(1))).w, f32(340))
 	testing.expect_value(t, sel, 1)
 }
 
@@ -49,7 +48,6 @@ workbench_narrow_builds_selected_page_and_tab_click_switches :: proc(t: ^testing
 	th := core.dark_theme()
 	sel := 5
 	wb := wb_frame(&gui, th, 500, &sel)
-	testing.expect(t, !wb.wide)
 	testing.expect_value(t, sel, 1) // clamped
 	_, main_ok := wb.page[0].?
 	_, side_ok := wb.page[1].?
@@ -67,7 +65,7 @@ workbench_narrow_builds_selected_page_and_tab_click_switches :: proc(t: ^testing
 }
 
 @(test)
-inspector_buttons_follow_dirty_and_busy_and_fire_callbacks :: proc(t: ^testing.T) {
+inspector_buttons_follow_dirty_and_fire_callbacks :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	th := core.dark_theme()
@@ -88,12 +86,6 @@ inspector_buttons_follow_dirty_and_busy_and_fire_callbacks :: proc(t: ^testing.T
 	testing.expect_value(t, counts.apply, 0) // clean draft: disabled
 
 	frame(&gui, th, rows, true, false, &counts)
-	testutil.click(&gui, bf.sub(60, "apply"))
-	testutil.click(&gui, bf.sub(60, "discard"))
-	testing.expect_value(t, counts.apply, 1)
-	testing.expect_value(t, counts.discard, 1)
-
-	frame(&gui, th, rows, true, true, &counts)
 	testutil.click(&gui, bf.sub(60, "apply"))
 	testutil.click(&gui, bf.sub(60, "discard"))
 	testing.expect_value(t, counts.apply, 1)

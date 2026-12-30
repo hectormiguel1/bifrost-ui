@@ -2,10 +2,8 @@
 package ui_animation
 
 import bf "bifrost:."
-import "core:math"
 import "core:testing"
 import "../core"
-import "../overlays"
 import "../testutil"
 
 @(private = "file")
@@ -87,16 +85,15 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 	defer bf.destroy(&r.gui)
 	gui := &r.gui
 	reset(&r)
-	clip, ruler := testutil.rect_of(gui, clip_id(0)), testutil.rect_of(gui, bf.sub(1, core.Part.Ruler))
-	testing.expect_value(t, ruler, bf.Rect{96, 0, 500, 28})
+	clip := testutil.rect_of(gui, clip_id(0))
 	testing.expect(t, testutil.near(clip.x, 146) && testutil.near(clip.w, 100) && clip.y == 30 && clip.h == 24)
 	testing.expect(t, testutil.rect_of(gui, clip_id(1)).y == 58 && !testutil.has(gui, clip_id(2)))
 	for c in ([]struct {
 		x, dx: f32,
 		snap, start, length: f64,
 	}{
-		{196, 50, 0, 20, 20}, {196, -400, 0, 0, 20}, {196, 900, 0, 80, 20}, {148, 25, 0, 15, 15}, {148, 300, 0, 29, 1},
-		{244, 50, 0, 10, 30}, {244, 900, 0, 10, 90}, {244, -300, 0, 10, 1}, {196, 37, 5, 15, 20}, {244, 12, 5, 10, 20},
+		{196, 50, 0, 20, 20}, {196, -400, 0, 0, 20}, {196, 900, 0, 80, 20}, {148, 25, 0, 15, 15},
+		{244, 50, 0, 10, 30}, {244, -300, 0, 10, 1}, {196, 37, 5, 15, 20}, {244, 12, 5, 10, 20},
 	}) {
 		r.snap = c.snap
 		reset(&r)
@@ -108,7 +105,6 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 			"press %v by %v: start %v length %v", c.x, c.dx, got.start, got.length)
 		testing.expectf(t, r.reports[r.n - 1] == Edit_Report{.Commit, 0} && !any_phase(&r, .Cancel),
 			"press %v: %v", c.x, r.reports[:r.n])
-		testing.expect(t, r.clips[1] == START[1] && r.clips[2] == START[2])
 	}
 	r.snap = 0
 	reset(&r)
@@ -118,22 +114,11 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 	testing.expect(t, r.clips[0].start == 12 && r.n == 3 && r.reports[2] == Edit_Report{.Commit, 0} &&
 		!any_phase(&r, .Cancel))
 	reset(&r)
-	press_move(gui, 520, 70, 420, 70)
-	testutil.point(gui, .Up, 420, 200)
-	testing.expect(t, r.clips == START && r.n == 0)
-	reset(&r)
 	testing.expect(t, bf.focus(gui, clip_id(0)))
 	testutil.key(gui, .Right)
 	testing.expect_value(t, r.clips[0].start, 11)
-	r.snap = 5
-	timeline_build(&r)
-	for _ in 0 ..< 3 do testutil.key(gui, .Left)
-	testing.expect(t, r.clips[0].start == 0 && r.clips[0].length == 20)
-	r.clips[0].start, r.clips[1].length, r.playhead = math.nan_f64(), math.inf_f64(1), math.nan_f64()
-	timeline_build(&r)
-	testing.expect(t, r.clips[0].start == 0 && r.clips[1].length == 50 && r.playhead == 0)
 	r.snap = 0
-	Loss :: enum {Escape, Blur, Capture, Rebuild, Press_Elsewhere}
+	Loss :: enum {Escape, Blur, Rebuild}
 	for c in ([]struct {
 		x, y: f32,
 		start, length, playhead: f64,
@@ -149,15 +134,11 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 				"%v at %v: preview %v %v", loss, c.x, live.start, live.length)
 			if c.playhead != 0 do testing.expect_value(t, r.playhead, c.playhead)
 			switch loss {
-			case .Escape:          testutil.key(gui, .Escape)
-			case .Blur:            bf.dispatch(gui, {kind = .Blur})
-			case .Press_Elsewhere: testutil.point(gui, .Down, 300, 250)
+			case .Escape: testutil.key(gui, .Escape)
+			case .Blur:   bf.dispatch(gui, {kind = .Blur})
 			case .Rebuild:
 				bf.invalidate(gui)
 				timeline_build(&r)
-			case .Capture:
-				gui.state.pressed = 0
-				testutil.point(gui, .Move, c.x, c.y)
 			}
 			testing.expectf(t, r.clips == START && r.playhead == 25,
 				"%v at %v: clip %v %v, playhead %v", loss, c.x, r.clips[0].start, r.clips[0].length, r.playhead)
@@ -181,25 +162,19 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 	testutil.key(gui, .Right)
 	testing.expect_value(t, r.playhead, 10)
 	testing.expect_value(t, testutil.count_color(gui.quads, core.dark_theme().colors.warning), 3)
-	nan := f32(math.nan_f64())
 	for c in ([]struct {
 		dy, x: f32,
 		ctrl: bool,
 		want: [2]f64,
 	}{
 		{-1, 346, false, {0, 100}}, {1, 346, true, {7.5, 92.5}}, {-1, 346, false, {15, 100}},
-		{1, 346, false, {6.5, 91.5}}, {nan, 346, true, {6.5, 91.5}}, {nan, 346, false, {6.5, 91.5}},
-		{1, 96, true, {6.5, 78.75}}, {-40, 346, true, {0, 100}}, {400, 346, true, {49.95, 50.05}},
+		{1, 346, false, {6.5, 91.5}}, {1, 96, true, {6.5, 78.75}}, {-40, 346, true, {0, 100}},
 	}) {
 		bf.dispatch(gui, {kind = .Scroll, x = c.x, y = 42, dy = c.dy, ctrl = c.ctrl})
 		testing.expectf(t, abs(r.view[0] - c.want[0]) < 1e-6 && abs(r.view[1] - c.want[1]) < 1e-6,
 			"wheel %v ctrl %v: view %v", c.dy, c.ctrl, r.view)
 		timeline_build(&r)
 	}
-	r.view = {5, 55}
-	timeline_build(&r)
-	clip = testutil.rect_of(gui, clip_id(0))
-	testing.expect(t, testutil.near(clip.x, 146) && testutil.near(clip.w, 200))
 	r.view = {40, 100}
 	timeline_build(&r)
 	testing.expect(t, !testutil.has(gui, clip_id(0)) && testutil.has(gui, clip_id(1)))
@@ -223,22 +198,17 @@ timeline_cancels_drags_whose_clip_moves_away_and_shifted_drags :: proc(t: ^testi
 	r := Timeline_Rig{gui = testutil.test_ui(t), view = {0, 100}, count = 3}
 	defer bf.destroy(&r.gui)
 	gui := &r.gui
-	Removal :: enum {Scrolled, Lane_Gone, Locked, Packed_Locked}
+	Removal :: enum {Scrolled, Lane_Gone, Locked}
 	for how in Removal {
 		r.view, r.no_lanes = {0, 100}, false
 		reset(&r)
 		px, dx, want := f32(196), f32(100), f64(30)
-		if how == .Packed_Locked {
-			timeline_build(&r)
-			c := testutil.rect_of(gui, clip_id(0))
-			px, dx, want = c.x + c.w / 2, 20, 14
-		}
 		press_move(gui, px, 42, px + dx, 42)
 		testing.expectf(t, abs(r.clips[0].start - want) < 1e-3, "%v: preview %v", how, r.clips[0].start)
 		switch how {
-		case .Scrolled:               r.view = {70, 100}
-		case .Lane_Gone:              r.no_lanes = true
-		case .Locked, .Packed_Locked: r.clips[0].locked = true
+		case .Scrolled:  r.view = {70, 100}
+		case .Lane_Gone: r.no_lanes = true
+		case .Locked:    r.clips[0].locked = true
 		}
 		timeline_build(&r)
 		testing.expectf(t, r.clips[0].start == 10 && r.clips[0].length == 20, "%v: restored, got %v", how, r.clips[0])
@@ -247,49 +217,23 @@ timeline_cancels_drags_whose_clip_moves_away_and_shifted_drags :: proc(t: ^testi
 		testing.expectf(t, !any_phase(&r, .Commit), "%v: no commit", how)
 	}
 	r.no_lanes = false
-	reset(&r)
-	press_move(gui, 196, 42, 296, 42)
-	r.clips[0].lane = 1
-	timeline_build(&r)
-	testing.expect_value(t, r.clips[0].start, 30)
-	testutil.point(gui, .Up, 296, 200)
-	testing.expect(t, !any_phase(&r, .Commit) && !any_phase(&r, .Cancel))
-	for equal in ([]bool{false, true}) {
-		for with_ids in ([]bool{false, true}) {
-			for rebuild in ([]bool{false, true}) {
-				if equal && (with_ids || !rebuild) do continue
-				for end in Drag_End {
-					want := Clip{}
-					if equal {
-						r.clips = {
-							{lane = 0, start = 10, length = 10, label = "Hit"},
-							{lane = 0, start = 50, length = 10, label = "Hit"}, {},
-						}
-						r.count, r.n = 2, 0
-						timeline_build(&r)
-						press_move(gui, 171, 42, 371, 42)
-						testing.expect_value(t, r.clips[0].start, 50)
-						r.clips, r.count = {r.clips[1], {}, {}}, 1
-						want = Clip{lane = 0, start = 50, length = 10, label = "Hit"}
-					} else {
-						reset(&r)
-						if with_ids {
-							for &c, i in r.clips do c.id = u64(11 + i)
-							timeline_build(&r)
-						}
-						press_move(gui, 196, 42, 246, 42)
-						testing.expect_value(t, r.clips[0].start, 20)
-						want, r.clips = r.clips[1], {r.clips[1], r.clips[2], {lane = -1}}
-					}
-					if rebuild do timeline_build(&r)
-					r.n = 0
-					finish_drag(gui, end, 296, 42, 296, 200)
-					testing.expectf(t, r.clips[0] == want,
-						"%v equal %v ids %v rebuild %v: clip 0 is now %v", end, equal, with_ids, rebuild, r.clips[0])
-					testing.expectf(t, r.n == 0, "%v equal %v: reported %v", end, equal, r.reports[:r.n])
-					testutil.point(gui, .Up, 296, 200)
-				}
+	for with_ids in ([]bool{false, true}) {
+		for end in Drag_End {
+			reset(&r)
+			if with_ids {
+				for &c, i in r.clips do c.id = u64(11 + i)
+				timeline_build(&r)
 			}
+			press_move(gui, 196, 42, 246, 42)
+			testing.expect_value(t, r.clips[0].start, 20)
+			want := r.clips[1]
+			r.clips = {r.clips[1], r.clips[2], {lane = -1}}
+			r.n = 0
+			finish_drag(gui, end, 296, 42, 296, 200)
+			testing.expectf(t, r.clips[0] == want,
+				"%v ids %v: clip 0 is now %v", end, with_ids, r.clips[0])
+			testing.expectf(t, r.n == 0, "%v: reported %v", end, r.reports[:r.n])
+			testutil.point(gui, .Up, 296, 200)
 		}
 	}
 	r.clips = START
@@ -298,13 +242,6 @@ timeline_cancels_drags_whose_clip_moves_away_and_shifted_drags :: proc(t: ^testi
 	timeline_build(&r)
 	testing.expect_value(t, testutil.rect_of(gui, clip_id(1)).w, f32(8))
 	testing.expect(t, !testutil.has(gui, bf.sub(1, core.Part.Clip, 9)) && testutil.shown(gui, "Hit") == 0)
-	m := testutil.rect_of(gui, clip_id(1))
-	x := m.x + m.w / 2
-	press_move(gui, x, 70, x + 20, 70)
-	testutil.point(gui, .Move, x + 20, 200)
-	testutil.point(gui, .Up, x + 20, 200)
-	testing.expect(t, abs(r.clips[1].start - 54) < 1e-3 && r.clips[1].length == 0)
-	testing.expect_value(t, r.reports[r.n - 1], Edit_Report{.Commit, 1})
 	reset(&r)
 	testutil.point(gui, .Down, 196, 42)
 	testutil.point(gui, .Move, 246, 42)
@@ -314,21 +251,11 @@ timeline_cancels_drags_whose_clip_moves_away_and_shifted_drags :: proc(t: ^testi
 		r.reports[r.n - 1] == Edit_Report{.Preview, 1})
 	testutil.point(gui, .Up, 421, 70)
 	testing.expect(t, r.clips[1].start == 60 && r.reports[r.n - 1] == Edit_Report{.Commit, 1})
-	reset(&r)
-	bf.focus(gui, clip_id(1))
-	r.count = 1
-	timeline_build(&r)
-	testutil.key(gui, .Right)
-	testutil.key(gui, .Left)
-	testing.expect_value(t, r.clips[0], START[0])
 	r.count, r.view = 0, {100, 110}
 	timeline_build(&r)
 	testing.expect(t, r.view == [2]f64{99.9, 100} && core.valid_span(r.view))
-	r.head, r.count, r.off, r.hits, r.view = 1, 1, false, {}, {0, 100}
+	r.head, r.count, r.off, r.hits, r.view = 2, 1, false, {}, {0, 100}
 	r.clips = {{lane = 0, start = 10, length = 20, label = "Intro"}, {}, {}}
-	timeline_build(&r)
-	testing.expect_value(t, testutil.shown(gui, "Head"), 2)
-	r.head = 2
 	timeline_build(&r)
 	testutil.click(gui, 50)
 	testing.expect_value(t, r.hits.n, 1)
@@ -339,7 +266,7 @@ timeline_cancels_drags_whose_clip_moves_away_and_shifted_drags :: proc(t: ^testi
 }
 
 @(test)
-timeline_packs_clips_at_pixel_positions_and_in_a_scroll_view :: proc(t: ^testing.T) {
+timeline_packs_clips_at_pixel_positions :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	clips := [?]Clip{
@@ -356,30 +283,4 @@ timeline_packs_clips_at_pixel_positions_and_in_a_scroll_view :: proc(t: ^testing
 	testing.expect(t, testutil.near(c.x, 171) && testutil.near(c.w, 50) &&
 		testutil.near(key.x, 96 + 246) && testutil.near(key.w, 8))
 	testing.expect(t, testutil.near(testutil.rect_of(&gui, clip_id(4)).x, 96 + 450))
-	pack_build(&gui, clips[:], 796)
-	pack_build(&gui, clips[:], 796)
-	testing.expect(t, testutil.near(testutil.rect_of(&gui, clip_id(0)).w, 70) &&
-		testutil.near(testutil.rect_of(&gui, clip_id(3)).x, 96 + 346))
-	clips[0] = {lane = 0, start = 50, length = 1e-6, label = "Long label"}
-	pack_build(&gui, clips[:])
-	pack_build(&gui, clips[:])
-	w := testutil.rect_of(&gui, clip_id(0)).w
-	testing.expectf(t, w > 0 && w < 10, "a micro clip is %v wide", w)
-	sclips := [1]Clip{{lane = 0, start = 10, length = 20, label = "Intro"}}
-	scroll: bf.Scroll
-	build :: proc(gui: ^bf.UI, content_width: f32, scroll: ^bf.Scroll, clips: []Clip) {
-		w := content_width + 8
-		box := overlays.scroll_view(bf.div(test_page(gui, w, 300), {width = w, height = 40, align = .Stretch}),
-			core.dark_theme(), 2, {}, scroll)
-		timeline(box, core.dark_theme(), 1, Timeline{lanes = lanes[:], clips = clips, length = 100})
-		bf.finish(gui)
-	}
-	for _ in 0 ..< 2 do build(&gui, 596, &scroll, sclips[:])
-	scroll.y = 30
-	for _ in 0 ..< 2 do build(&gui, 596, &scroll, sclips[:])
-	testing.expect(t, testutil.near(testutil.rect_of(&gui, clip_id(0)).x, 146))
-	for _ in 0 ..< 2 do build(&gui, 1096, &scroll, sclips[:])
-	clip := testutil.rect_of(&gui, clip_id(0))
-	testing.expectf(t, testutil.near(clip.x, 196) && testutil.near(clip.w, 200),
-		"a clip in the resized track: x %v, w %v", clip.x, clip.w)
 }

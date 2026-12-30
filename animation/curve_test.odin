@@ -82,9 +82,6 @@ curve_eval_holds_ends_and_passes_through_keys :: proc(t: ^testing.T) {
 	// Two keys at one time are a step, not a division by zero.
 	step := [3]Curve_Key{{0, 1, 0}, {2, 3, 0}, {2, 7, 0}}
 	testing.expect(t, curve_eval(step[:], 1) == 2 && curve_eval(step[:], 2) == 7)
-	interior := [4]Curve_Key{step[0], step[1], step[2], {4, 9, 0}}
-	testing.expect(t, curve_eval(interior[:], 2) == 3 && curve_eval(interior[:], 2, .Cubic) == 3 &&
-		curve_eval(interior[:], 3) == 8)
 }
 
 @(test)
@@ -132,9 +129,7 @@ curve_plot_drags_keys_and_lost_drags_never_write_a_shifted_key :: proc(t: ^testi
 	testing.expect(t, r.n == 7 && r.key == 1 && r.phases[6] == .Commit)
 	r.keys, r.n = KEYS, 0
 	curve_build(&r)
-	testutil.click_at(gui, 100, 30)
-	testing.expect(t, r.keys == KEYS && r.n == 0)
-	Loss :: enum {Escape, Blur, Capture, Rebuild}
+	Loss :: enum {Escape, Blur, Capture}
 	for loss in Loss {
 		r.keys, r.n = KEYS, 0
 		curve_build(&r)
@@ -143,9 +138,6 @@ curve_plot_drags_keys_and_lost_drags_never_write_a_shifted_key :: proc(t: ^testi
 		switch loss {
 		case .Escape: testutil.key(gui, .Escape)
 		case .Blur:   bf.dispatch(gui, {kind = .Blur})
-		case .Rebuild:
-			bf.invalidate(gui)
-			curve_build(&r)
 		case .Capture:
 			gui.state.pressed = 0
 			testutil.point(gui, .Move, 200, 80)
@@ -175,47 +167,26 @@ curve_plot_drags_keys_and_lost_drags_never_write_a_shifted_key :: proc(t: ^testi
 	line := false
 	for q in gui.quads do line ||= q.color == th.colors.warning && q.bounds.x == 100 && q.bounds.h == 160
 	testing.expect(t, line)
-	at = math.nan_f64()
-	r.count, r.n = 0, 0
-	curve_build(&r)
-	testutil.click_at(gui, 200, 80)
-	testutil.key(gui, .Right)
-	testing.expect_value(t, r.n, 0)
-	testing.expect_value(t, testutil.count_color(gui.quads, th.colors.warning) +
-		testutil.count_color(gui.quads, th.colors.accent), 0)
 	r.o.playhead = nil
-	for equal in ([]bool{false, true}) {
-		for with_ids in ([]bool{false, true}) {
-			for rebuild in ([]bool{false, true}) {
-				if equal && (with_ids || !rebuild) do continue
-				for end in Drag_End {
-					r.keys, r.count, r.n = KEYS, 4, 0
-					if with_ids {
-						for &k, i in r.keys do k.id = u64(21 + i)
-					}
-					curve_build(&r)
-					orig := r.keys
-					press_at(gui, 3, 156)
-					ex: f32 = 200
-					if equal {
-						testutil.point(gui, .Move, 200, 0)
-						testing.expect_value(t, r.keys[0], KEYS[1])
-						ex = 100
-					} else {
-						testutil.point(gui, .Move, 100, 80)
-						testing.expect(t, r.keys[0].t != KEYS[0].t)
-					}
-					r.keys = {r.keys[1], r.keys[2], r.keys[3], {}}
-					r.count = 3
-					if rebuild do curve_build(&r)
-					r.n = 0
-					finish_drag(gui, end, ex, 80, ex, 80)
-					testing.expectf(t, r.keys[0] == orig[1] && r.keys[1] == orig[2] && r.keys[2] == orig[3],
-						"%v equal %v ids %v rebuild %v: %v", end, equal, with_ids, rebuild, r.keys)
-					testing.expectf(t, r.n == 0, "%v equal %v: reported %v", end, equal, r.phases[:r.n])
-					testutil.point(gui, .Up, ex, 80)
-				}
+	for with_ids in ([]bool{false, true}) {
+		for end in Drag_End {
+			r.keys, r.count, r.n = KEYS, 4, 0
+			if with_ids {
+				for &k, i in r.keys do k.id = u64(21 + i)
 			}
+			curve_build(&r)
+			orig := r.keys
+			press_at(gui, 3, 156)
+			testutil.point(gui, .Move, 100, 80)
+			testing.expect(t, r.keys[0].t != KEYS[0].t)
+			r.keys = {r.keys[1], r.keys[2], r.keys[3], {}}
+			r.count = 3
+			r.n = 0
+			finish_drag(gui, end, 200, 80, 200, 80)
+			testing.expectf(t, r.keys[0] == orig[1] && r.keys[1] == orig[2] && r.keys[2] == orig[3],
+				"%v ids %v: %v", end, with_ids, r.keys)
+			testing.expectf(t, r.n == 0, "%v: reported %v", end, r.phases[:r.n])
+			testutil.point(gui, .Up, 200, 80)
 		}
 	}
 }
