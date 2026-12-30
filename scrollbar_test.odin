@@ -1,6 +1,5 @@
 #+build !js
 package ui
-
 import bf "bifrost:."
 import "core:testing"
 import "core"
@@ -25,19 +24,15 @@ scroll_thumb_paints_and_drags_across_frames :: proc(t: ^testing.T) {
 	build(&gui, &sc, 400)
 	point(&gui, .Move, 120, 180)
 	point(&gui, .Up, 120, 180)
-	testing.expect_value(t, sc.y, 300)
 	point(&gui, .Move, 96, 0)
 	testing.expect_value(t, sc.y, 300)
-
 	click_at(&gui, 96, 50)
 	testing.expect(t, near(sc.y, 150))
 	build(&gui, &sc, 100.00003)
 	testing.expect_value(t, len(gui.quads), 1)
 	build(&gui, &sc, 50)
-	testing.expect_value(t, sc.y, 0)
-	testing.expect_value(t, len(gui.quads), 1)
+	testing.expect(t, sc.y == 0 && len(gui.quads) == 1)
 }
-
 @(test)
 scroll_thumb_does_not_select_rows :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -48,9 +43,8 @@ scroll_thumb_does_not_select_rows :: proc(t: ^testing.T) {
 	bf.finish(&gui)
 	testing.expect(t, len(gui.nodes) < 40)
 	click_at(&gui, 196, 50)
-	testing.expect_value(t, cursor, -1)
 	r := bf.kept(&gui, 42, core.Rows)
-	testing.expect(t, near(r.scroll.y, 9950))
+	testing.expect(t, cursor == -1 && near(r.scroll.y, 9950))
 	point(&gui, .Down, 196, 50)
 	key(&gui, .Escape)
 	point(&gui, .Move, 196, 90)

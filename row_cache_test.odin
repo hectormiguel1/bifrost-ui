@@ -1,23 +1,14 @@
 #+build !js
 package ui
-
 import bf "bifrost:."
 import "bifrost:edit"
 import "core:testing"
 
-@(private = "file")
-Records :: struct {
-	ids: [3]u64,
-	names: [3]string,
-	versions: [3]u64,
-	calls: [3]int,
-}
-
+@(private = "file") Records :: struct {ids, versions: [3]u64, names: [3]string, calls: [3]int}
 @(private = "file")
 record_version :: proc(user: rawptr, row: int) -> u64 {
 	return (cast(^Records)user).versions[row]
 }
-
 @(test)
 table_reuses_only_unchanged_records :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -46,8 +37,7 @@ table_reuses_only_unchanged_records :: proc(t: ^testing.T) {
 	r.ids[0], r.ids[1] = r.ids[1], r.ids[0]
 	r.names[0], r.names[1] = r.names[1], r.names[0]
 	frame(&gui, &r, &cursor, &selected, &filter)
-	testing.expect_value(t, cursor, 0)
-	testing.expect_value(t, r.calls, [3]int{2, 2, 1})
+	testing.expect(t, cursor == 0 && r.calls == [3]int{2, 2, 1})
 	testing.expect(t, bf.focus(&gui, 33))
 	key(&gui, .Down)
 	testing.expect_value(t, selected, u64(7))
@@ -64,7 +54,6 @@ table_reuses_only_unchanged_records :: proc(t: ^testing.T) {
 	frame(&gui, &r, &cursor, &selected, &filter)
 	testing.expect_value(t, cursor, 0)
 }
-
 @(test)
 list_live_and_cached_rows :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -82,7 +71,6 @@ list_live_and_cached_rows :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, r.calls, [3]int{1, 3, 2})
 }
-
 @(test)
 tree_and_log_reuse_visible_text :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -93,12 +81,8 @@ tree_and_log_reuse_visible_text :: proc(t: ^testing.T) {
 	entries := [?]Log_Entry{{.Info, "Loaded"}, {.Warning, "Missing"}}
 	for i in 0 ..< 5 {
 		switch i {
-		case 2:
-			nodes[0].badge = "2"
-			entries[0] = {.Error, "Retry"}
-		case 3:
-			open[0] = false
-			th.colors.danger = bf.rgb(0xf00001)
+		case 2: nodes[0].badge, entries[0] = "2", {.Error, "Retry"}
+		case 3: open[0], th.colors.danger = false, bf.rgb(0xf00001)
 		}
 		page := test_page(&gui)
 		tree_view(page, th, 11, nodes[:], {expanded = open[:], height = 100})
@@ -106,8 +90,8 @@ tree_and_log_reuse_visible_text :: proc(t: ^testing.T) {
 		bf.finish(&gui)
 		if i == 1 || i == 4 do testing.expect(t, gui.layout_cache.replaying)
 		if i >= 2 {
-			testing.expect(t, shown(&gui, "2") == 1 && shown(&gui, "3") == 0)
-			testing.expect(t, shown(&gui, "Retry") == 1 && shown(&gui, "Loaded") == 0)
+			testing.expect(t, shown(&gui, "2") == 1 && shown(&gui, "Retry") == 1)
+			testing.expect(t, shown(&gui, "3") == 0 && shown(&gui, "Loaded") == 0)
 			testing.expect(t, count_color(gui.quads, th.colors.danger) > 0)
 		}
 		testing.expect_value(t, shown(&gui, "Child"), 1 if open[0] else 0)

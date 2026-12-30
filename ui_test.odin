@@ -1,9 +1,7 @@
 #+build !js
 package ui
-
 import bf "bifrost:."
 import "testutil"
-
 test_ui :: testutil.test_ui
 has :: testutil.has
 rect_of :: testutil.rect_of
