@@ -37,11 +37,11 @@ Run `build/widget-gallery --capture build/shots` to save a 1440 × 900 PNG of ea
 
 ### WebAssembly
 
-Run `tools/web.sh check` to check the browser target or `tools/web.sh build` to regenerate the [GitHub Pages site](docs/index.html) with the pinned SDK. Run `node tools/test-web.mjs` to check the module, sidebar navigation and theme switch. GitHub Pages publishes the checked-in `docs/` directory on `next`. Regenerate and commit the browser assets when the views or renderer change.
+Run `tools/web.sh check` to check the browser target or `tools/web.sh build` to regenerate the [GitHub Pages site](docs/index.html) with the pinned SDK. Run `node tools/test-web.mjs` to check the module, sidebar navigation, theme switch and editor paste/undo. GitHub Pages publishes the checked-in `docs/` directory on `next`. Regenerate and commit the browser assets when the views or renderer change.
 
 For release checks, initialize submodules in a clean checkout, build the site, run the smoke test and check `git diff --exit-code -- docs`. Serve the repository root over localhost and open [the browser input test](tools/test-browser.html). It dispatches DOM events at two canvas sizes, checks widget state and forces a second run on WebGL 2. Check the reported preferred backend before counting WebGPU as tested. This test covers committed input events only. It does not exercise a native IME.
 
-Both versions call the same [gallery view](examples/gallery/main.odin). The [browser host](examples/gallery/web_js.odin) passes pointer, keyboard and text events to Bifröst. The file picker uses an in-memory project. It cannot read or change files on your computer.
+Both versions call the same [gallery view](examples/gallery/main.odin). The [browser host](examples/gallery/web_js.odin) passes pointer, keyboard and text events to Bifröst. The browser gallery accepts plain-text pastes up to 64 KiB in UTF-8. Larger pastes leave the selection unchanged. In the code editor, a multiline paste takes one undo step. The file picker uses an in-memory project. It cannot read or change files on your computer.
 
 ## Quick start
 

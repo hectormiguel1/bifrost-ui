@@ -450,6 +450,7 @@ disabled_build :: proc(r: ^Disabled_Rig) {
 		button(body, th, 5, "On", style = {on_click = hit, user = &r.hits})
 		button(body, th, 6, "Off", style = {disabled = off, on_click = hit, user = &r.hits})
 		_ = text_field(body, th, 7, &r.text, {style = {disabled = off}})
+		_ = password_field(body, th, 14, &r.text, {style = {disabled = off}})
 		color_swatch(body, th, 8, {0, 1, 0, 1}, {disabled = off, on_click = hit, user = &r.hits})
 		color_picker(body, th, 12, &r.color, {style = {disabled = off}})
 		_ = list_tile(body, th, 9, "Row", style = {disabled = off, on_click = hit, user = &r.hits})
@@ -482,7 +483,7 @@ disabled_controls_in_a_dialog_keep_the_focus_inside :: proc(t: ^testing.T) {
 	defer edit.destroy(&r.text)
 	gui := &r.gui
 	edit.insert(&r.text, "fixed")
-	targets := [?]u64{6, 7, 8, bf.sub(12, core.Part.Plane), bf.sub(12, core.Part.Hue), 9, 10, 11, 13}
+	targets := [?]u64{6, 7, 14, 8, bf.sub(12, core.Part.Plane), bf.sub(12, core.Part.Hue), 9, 10, 11, 13}
 	for target in targets {
 		r.open = true
 		r.color = {1, 0, 0, 1}

@@ -2,6 +2,7 @@
 // mode uses a Node WebGPU binding to render the same gallery frames offscreen.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { bindInput } from "../docs/input.js";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
@@ -58,6 +59,39 @@ for (let page = 0; page < ys.length; page++) {
   click(50, ys[page]);
   assert.equal(wasm.web_page(), page, `sidebar click at y=${ys[page]} selected the wrong page`);
 }
+
+// Exercise the browser adapter with the real editor and its 80-entry history.
+click(50, ys[7]);
+settle(3);
+click(348, 197);
+const canvas = Object.assign(new EventTarget(), { style: {}, hasAttribute: () => true });
+const unbind = bindInput(canvas, wasm, () => {});
+const emit = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props));
+function chord(key) {
+  const keys = { key, code: "Key" + key.toUpperCase(), ctrlKey: true };
+  emit("keydown", keys);
+  emit("keyup", keys);
+  frame();
+}
+function copyAll() {
+  chord("a");
+  let text;
+  emit("copy", { clipboardData: { setData: (_, value) => { text = value; } } });
+  return text;
+}
+const original = copyAll();
+assert.match(original, /^package scene/);
+assert.notEqual(wasm.web_paste_ptr(65536), 0, "64 KiB paste should fit");
+assert.equal(wasm.web_paste_ptr(65537), 0, "oversized paste should be refused");
+const pasted = "café\r\n\t" + "0123456789".repeat(12) + "\nend";
+chord("v");
+emit("paste", { clipboardData: { getData: () => pasted } });
+settle(3);
+assert.equal(copyAll(), pasted.replace("\r\n", "\n"));
+chord("z");
+assert.equal(copyAll(), original, "one undo must restore all replaced lines");
+unbind();
+console.log("Editor paste passed with Unicode, indentation, line breaks and one undo");
 
 const theme = wasm.web_light();
 click(32, 872);

@@ -125,7 +125,7 @@ style_apply :: #force_inline proc(dst: ^bf.Style, over: bf.Style) {
 }
 
 // A field added to bf.Style or layout.Style fails here until merge_style takes it.
-#assert(intrinsics.type_struct_field_count(bf.Style) == 24)
+#assert(intrinsics.type_struct_field_count(bf.Style) == 25)
 #assert(intrinsics.type_struct_field_count(type_of(bf.Style{}.box)) == 13)
 
 @(private) take :: proc(dst: ^$T, src: T) {
@@ -163,6 +163,7 @@ style_apply :: #force_inline proc(dst: ^bf.Style, over: bf.Style) {
 	take(&out.bold, over.bold)
 	take(&out.mono, over.mono)
 	take(&out.focusable, over.focusable)
+	take(&out.capture_tab, over.capture_tab)
 	take(&out.aux_buttons, over.aux_buttons)
 	take(&out.scroll, over.scroll)
 	take(&out.paint, over.paint)

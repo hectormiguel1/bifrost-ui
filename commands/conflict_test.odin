@@ -122,7 +122,7 @@ commands_disabled_action_does_not_fire :: proc(t: ^testing.T) {
 	bf.finish(&gui)
 	ctrl_b := bf.Event{kind = .Key_Down, key = .B, ctrl = true}
 	bf.dispatch(&gui, ctrl_b)
-	testing.expect(t, !commands_dispatch(commands, ctrl_b, .Editor))
+	testing.expect(t, commands_dispatch(commands, ctrl_b, .Editor))
 	testing.expect(t, !commands_invoke(&bold))
 	testing.expect_value(t, state.hits, 0)
 
@@ -134,4 +134,46 @@ commands_disabled_action_does_not_fire :: proc(t: ^testing.T) {
 	testing.expect_value(t, state.hits, 2)
 	testing.expect(t, commands_invoke(&bold))
 	testing.expect_value(t, state.hits, 3)
+}
+
+@(test)
+commands_disabled_scope_chord_blocks_outer_global :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	global_state := Probe{open = true}
+	scoped_state := Probe{open = false}
+	global := Action{id = "global.bold", label = "Global", invoke = probe_invoke, enabled = probe_enabled, user = &global_state}
+	scoped := Action{id = "editor.bold", label = "Scoped", invoke = probe_invoke, enabled = probe_enabled, user = &scoped_state}
+	fallback := Action{id = "global.save", label = "Save", invoke = probe_invoke, enabled = probe_enabled, user = &global_state}
+
+	outer := Commands{actions = make([dynamic]^Action), bindings = make([dynamic]Command_Binding)}
+	inner := Commands{actions = make([dynamic]^Action), bindings = make([dynamic]Command_Binding)}
+	defer delete(outer.actions)
+	defer delete(outer.bindings)
+	defer delete(inner.actions)
+	defer delete(inner.bindings)
+
+	commands_add(&outer, &global, {.B, MOD_CTRL}, .All)
+	commands_add(&outer, &fallback, {.S, MOD_CTRL}, .All)
+	commands_add(&inner, &scoped, {.B, MOD_CTRL}, .Editor)
+
+	page := test_page(&gui)
+	outer_el := commands_scope(page, 700, outer, .All)
+	commands_scope(outer_el, 701, inner, .Editor)
+	bf.finish(&gui)
+
+	// Disabled matching inner scope chord consumes Ctrl+B so outer global does not fire.
+	bf.dispatch(&gui, {kind = .Key_Down, key = .B, ctrl = true})
+	testing.expect_value(t, scoped_state.hits, 0)
+	testing.expect_value(t, global_state.hits, 0)
+
+	// Unmatched chord still bubbles to the outer global scope.
+	bf.dispatch(&gui, {kind = .Key_Down, key = .S, ctrl = true})
+	testing.expect_value(t, global_state.hits, 1)
+
+	// Enabling the inner scope chord invokes only the scoped action.
+	scoped_state.open = true
+	bf.dispatch(&gui, {kind = .Key_Down, key = .B, ctrl = true})
+	testing.expect_value(t, scoped_state.hits, 1)
+	testing.expect_value(t, global_state.hits, 1)
 }

@@ -37,8 +37,9 @@ chart :: proc(parent: bf.Element, th: core.Theme, id: u64, p: Plot) -> bf.Elemen
 	if controls.valid_span(r) do return r
 	lo, hi := max(f64), -max(f64)
 	for p in pts {
+		if !(core.finite(p.x) && core.finite(p.y)) do continue
 		v := p.x if x_axis else p.y
-		if core.finite(v) do lo, hi = min(lo, v), max(hi, v)
+		lo, hi = min(lo, v), max(hi, v)
 	}
 	if hi < lo do return {0, 1}
 	if hi > lo && core.finite(hi - lo) do return {lo, hi}
@@ -98,6 +99,8 @@ chart :: proc(parent: bf.Element, th: core.Theme, id: u64, p: Plot) -> bf.Elemen
 	env := make([][2]f32, cols)
 	defer delete(env)
 	for &e in env do e = {max(f32), -max(f32)}
+	// Limit full-width backtracking while preserving every segment endpoint.
+	interpolation_budget := 4 * cols
 	add :: proc(env: [][2]f32, j: int, y: f32) {
 		if j >= 0 && j < len(env) && core.finite(f64(y)) {
 			env[j][0] = min(env[j][0], y)
@@ -137,12 +140,14 @@ chart :: proc(parent: bf.Element, th: core.Theme, id: u64, p: Plot) -> bf.Elemen
 		}
 		add(env, j0, f32((1 - (y_at(a, b, span_x, lo_x) - x.yr[0]) / dy) * f64(h)))
 		add(env, j1, f32((1 - (y_at(a, b, span_x, hi_x) - x.yr[0]) / dy) * f64(h)))
-		for j in j0 ..< j1 {
+		steps := min(j1 - j0, interpolation_budget)
+		for j in j0 ..< j0 + steps {
 			edge_x := x.xr[0] + f64(j + 1) / f64(cols) * dx
 			edge_y := f32((1 - (y_at(a, b, span_x, edge_x) - x.yr[0]) / dy) * f64(h))
 			add(env, j, edge_y)
 			add(env, j + 1, edge_y)
 		}
+		interpolation_budget -= steps
 	}
 	for e, j in env {
 		if e[0] > e[1] || e[1] < 0 || e[0] > h do continue
@@ -215,13 +220,19 @@ Node_Editor :: struct {nodes: []Node, edges: ^[dynamic]Node_Edge, style: bf.Styl
 
 @(private) Node_View :: struct {selected, dragging: int, last_x, last_y, pan_x, pan_y: f32, panning: bool}
 
-@(private) Node_Ctx :: struct {th: core.Theme, nodes: []Node, edges: ^[dynamic]Node_Edge, view: ^Node_View, el: bf.Element}
+@(private) Node_Ctx :: struct {th: core.Theme, nodes: []Node, edges: ^[dynamic]Node_Edge, view: ^Node_View, el: bf.Element, has_labels: bool}
 
 // Nodes can be selected and dragged with the primary button, connected by Ctrl-clicking a source
 // then destination, and panned with the middle button or by dragging empty canvas with primary.
 node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor) -> bf.Element {
 	x := bf.frame_new(parent.ui, Node_Ctx)
 	x.th, x.nodes, x.edges = th, e.nodes, e.edges
+	for n in e.nodes {
+		if n.label != "" {
+			x.has_labels = true
+			break
+		}
+	}
 	view, created := bf.keep(parent.ui, id, Node_View)
 	if created {
 		view.selected, view.dragging = -1, -1
@@ -230,20 +241,16 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 	s := core.style_merge({height = 260, bg = th.colors.inset, clip = true, focus = th.colors.accent}, e.style)
 	s.id, s.focusable, s.aux_buttons = id, true, true
 	core.hook(parent.ui, &s, x, on_event = node_event, paint = node_paint)
-	if s.disabled do core.inert_disabled(&s)
-	x.el = bf.div(parent, s)
-	has_labels := false
-	for n in e.nodes {
-		if n.label != "" {
-			has_labels = true
-			break
-		}
+	if s.disabled {
+		view.dragging, view.panning = -1, false
+		core.inert_disabled(&s)
 	}
-	if has_labels {
+	x.el = bf.div(parent, s)
+	if x.has_labels {
 		// Stack zero-advance anchors using existing gap positioning; labels clip to node and editor bounds.
 		overlay := bf.div(x.el, {width = 1, height = 1, gap = -1})
-		for n in e.nodes {
-			if n.label == "" || n.w <= 8 || n.h <= 4 do continue
+		for n, i in e.nodes {
+			if n.w <= 0 || n.h <= 0 do continue
 			xx, yy := n.x + view.pan_x, n.y + view.pan_y
 			if !(core.finite(f64(xx)) && core.finite(f64(yy)) && core.finite(f64(n.w)) && core.finite(f64(n.h))) do continue
 			if xx + n.w <= 0 || yy + n.h <= 0 do continue
@@ -253,13 +260,22 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 			bf.div(anchor, {})
 			row := bf.div(anchor, {direction = .Row, gap = xx - s.padding.left})
 			bf.div(row, {})
-			bf.label(row, n.label, {
+			// Paint each body and its caption together, in hit-test order.
+			label := n.label if n.w > 8 && n.h > 4 else ""
+			bf.label(row, label, {
 				width = n.w, height = n.h, padding = {left = 4, top = 4, right = 4}, clip = true,
-				fg = th.colors.text, font_size = th.font.caption,
+				fg = th.colors.text, font_size = th.font.caption, radius = th.radii.small,
+				bg = th.colors.selected if i == view.selected else th.colors.raised,
+				border = th.colors.outline, border_width = 1, user = x, paint = node_accent,
 			})
 		}
 	}
 	return x.el
+}
+
+@(private) node_accent :: proc(c: bf.Canvas, user: rawptr) {
+	x := cast(^Node_Ctx)user
+	bf.quad(c, {0, 0, c.bounds.w, 4}, x.th.colors.accent, x.th.radii.small)
 }
 
 @(private) node_hit :: proc(x: ^Node_Ctx, px, py: f32) -> int {
@@ -340,6 +356,7 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 			}
 		}
 	}
+	if x.has_labels do return
 	for n, i in x.nodes {
 		xx, yy := n.x + x.view.pan_x, n.y + x.view.pan_y
 		if xx + n.w < 0 || yy + n.h < 0 || xx > w || yy > h do continue

@@ -101,6 +101,7 @@ Tree :: struct {
 	cell:        Tree_Cell,
 	node:        ^int,
 	row:         int, // the cursor in rows
+	first:       bf.Element, // a table's first cell in the last built row; every row shares its x and width
 	on_activate: proc(user: rawptr, node: int),
 	icon:        proc(slot: bf.Element, th: core.Theme, user: rawptr, node: int, expanded: bool),
 	user:        rawptr,
@@ -208,7 +209,7 @@ tree_view :: proc(parent: bf.Element, th: core.Theme, id: u64, nodes: []Tree_Nod
 @(private) tree_press :: proc(owner: rawptr, row: int, ev: bf.Event) -> bool {
 	c := cast(^Tree_Ctx)owner
 	node := tree_node_at(c, row)
-	if node < 0 || !tree_parent(c, node) || !tree_chevron_hit(c.el, c.th, c.nodes[node].depth, ev.x) do return false
+	if node < 0 || !tree_parent(c, node) || !tree_chevron_hit(c.el, c.th, c.nodes[node].depth, ev.x, c.first) do return false
 	core.rows_select(&c.rc, row)
 	tree_toggle(c, node)
 	return true

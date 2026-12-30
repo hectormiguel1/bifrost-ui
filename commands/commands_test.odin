@@ -3,6 +3,7 @@ package commands
 
 import bf "bifrost:."
 import "core:testing"
+import "../controls"
 import "../core"
 import "../testutil"
 
@@ -80,20 +81,30 @@ import "../testutil"
 
 @(private = "file") MENU_BAR_ID :: u64(900)
 @(private = "file") REC_ID :: u64(950)
+@(private = "file") REC_OTHER_ID :: u64(951)
+@(private = "file") REC_WRAP_ID :: u64(952)
 
-@(private = "file") menu_bar_build :: proc(gui: ^bf.UI, th: core.Theme, save, bold, ping: ^Action) {
+@(private = "file") menu_bar_build :: proc(gui: ^bf.UI, th: core.Theme, save, bold, ping: ^Action, include_file := true) {
 	page := test_page(gui)
 	cmds := commands_new(gui)
-	commands_add(&cmds, save, {.S, MOD_CTRL}, .Menu)
+	if include_file do commands_add(&cmds, save, {.S, MOD_CTRL}, .Menu)
 	commands_add(&cmds, bold, {.B, MOD_CTRL}, .Menu)
 	commands_add(&cmds, bold, {.B, MOD_CTRL | MOD_SHIFT}, .Editor)
 	commands_add(&cmds, ping, {}, .All)
 	menu_bar(page, th, MENU_BAR_ID, cmds)
 }
 
-@(private = "file") recorder_build :: proc(gui: ^bf.UI, th: core.Theme, sc: ^Shortcut, log: ^Record_Log) {
+@(private = "file") recorder_build :: proc(gui: ^bf.UI, th: core.Theme, sc: ^Shortcut, log: ^Record_Log, bubbled: ^int = nil) {
 	page := test_page(gui)
-	shortcut_recorder(page, th, REC_ID, sc, test_on_record, log)
+	host := page
+	if bubbled != nil {
+		host = bf.div(page, {id = REC_WRAP_ID, user = bubbled, on_event = proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
+			if ev.kind == .Key_Down do (cast(^int)user)^ += 1
+			return false
+		}})
+	}
+	controls.button(host, th, REC_OTHER_ID, "Other", .Outlined)
+	shortcut_recorder(host, th, REC_ID, sc, test_on_record, log)
 }
 
 @(test)
@@ -343,6 +354,31 @@ commands_dispatch_uses_real_scoped_key_event :: proc(t: ^testing.T) {
 }
 
 @(test)
+commands_reject_unknown_key_before_lookup :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	state := test_state()
+	defer delete(state.invoked)
+	unbound := Action{id = "unbound", label = "Unbound", invoke = test_increment, user = &state}
+	commands := test_commands()
+	defer delete(commands.actions)
+	defer delete(commands.bindings)
+	commands_add(&commands, &unbound, {}, .All)
+	commands_add(&commands, &unbound, {.Unknown, MOD_CTRL}, .Editor)
+
+	page := test_page(&gui)
+	commands_scope(page, 700, commands, .Editor)
+	bf.finish(&gui)
+
+	testing.expect(t, commands_match(commands, .Unknown, MOD_NONE, .Editor) == nil)
+	testing.expect(t, commands_match(commands, .Unknown, MOD_CTRL, .Editor) == nil)
+	testing.expect(t, !commands_dispatch(commands, {kind = .Key_Down, key = .Unknown}, .Editor))
+	testing.expect(t, !commands_dispatch(commands, {kind = .Key_Down, key = .Unknown, ctrl = true}, .Editor))
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Unknown, ctrl = true})
+	testing.expect_value(t, state.value, i32(0))
+}
+
+@(test)
 commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
@@ -356,9 +392,9 @@ commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 	bold.category = "Edit"
 	ping := Action{id = "misc.ping", label = "Ping", invoke = test_increment, user = &state}
 
-	file_id := bf.sub(MENU_BAR_ID, 1)
-	edit_id := bf.sub(MENU_BAR_ID, 2)
-	other_id := bf.sub(MENU_BAR_ID, 3)
+	file_id := bf.sub(MENU_BAR_ID, "File")
+	edit_id := bf.sub(MENU_BAR_ID, "Edit")
+	other_id := bf.sub(MENU_BAR_ID, "Other")
 	edit_popup := bf.sub(edit_id, core.Part.Menu)
 	other_popup := bf.sub(other_id, core.Part.Menu)
 
@@ -419,6 +455,17 @@ commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 	testing.expect(t, testutil.has(&gui, bf.sub(bf.sub(file_id, core.Part.Menu), core.Part.Panel)), "file popup should open on click")
 	testing.expect_value(t, testutil.shown(&gui, "Save"), 1)
 	testing.expect_value(t, testutil.shown(&gui, "Ctrl+S"), 1)
+
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Escape})
+	menu_bar_build(&gui, th, &save, &bold, &ping)
+	bf.finish(&gui)
+
+	// Removing File shifts category order, yet Edit keeps its identity and popup.
+	testutil.click(&gui, edit_id)
+	menu_bar_build(&gui, th, &save, &bold, &ping, include_file = false)
+	bf.finish(&gui)
+	testing.expect(t, testutil.has(&gui, bf.sub(edit_popup, core.Part.Panel)), "edit popup should survive category removal")
+	testing.expect_value(t, testutil.shown(&gui, "Bold"), 1)
 }
 
 @(test)
@@ -467,4 +514,67 @@ commands_shortcut_recorder_draws_clicks_and_records :: proc(t: ^testing.T) {
 	recorder_build(&gui, th, &sc, &log)
 	bf.finish(&gui)
 	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 0)
+}
+
+@(test)
+commands_shortcut_recorder_ignores_unknown_and_handles_tab :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	th := core.dark_theme()
+	sc := Shortcut{.B, MOD_CTRL}
+	log := Record_Log{}
+	bubbled := 0
+
+	recorder_build(&gui, th, &sc, &log, &bubbled)
+	bf.finish(&gui)
+
+	// Click recorder, then press a modifier-only Unknown key: consume it and keep recording.
+	testutil.click(&gui, REC_ID)
+	recorder_build(&gui, th, &sc, &log, &bubbled)
+	bf.finish(&gui)
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Unknown, ctrl = true})
+	testing.expect_value(t, bubbled, 0)
+	testing.expect_value(t, sc, Shortcut{.B, MOD_CTRL})
+	testing.expect_value(t, log.n, 0)
+
+	recorder_build(&gui, th, &sc, &log, &bubbled)
+	bf.finish(&gui)
+	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 1)
+
+	// Tab while focused and recording records Tab and keeps focus on the recorder.
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
+	testing.expect_value(t, sc, Shortcut{.Tab, MOD_NONE})
+	testing.expect_value(t, log.n, 1)
+	testing.expect_value(t, log.last, Shortcut{.Tab, MOD_NONE})
+	testing.expect_value(t, gui.state.focused, REC_ID)
+
+	// Tab while idle traverses focus normally instead of recording.
+	recorder_build(&gui, th, &sc, &log, &bubbled)
+	bf.finish(&gui)
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
+	testing.expect_value(t, gui.state.focused, REC_OTHER_ID)
+	testing.expect_value(t, log.n, 1)
+
+	// Clicking away cancels recording immediately so Tab entering focus does not record.
+	testutil.click(&gui, REC_ID)
+	recorder_build(&gui, th, &sc, &log, &bubbled)
+	bf.finish(&gui)
+	testutil.click(&gui, REC_OTHER_ID)
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
+	testing.expect_value(t, gui.state.focused, REC_ID)
+	testing.expect_value(t, sc, Shortcut{.Tab, MOD_NONE})
+	testing.expect_value(t, log.n, 1)
+
+	// Rebuilding after focus loss clears the recording label as well.
+	testutil.click(&gui, REC_ID)
+	recorder_build(&gui, th, &sc, &log, &bubbled)
+	bf.finish(&gui)
+	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 1)
+	testutil.click(&gui, REC_OTHER_ID)
+	recorder_build(&gui, th, &sc, &log, &bubbled)
+	bf.finish(&gui)
+	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 0)
+	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
+	testing.expect_value(t, gui.state.focused, REC_ID)
+	testing.expect_value(t, log.n, 1)
 }

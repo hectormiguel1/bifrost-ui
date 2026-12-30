@@ -54,9 +54,10 @@ function codepointOf(e) {
 // with the browser.
 const WIDGET_CHORD_KEYS = new Set([Key.A, Key.Z, Key.Y, Key.F, Key.H, Key.Backspace, Key.Delete]);
 
-// Copy and cut send their Key_Down from the copy and cut events, so their keydown sends nothing.
-function isCopyCutChord(e) {
-  return (e.ctrlKey || e.metaKey) && !e.altKey && ["c", "x"].includes(e.key.toLowerCase());
+// Copy, cut and paste send their Key_Down from their clipboard events, so their keydown sends nothing.
+// A paste's text arrives with its event, after the keydown.
+function isClipboardChord(e) {
+  return (e.ctrlKey || e.metaKey) && !e.altKey && ["c", "x", "v"].includes(e.key.toLowerCase());
 }
 
 const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
@@ -75,7 +76,7 @@ export function bindInput(canvas, wasm, invalidate) {
   const sendText = (text, modifiers = 0) => {
     for (const ch of text) {
       const codepoint = ch.codePointAt(0);
-      // Skip control characters, such as CR and LF, so pasted line breaks do not become stray text.
+      // Skip control characters, such as CR and LF, so a committed line break does not become stray text.
       if (codepoint >= 32 && codepoint !== 127) send(Kind.Text, 0, 0, 0, 0, 0, modifiers, codepoint);
     }
   };
@@ -163,12 +164,18 @@ export function bindInput(canvas, wasm, invalidate) {
     { signal },
   );
 
-  // Clipboard text enters as Text codepoints. The default paste is prevented so text is not inserted twice.
+  // Paste stages the UTF-8 text in a wasm buffer and sends one Ctrl+V. The widget reads it through its
+  // clipboard, so line breaks and tabs stay and one undo reverts the whole paste. Zero bytes, or a size
+  // wasm refuses, sends nothing. The default paste is prevented.
   canvas.addEventListener(
     "paste",
     (e) => {
       e.preventDefault();
-      sendText(e.clipboardData?.getData("text/plain") ?? "");
+      const bytes = new TextEncoder().encode(e.clipboardData?.getData("text/plain") ?? "");
+      const ptr = wasm.web_paste_ptr(bytes.length) >>> 0;
+      if (!ptr) return;
+      new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+      send(Kind.Key_Down, 0, 0, 0, 0, Key.V, mods(e) | 2);
     },
     { signal },
   );
@@ -199,7 +206,7 @@ export function bindInput(canvas, wasm, invalidate) {
       const key = keyOf(e);
       held.set(e.code, key);
       // Space and Enter do not repeat as widget presses, as in events.odin. Their text still repeats.
-      if (!isCopyCutChord(e) && !(e.repeat && (key === Key.Space || key === Key.Enter))) {
+      if (!isClipboardChord(e) && !(e.repeat && (key === Key.Space || key === Key.Enter))) {
         send(Kind.Key_Down, 0, 0, 0, 0, key, mods(e));
       }
       const codepoint = codepointOf(e);

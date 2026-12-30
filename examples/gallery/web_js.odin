@@ -10,7 +10,11 @@ import sc "bifrost:scene"
 @(private = "file") g_gallery: Gallery
 @(private = "file") g_quads: []sc.Quad
 @(private = "file") g_copy: [dynamic]u8
+@(private = "file") g_paste: [dynamic]u8
 @(private = "file") g_ready: bool
+
+// Reject oversized pastes as a whole so the selection stays intact.
+@(private = "file") WEB_PASTE_MAX :: 64 * 1024
 
 main :: proc() {}
 
@@ -33,6 +37,14 @@ web_clip_set :: proc(user: rawptr, value: string) -> bool {
 	return true
 }
 
+// The staged paste, borrowed until the next web_event drops it.
+@(private = "file")
+web_clip_get :: proc(user: rawptr) -> string {
+	context = runtime.default_context()
+	_ = user
+	return string(g_paste[:])
+}
+
 @(export)
 web_init :: proc "c" () -> i32 {
 	context = runtime.default_context()
@@ -42,7 +54,7 @@ web_init :: proc "c" () -> i32 {
 		g_ui = {}
 		return 0
 	}
-	g_ui.clipboard = {nil, nil, web_clip_set}
+	g_ui.clipboard = {nil, web_clip_get, web_clip_set}
 	gallery_init(&g_gallery)
 	g_quads = nil
 	g_ready = true
@@ -130,10 +142,26 @@ web_copy_len :: proc "c" () -> i32 {
 	return i32(len(g_copy))
 }
 
+// Stages a paste of size UTF-8 bytes and returns where the host writes them. Returns nil when size is
+// not positive, is over WEB_PASTE_MAX or cannot be allocated. A Ctrl+V Key_Down reads the staged bytes
+// through the clipboard, and each web_event drops them when it ends.
+@(export)
+web_paste_ptr :: proc "c" (size: i32) -> rawptr {
+	context = runtime.default_context()
+	clear(&g_paste)
+	if !g_ready || g_ui.building || size <= 0 || size > WEB_PASTE_MAX do return nil
+	if resize(&g_paste, size) != nil {
+		clear(&g_paste)
+		return nil
+	}
+	return rawptr(raw_data(g_paste))
+}
+
 @(export)
 web_event :: proc "c" (kind: i32, x, y, dx, dy: f32, key, mods, codepoint, button: i32) {
 	context = runtime.default_context()
 	clear(&g_copy)
+	defer clear(&g_paste)
 	if !g_ready || !g_ui.font.ready || g_ui.building do return
 	if kind < 0 || kind > i32(max(input.Kind)) do return
 	k := input.Kind(kind)
@@ -178,6 +206,8 @@ web_destroy :: proc "c" () {
 	}
 	delete(g_copy)
 	g_copy = nil
+	delete(g_paste)
+	g_paste = nil
 	g_quads = nil
 	g_ready = false
 	free_all(context.temp_allocator)

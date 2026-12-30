@@ -6,6 +6,7 @@ import bft "bifrost:text"
 import "core:fmt"
 import "core:strconv"
 import "core:time"
+import "core:unicode/utf8"
 import "../core"
 
 Field :: struct {
@@ -62,7 +63,7 @@ field_parts :: proc(parent: bf.Element, th: core.Theme, id: u64, editor: ^edit.E
 	box.on_event, box.on_click, box.aux_buttons = nil, nil, false // user stays for a caller's paint
 	if off {
 		// The box stands in for the field, so a press on it still stops here, and no edit can reach the text.
-		if !masked do box.id = id
+		box.id = id
 		core.inert_disabled(&box)
 	}
 	p.box = bf.div(host, box)
@@ -76,11 +77,16 @@ field_parts :: proc(parent: bf.Element, th: core.Theme, id: u64, editor: ^edit.E
 	}
 	cell := bf.div(p.box, {direction = .Row, align = .Stretch, grow = 1, shrink = 1, gap = -under, clip = true})
 	if under > 0 do bf.label(cell, o.placeholder, {width = under, padding = bf.xy(sm, 0), fg = c.muted, mono = box.mono})
-	if masked {
-		inner.disabled = off
+	if off {
+		value := edit.value(editor)
+		if masked {
+			mask := bf.frame_slice(ui, u8, utf8.rune_count_in_string(value))
+			for &ch in mask do ch = '*'
+			value = string(mask)
+		}
+		p.field = bf.label(cell, value, {padding = bf.xy(sm, 0), mono = box.mono, bold = box.bold, disabled = masked})
+	} else if masked {
 		p.field = bf.masked_field(cell, id, editor, inner)
-	} else if off {
-		p.field = bf.label(cell, edit.value(editor), {padding = bf.xy(sm, 0), mono = box.mono, bold = box.bold})
 	} else {
 		p.field = bf.field(cell, id, editor, inner)
 	}

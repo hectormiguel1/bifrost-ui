@@ -89,9 +89,16 @@ TREE_PREFIX_BASE :: TREE_CHEVRON_W + TREE_ICON_GAP + TREE_ICON_SIZE
 	return node >= 0 && node + 1 < len(nodes) && nodes[node + 1].depth > nodes[node].depth
 }
 
-@(private) tree_chevron_hit :: proc(list_el: bf.Element, th: core.Theme, depth: int, x: f32) -> bool {
+// A table clips the arrow to its first cell, so `first` stops the hit at that cell's rendered edge.
+// A zero `first` (tree_view) leaves the arrow's own box as the target.
+@(private) tree_chevron_hit :: proc(list_el: bf.Element, th: core.Theme, depth: int, x: f32, first: bf.Element) -> bool {
 	left := bf.bounds(list_el).x + th.space.md + f32(max(depth, 0)) * TREE_INDENT
-	return x >= left && x < left + TREE_CHEVRON_W
+	right := left + TREE_CHEVRON_W
+	if first.ui != nil {
+		cell := bf.bounds(first)
+		left, right = max(left, cell.x), min(right, cell.x + cell.w)
+	}
+	return x >= left && x < right
 }
 
 @(private) tree_branch_depth :: proc(b: ^Tree_Branches, row: int) -> int {

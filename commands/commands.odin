@@ -69,6 +69,7 @@ commands_get :: proc(c: Commands, id: string) -> ^Action {
 // Scope precedence: a binding for the active scope wins over a global binding, independent of registration order.
 // Within one scope the first registered binding wins, so a repeated chord there leaves the later binding dead.
 commands_match :: proc(c: Commands, key: Key, mod: Mod, ctx: Focus) -> ^Action {
+	if key == .Unknown do return nil
 	for b in c.bindings {
 		if b.shortcut.key == key && b.shortcut.mod == mod && b.focus == ctx && ctx != .All do return b.action
 	}
@@ -115,9 +116,13 @@ commands_invoke :: proc(action: ^Action) -> bool {
 }
 
 // Dispatch a key-down event through the same scoped binding lookup used by commands_match.
+// A matching disabled binding still consumes the event so outer scopes cannot fall through to it.
 commands_dispatch :: proc(c: Commands, ev: bf.Event, ctx: Focus) -> bool {
-	if ev.kind != .Key_Down do return false
-	return commands_invoke(commands_match(c, ev.key, event_modifiers(ev), ctx))
+	if ev.kind != .Key_Down || ev.key == .Unknown do return false
+	action := commands_match(c, ev.key, event_modifiers(ev), ctx)
+	if action == nil do return false
+	_ = commands_invoke(action)
+	return true
 }
 
 @(private) Commands_Scope :: struct {commands: Commands, focus: Focus}
@@ -246,7 +251,7 @@ menu_bar :: proc(parent: bf.Element, th: core.Theme, id: u64, commands: Commands
 		for existing in groups do if existing == name do found = true
 		if !found do append(&groups, name)
 	}
-	for group, gi in groups {
+	for group in groups {
 		items := make([dynamic]overlays.Option, 0, len(commands.actions), alloc)
 		indices := make([dynamic]int, 0, len(commands.actions), alloc)
 		for a, ai in commands.actions {
@@ -265,7 +270,7 @@ menu_bar :: proc(parent: bf.Element, th: core.Theme, id: u64, commands: Commands
 		selected := bf.frame_new(parent.ui, int)
 		selected^ = -1
 		menu := overlays.Menu{placeholder = group, max_rows = 12}
-		menu_id := bf.sub(id, u64(gi + 1))
+		menu_id := bf.sub(id, group)
 		menu.on = proc(user: rawptr, picked: u64) {
 			x := cast(^Menu_Run)user
 			if x.selected^ >= 0 && x.selected^ < len(x.indices) do _ = commands_invoke(x.commands.actions[x.indices[x.selected^]])
@@ -286,13 +291,19 @@ menu_bar :: proc(parent: bf.Element, th: core.Theme, id: u64, commands: Commands
 shortcut_recorder :: proc(parent: bf.Element, th: core.Theme, id: u64, shortcut: ^Shortcut, on: proc(user: rawptr, shortcut: Shortcut), user: rawptr = nil) -> bf.Element {
 	r, _ := bf.keep(parent.ui, id, Recorder)
 	r.shortcut, r.on, r.user = shortcut, on, user
+	if r.recording && parent.ui.state.focused != id do r.recording = false
 	label := shortcut_to_string(shortcut^, bf.frame_allocator(parent.ui)) if !r.recording else "Press a shortcut…"
-	return controls.button(parent, th, id, label, .Outlined, {user = r, on_click = proc(user: rawptr, _: u64) {
+	return controls.button(parent, th, id, label, .Outlined, {capture_tab = true, aux_buttons = true, user = r, on_click = proc(user: rawptr, _: u64) {
 		x := cast(^Recorder)user
 		x.recording = true
 	}, on_event = proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
 		x := cast(^Recorder)user
+		if ev.kind == .Blur {
+			x.recording = false
+			return false
+		}
 		if !x.recording || ev.kind != .Key_Down do return false
+		if ev.key == .Unknown do return true
 		x.recording = false
 		x.shortcut^ = shortcut_record(ev.key, event_modifiers(ev))
 		if x.on != nil do x.on(x.user, x.shortcut^)

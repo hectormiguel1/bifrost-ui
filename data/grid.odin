@@ -66,6 +66,7 @@ Tree_Cell :: #type proc(user: rawptr, node, column: int) -> string
 	widths:      []f32,
 	column:      int,
 	column_key:  u64,
+	head:        bf.Element, // the header cell; its rendered width starts a drag on an unset width
 }
 
 @(private) grid_column_style :: proc(col: Column, widths: []f32, i: int) -> bf.Style {
@@ -173,7 +174,7 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 		if i + 1 < len(g.columns) && len(g.widths) == len(g.columns) {
 			hid := bf.sub(id, core.Part.Head, u64(i))
 			d := bf.frame_new(ui, Grid_Resize)
-			d.widths, d.column = g.widths, i
+			d.widths, d.column, d.head = g.widths, i, h
 			// Column descriptors may be frame-local. Keep a value key, never their titles.
 			d.column_key = bf.hash_values(col.title, col.width, col.align, col.sortable, col.mono)
 			d.take, d.seek, d.apply, d.same = grid_resize_take, grid_resize_seek, grid_resize_apply, grid_resize_same
@@ -210,7 +211,8 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	if d.column < 0 || d.column >= len(d.widths) do return false
 	g.d.id, g.d.count, g.d.tag = u64(uintptr(raw_data(d.widths))), len(d.widths), d.column_key
 	g.d.part = d.column
-	g.d.value[0] = f64(d.widths[d.column])
+	// An unset width starts from what the column renders, so a flex column does not snap to the minimum.
+	g.d.value[0] = f64(d.widths[d.column]) if d.widths[d.column] > 0 else f64(bf.bounds(d.head).w)
 	return true
 }
 
@@ -250,7 +252,7 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 		cell := bf.div(row, s)
 		if e != nil {
 			parts := controls.text_field(cell, c.th, cc.field_id, e, {style = {
-				grow = 1, shrink = 1, height = core.row_height(c.th) - 2,
+				grow = 1, shrink = 1, height = core.row_height(c.th) - 2, mono = col.mono,
 				on_event = grid_field_event, user = cc,
 			}})
 			grid_pending_focus(c, index, i, e, parts.field)
@@ -464,7 +466,10 @@ tree_table :: proc(
 	node := c.nodes[node_i]
 	if len(c.columns) == 0 {
 		tree_prefix(row, c.th, c.branches, index, node_i, c.open[node_i], c.icon, c.user)
-		bf.label(row, node.label, {grow = 1, shrink = 1, clip = true})
+		text := ""
+		if c.cell != nil do text = c.cell(c.user, node_i, 0)
+		if text == "" do text = node.label
+		bf.label(row, text, {grow = 1, shrink = 1, clip = true})
 		if node.badge != "" do overlays.pill(row, c.th, node.badge, node.tone)
 		return
 	}
@@ -472,6 +477,7 @@ tree_table :: proc(
 		s := table_cell(col)
 		s.direction, s.align, s.gap = .Row, .Center, c.th.space.md if ci == 0 else c.th.space.xs
 		cell := bf.div(row, s)
+		if ci == 0 do c.first = cell
 		if ci == 0 do tree_prefix(cell, c.th, c.branches, index, node_i, c.open[node_i], c.icon, c.user)
 		text := ""
 		if c.cell != nil do text = c.cell(c.user, node_i, ci)

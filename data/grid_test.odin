@@ -324,3 +324,141 @@ tree_table_keeps_expansion_when_flags_are_omitted :: proc(t: ^testing.T) {
 	st := bf.kept(&gui, 521, Tree_Table_State)
 	testing.expect(t, st != nil && st.open[0] && cursor == 0)
 }
+
+@(test)
+tree_arrow_hit_stops_at_first_cell_edge :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	th := core.dark_theme()
+	row_h := core.row_height(th)
+	// Depth 5 puts its arrow at x 98 ..< 114 of the list. A 80px first column ends at x 88, so that arrow is clipped.
+	nodes := [7]Tree_Node{
+		{label = "A"}, {label = "B", depth = 1}, {label = "C", depth = 2}, {label = "D", depth = 3},
+		{label = "E", depth = 4}, {label = "F", depth = 5}, {label = "G", depth = 6},
+	}
+	open := [7]bool{0 = true, 1 = true, 2 = true, 3 = true, 4 = true, 5 = true}
+	columns := [2]Column{{title = "Name", width = 80}, {title = "Kind", width = 90}}
+	build :: proc(gui: ^bf.UI, nodes: []Tree_Node, open: []bool, columns: []Column) {
+		tree_table(test_page(gui), core.dark_theme(), 530, nodes, open, height = 300, columns = columns)
+		bf.finish(gui)
+	}
+	build(&gui, nodes[:], open[:], columns[:])
+	list := testutil.rect_of(&gui, 530)
+	testutil.click_at(&gui, list.x + th.space.md + 5*TREE_INDENT + TREE_CHEVRON_W*0.5, list.y + 5.5*row_h)
+	build(&gui, nodes[:], open[:], columns[:])
+	testing.expect(t, open[5], "an arrow clipped out of the first cell does not toggle its node")
+
+	testutil.click_at(&gui, list.x + th.space.md + 2*TREE_INDENT + TREE_CHEVRON_W*0.5, list.y + 2.5*row_h)
+	build(&gui, nodes[:], open[:], columns[:])
+	testing.expect(t, !open[2], "an arrow inside the first cell still toggles its node")
+
+	// tree_view has no columns, so its arrow keeps the full box at the same depth.
+	view_open := [7]bool{0 = true, 1 = true, 2 = true, 3 = true, 4 = true, 5 = true}
+	build_view :: proc(gui: ^bf.UI, nodes: []Tree_Node, open: []bool) {
+		tree_view(test_page(gui), core.dark_theme(), 531, nodes, Tree{expanded = open, height = 300})
+		bf.finish(gui)
+	}
+	build_view(&gui, nodes[:], view_open[:])
+	view_list := testutil.rect_of(&gui, 531)
+	testutil.click_at(&gui, view_list.x + th.space.md + 5*TREE_INDENT + TREE_CHEVRON_W*0.5, view_list.y + 5.5*row_h)
+	build_view(&gui, nodes[:], view_open[:])
+	testing.expect(t, !view_open[5], "tree_view keeps its arrow box at depth 5")
+}
+
+@(test)
+tree_table_without_columns_reads_cell_zero_with_label_fallback :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	Cell_Rig :: struct {
+		calls:  [2]int,
+		other:  bool, // set when the callback reads a column other than 0
+	}
+	r := Cell_Rig{}
+	nodes := [2]Tree_Node{{label = "Alpha"}, {label = "Beta"}}
+	tree_table(test_page(&gui), core.dark_theme(), 540, nodes[:], nil, height = 80,
+		cell = proc(user: rawptr, node, column: int) -> string {
+			x := cast(^Cell_Rig)user
+			if column != 0 do x.other = true
+			x.calls[node] += 1
+			return "Custom" if node == 0 else ""
+		}, user = &r)
+	bf.finish(&gui)
+	testing.expect(t, r.calls[0] > 0 && r.calls[1] > 0, "the cell callback runs for each node at column 0")
+	testing.expect(t, !r.other, "a tree without columns reads only column 0")
+	testing.expect_value(t, testutil.shown(&gui, "Custom"), 1)
+	testing.expect_value(t, testutil.shown(&gui, "Beta"), 1) // an empty result falls back to the label
+	testing.expect_value(t, testutil.shown(&gui, "Alpha"), 0)
+}
+
+@(test)
+data_grid_fields_follow_column_mono :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	values: [2]edit.Edit
+	defer {for &e in values do edit.destroy(&e)}
+	for &e in values {
+		value, err := edit.init("0x1F", gui.allocator)
+		if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
+		e = value
+	}
+	columns := [2]Column{{title = "Code", mono = true}, {title = "Name"}}
+	data_grid(test_page(&gui), core.dark_theme(), 450, {
+		columns = columns[:], rows = 1, height = 140, user = &values,
+		cell = proc(user: rawptr, row, column: int) -> ^edit.Edit {
+			return &(cast(^[2]edit.Edit)user)[column]
+		},
+	})
+	bf.finish(&gui)
+	mono_field := bf.sub(bf.sub(450, core.Part.Item, 0), core.Part.Field)
+	plain_field := bf.sub(bf.sub(450, core.Part.Item, 1), core.Part.Field)
+	if !testing.expect(t, testutil.has(&gui, mono_field) && testutil.has(&gui, plain_field), "each cell builds its field") do return
+	testing.expect(t, gui.items[gui.indices[mono_field]].style.mono, "a mono column sets mono on its text field")
+	testing.expect(t, !gui.items[gui.indices[plain_field]].style.mono, "a proportional column keeps its text field proportional")
+}
+
+@(test)
+data_grid_resize_starts_from_rendered_width_when_unset :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	build :: proc(gui: ^bf.UI, id: u64, columns: []Column, widths: []f32) {
+		data_grid(test_page(gui), core.dark_theme(), id, {
+			columns = columns, widths = widths, height = 140,
+			cell = proc(user: rawptr, row, column: int) -> ^edit.Edit {return nil},
+		})
+		bf.finish(gui)
+	}
+	// A column with col.width 140 and no caller width starts its drag at 140, not at the 32px minimum.
+	widths := [2]f32{}
+	columns := [2]Column{{title = "A", width = 140}, {title = "B"}}
+	build(&gui, 460, columns[:], widths[:])
+	handle := testutil.rect_of(&gui, bf.sub(460, core.Part.Head, 0))
+	x, y := handle.x + handle.w*0.5, handle.y + handle.h*0.5
+	testutil.point(&gui, .Down, x, y)
+	build(&gui, 460, columns[:], widths[:])
+	testutil.point(&gui, .Move, x + 26, y)
+	testutil.point(&gui, .Up, x + 26, y)
+	build(&gui, 460, columns[:], widths[:])
+	testing.expect(t, testutil.near(widths[0], 166), "an unset fixed column drags from its 140px width")
+
+	// A flex column starts from its rendered width. A press without a move keeps it, then a drag adds to it.
+	flex_widths := [2]f32{}
+	flex := [2]Column{{title = "A"}, {title = "B", width = 80}}
+	build(&gui, 461, flex[:], flex_widths[:])
+	handle = testutil.rect_of(&gui, bf.sub(461, core.Part.Head, 0))
+	x, y = handle.x + handle.w*0.5, handle.y + handle.h*0.5
+	testutil.point(&gui, .Down, x, y)
+	build(&gui, 461, flex[:], flex_widths[:])
+	testutil.point(&gui, .Up, x, y)
+	build(&gui, 461, flex[:], flex_widths[:])
+	rendered := flex_widths[0]
+	testing.expect(t, rendered > 32, "a press on an unset flex column keeps its rendered width")
+
+	handle = testutil.rect_of(&gui, bf.sub(461, core.Part.Head, 0))
+	x, y = handle.x + handle.w*0.5, handle.y + handle.h*0.5
+	testutil.point(&gui, .Down, x, y)
+	build(&gui, 461, flex[:], flex_widths[:])
+	testutil.point(&gui, .Move, x + 26, y)
+	testutil.point(&gui, .Up, x + 26, y)
+	build(&gui, 461, flex[:], flex_widths[:])
+	testing.expect(t, testutil.near(flex_widths[0], rendered + 26), "a flex column drags from its rendered width")
+}

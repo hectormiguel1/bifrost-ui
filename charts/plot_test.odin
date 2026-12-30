@@ -2,6 +2,7 @@
 package charts
 
 import bf "bifrost:."
+import "core:math"
 import "core:testing"
 import "../core"
 import "../testutil"
@@ -27,6 +28,35 @@ large_plot_work_is_bounded_by_viewport :: proc(t: ^testing.T) {
 	chart(test_page(&gui, 128, 100), core.dark_theme(), 1, Plot{kind = .Line, points = pts[:], style = {width = 80, height = 60}})
 	quads := bf.finish(&gui)
 	testing.expect(t, len(quads) <= 85, "line plot emits at most one mark per pixel column")
+}
+
+@(test)
+plot_range_ignores_points_with_nonfinite_coordinates :: proc(t: ^testing.T) {
+	nan := math.nan_f64()
+	pts := [4]Plot_Point{{1, nan}, {5, 5}, {100, nan}, {10, 10}}
+	xr := plot_range({}, pts[:], true)
+	yr := plot_range({}, pts[:], false)
+	testing.expect(t, xr == {5, 10}, "x range uses only points with finite x and y")
+	testing.expect(t, yr == {5, 10}, "y range uses only points with finite x and y")
+}
+
+@(test)
+line_plot_bounds_interpolation_for_alternating_full_span_points :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t); defer bf.destroy(&gui)
+	pts: [10000]Plot_Point
+	for &p, i in pts do p = {f64(i % 2), f64((i % 2) * 100)}
+	chart(test_page(&gui, 128, 100), core.dark_theme(), 1, Plot{
+		kind = .Line, points = pts[:], x_range = {0, 1}, y_range = {0, 100}, style = {width = 80, height = 60},
+	})
+	quads := bf.finish(&gui)
+	testing.expect(t, len(quads) <= 85, "alternating full-span segments stay within the viewport paint bound")
+	first, last := false, false
+	for q in quads {
+		if q.color != core.tone_color(core.dark_theme(), .Neutral) do continue
+		if q.bounds.x == 0 && q.bounds.y + q.bounds.h >= 59 do first = true
+		if q.bounds.x >= 79 && q.bounds.y < 1 do last = true
+	}
+	testing.expect(t, first && last, "line envelope keeps endpoint extrema after interpolation budget runs out")
 }
 
 @(test)
@@ -128,4 +158,40 @@ node_editor_ctrl_click_connects_nodes :: proc(t: ^testing.T) {
 	testing.expect(t, len(edges) == 1 && edges[0] == Node_Edge{0, 1}, "Ctrl-click connects the selected node to its destination")
 	build(&gui, th, nodes[:], &edges)
 	testing.expect(t, testutil.count_color(gui.quads[:], th.colors.muted) > 0, "connected edge paints on the next frame")
+}
+
+@(test)
+node_editor_disable_ends_drag :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t); defer bf.destroy(&gui)
+	nodes := [1]Node{{20, 20, 60, 36, "A"}}
+	build := proc(gui: ^bf.UI, nodes: []Node, disabled: bool) {
+		page := test_page(gui, 160, 100)
+		node_editor(page, core.dark_theme(), 91, Node_Editor{nodes = nodes, style = {width = 140, height = 80, disabled = disabled}})
+		bf.finish(gui)
+	}
+	build(&gui, nodes[:], false)
+	testutil.point(&gui, .Move, 30, 30); testutil.point(&gui, .Down, 30, 30)
+	testing.expect(t, bf.captured(&gui, 91), "primary node drag captures its pointer")
+	build(&gui, nodes[:], true)
+	testutil.point(&gui, .Up, 40, 40)
+	build(&gui, nodes[:], false)
+	testutil.point(&gui, .Move, 50, 50)
+	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "hover after re-enabling cannot continue a disabled drag")
+}
+
+@(test)
+node_editor_paints_later_node_over_earlier_label :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t); defer bf.destroy(&gui)
+	nodes := [2]Node{{20, 20, 80, 40, "first"}, {50, 20, 80, 40, "second"}}
+	page := test_page(&gui, 180, 100)
+	node_editor(page, core.dark_theme(), 92, Node_Editor{nodes = nodes[:], style = {width = 160, height = 80}})
+	quads := bf.finish(&gui)
+	first_label_i, later_body_i := -1, -1
+	for q, i in quads {
+		if q.uv != {} && q.bounds.x >= 24 && q.bounds.x < 50 && q.bounds.y >= 20 && q.bounds.y < 60 && first_label_i < 0 {
+			first_label_i = i
+		}
+		if q.bounds == {50, 20, 80, 40} do later_body_i = i
+	}
+	testing.expect(t, first_label_i >= 0 && later_body_i > first_label_i, "later opaque node body covers earlier node label")
 }
