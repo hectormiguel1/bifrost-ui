@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (next)
+
+- Removed duplicate widget names: `flat_button`, `filled_button`, `tonal_button` and `outlined_button` are replaced by `button` with a variant, `select_menu` is replaced by `dropdown`, and `snackbar` is replaced by `toast` with `side = .Bottom`.
+- Made internal types private: `forms.Calendar_Part`, `forms.Calendar_Ctx`, `forms.Calendar_Day`, `forms.Time_Part` and `text.Line`, and removed their root aliases from `aliases.odin`.
+- Moved drag and range helpers from `controls` into `core`: `Drag`, `Dragger`, `drag_keep`, `drag_style`, `drag_cancel`, `drag_moved`, `drag_event`, `axis`, `positive` and `valid_span`, plus new `fit_range`. `controls` keeps `Drag`, `Dragger`, `drag_keep` and `drag_style` as aliases.
+- Moved ASCII case-folding helpers from `overlays` into `core`: `Fold_Needle`, `fold_set` and `fold_contains`, plus `fold_byte`, `fold_compare` and `fold_equal`.
+- Added `core.Measured`, `core.measure` and `core.measure_hook` for tracking widget bounds across frames.
+- Added `overlays.layer_card` for anchored or modal overlay cards that trap focus and restore the previous focus on close.
+- `asset_grid` and `reorderable_list` now use `core.view_list`, so a zero height fills the parent and can show a scrollbar.
+- `popover` now uses `overlays.layer_card`, keeping Tab inside the open popover and restoring focus when closed from outside.
+- Code editor undo and redo now keep the document's allocator instead of switching to the UI allocator.
+- Node editor drags and pans now require pointer capture, and Escape cancels them. Only a middle drag counts as a held auxiliary pan.
+
 ## 0.2.0 · 2026-12-30
 
 This release needs the pinned Bifröst revision, `3015e99`. Run `git submodule update --init --recursive` after upgrading.
