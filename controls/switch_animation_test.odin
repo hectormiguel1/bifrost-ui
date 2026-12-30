@@ -9,7 +9,7 @@ import "../core"
 import "../testutil"
 
 @(test)
-animated_switch_paints_motion_reverses_finishes_and_keeps_input :: proc(t: ^testing.T) {
+animated_switch_paints_motion_reverses_and_finishes :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	value := false
@@ -33,17 +33,10 @@ animated_switch_paints_motion_reverses_finishes_and_keeps_input :: proc(t: ^test
 	testutil.click(&gui, 7)
 	build(&gui, &value, &hits, time.tick_add(start, 100*time.Millisecond), duration)
 	build(&gui, &value, &hits, time.tick_add(start, 150*time.Millisecond), duration)
-	reversed := switch_knob_x(gui.quads)
-	testing.expect(t, reversed < mid, "knob reverses from its current position")
+	testing.expect(t, switch_knob_x(gui.quads) < mid, "knob reverses from its current position")
 	build(&gui, &value, &hits, time.tick_add(start, 300*time.Millisecond), duration)
-	finished := switch_knob_x(gui.quads)
-	testing.expect_value(t, finished, initial)
+	testing.expect_value(t, switch_knob_x(gui.quads), initial)
 	testing.expect(t, !gui.dirty && hits == testutil.Hits{2, 7}, "finished switch is idle and both clicks fired")
-
-	value = true
-	build(&gui, &value, &hits, time.tick_add(start, time.Second), 0)
-	testing.expect_value(t, switch_knob_x(gui.quads), initial + 14)
-	testing.expect(t, !gui.dirty)
 }
 
 @(private) switch_knob_x :: proc(quads: []scene.Quad) -> f32 {

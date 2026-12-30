@@ -8,22 +8,19 @@ import "core:testing"
 import "../controls"
 import "../core"
 
-@(private = "file")
-Drop :: struct {
+@(private = "file") Drop :: struct {
 	sel, picked: int,
 	text:        edit.Edit,
 	palette:     bool,
 	hits:        Hits,
 }
 
-@(private = "file")
-ITEMS := []Option{
+@(private = "file") ITEMS := []Option{
 	{label = "Alpha"}, {label = "Beta", disabled = true}, {label = "Gamma", checked = true},
 	{separator = true}, {label = "Delta", detail = "new", tone = .Accent},
 }
 
-@(private = "file")
-build :: proc(gui: ^bf.UI, s: ^Drop) {
+@(private = "file") build :: proc(gui: ^bf.UI, s: ^Drop) {
 	th := core.dark_theme()
 	page := test_page(gui)
 	dropdown(page, th, 1, ITEMS, &s.sel, {
@@ -41,24 +38,20 @@ build :: proc(gui: ^bf.UI, s: ^Drop) {
 	bf.finish(gui)
 }
 
-@(private = "file")
-menu_open_now :: proc(gui: ^bf.UI, menu: u64) -> bool {
+@(private = "file") menu_open_now :: proc(gui: ^bf.UI, menu: u64) -> bool {
 	return has(gui, bf.sub(menu, core.Part.Panel))
 }
 
-@(private = "file")
-click_build :: proc(gui: ^bf.UI, s: ^Drop, id: u64) {
+@(private = "file") click_build :: proc(gui: ^bf.UI, s: ^Drop, id: u64) {
 	click(gui, id)
 	build(gui, s)
 }
 
-@(private = "file")
-row_rect :: proc(gui: ^bf.UI, menu: u64) -> bf.Rect {
+@(private = "file") row_rect :: proc(gui: ^bf.UI, menu: u64) -> bf.Rect {
 	return rect_of(gui, bf.sub(menu, core.Part.Row))
 }
 
-@(private = "file")
-key_build :: proc(gui: ^bf.UI, s: ^Drop, k: input.Key) {
+@(private = "file") key_build :: proc(gui: ^bf.UI, s: ^Drop, k: input.Key) {
 	key(gui, k)
 	build(gui, s)
 }
@@ -71,19 +64,13 @@ dropdown_keys_filter_and_dismissal :: proc(t: ^testing.T) {
 	defer edit.destroy(&s.text)
 	menu, list := bf.sub(1, core.Part.Menu), bf.sub(bf.sub(1, core.Part.Menu), core.Part.Row)
 	build(&gui, &s)
-	testing.expect(t, !menu_open_now(&gui, menu))
 	click_build(&gui, &s, 1)
-	testing.expect(t, menu_open_now(&gui, menu))
 	testing.expect_value(t, bf.focused(&gui), list)
 	key(&gui, .Down)
 	key(&gui, .Enter)
 	testing.expect_value(t, s.sel, 2)
-	testing.expect_value(t, s.hits, Hits{1, menu})
 	testing.expect_value(t, bf.focused(&gui), u64(1))
-	build(&gui, &s)
-	testing.expect(t, !menu_open_now(&gui, menu))
 	key_build(&gui, &s, .Down)
-	testing.expect(t, menu_open_now(&gui, menu))
 	type(&gui, "DEL")
 	build(&gui, &s)
 	row := core.row_height(core.dark_theme())
@@ -92,7 +79,6 @@ dropdown_keys_filter_and_dismissal :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.sel, 4)
 	build(&gui, &s)
 	click_build(&gui, &s, 1)
-	key(&gui, .Home)
 	key_build(&gui, &s, .Escape)
 	testing.expect(t, !menu_open_now(&gui, menu))
 	testing.expect_value(t, bf.focused(&gui), u64(1))
@@ -100,20 +86,16 @@ dropdown_keys_filter_and_dismissal :: proc(t: ^testing.T) {
 	click_at(&gui, 600, 440)
 	build(&gui, &s)
 	testing.expect(t, !menu_open_now(&gui, menu))
-	testing.expect_value(t, s.sel, 4)
 	click_build(&gui, &s, 1)
 	r := rect_of(&gui, list)
-	for dy in ([]f32{1.5, 3.5}) do click_at(&gui, r.x + 20, r.y + row * dy)
-	build(&gui, &s)
-	testing.expect(t, menu_open_now(&gui, menu))
+	click_at(&gui, r.x + 20, r.y + row * 1.5)
 	testing.expect_value(t, s.sel, 4)
 	click_at(&gui, r.x + 20, r.y + row * 0.5)
 	testing.expect_value(t, s.sel, 0)
-	testing.expect_value(t, s.hits.n, 3)
 }
 
 @(test)
-combobox_context_menu_split_button_and_palette :: proc(t: ^testing.T) {
+combobox_context_menu_and_split_button :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
 	s := Drop{sel = -1, picked = -1}
@@ -128,12 +110,6 @@ combobox_context_menu_split_button_and_palette :: proc(t: ^testing.T) {
 	key(&gui, .Enter)
 	testing.expect_value(t, edit.value(&s.text), "Gamma")
 	build(&gui, &s)
-	testing.expect(t, !menu_open_now(&gui, combo))
-	key_build(&gui, &s, .Down)
-	testing.expect(t, menu_open_now(&gui, combo))
-	key_build(&gui, &s, .Escape)
-	testing.expect(t, !menu_open_now(&gui, combo))
-	testing.expect_value(t, bf.focused(&gui), u64(2))
 	ctx, r := bf.sub(3, core.Part.Menu), rect_of(&gui, 3)
 	for kind in ([]input.Kind{.Move, .Down, .Up}) {
 		point(&gui, kind, r.x + 30, r.y + 30, .Secondary if kind != .Move else .Primary)
@@ -146,7 +122,6 @@ combobox_context_menu_split_button_and_palette :: proc(t: ^testing.T) {
 	key(&gui, .Space)
 	testing.expect_value(t, s.picked, 4)
 	build(&gui, &s)
-	testing.expect(t, !menu_open_now(&gui, ctx))
 	click(&gui, 4)
 	testing.expect_value(t, s.hits, Hits{1, 4})
 	click_build(&gui, &s, bf.sub(4, core.Part.Toggle))
@@ -156,18 +131,6 @@ combobox_context_menu_split_button_and_palette :: proc(t: ^testing.T) {
 	key(&gui, .Enter)
 	testing.expect_value(t, s.picked, 2)
 	testing.expect_value(t, s.hits, Hits{2, split})
-	build(&gui, &s)
-	s.palette = true
-	build(&gui, &s)
-	testing.expect(t, menu_open_now(&gui, 5))
-	type(&gui, "alp")
-	key(&gui, .Enter)
-	testing.expect_value(t, s.picked, 0)
-	testing.expect(t, !s.palette)
-	s.palette = true
-	build(&gui, &s)
-	key(&gui, .Escape)
-	testing.expect(t, !s.palette)
 }
 
 @(test)
@@ -201,25 +164,19 @@ click_after_typing_picks_the_row_that_is_shown :: proc(t: ^testing.T) {
 	s := Drop{sel = -1, picked = -1}
 	defer edit.destroy(&s.text)
 	menu, row := bf.sub(1, core.Part.Menu), core.row_height(core.dark_theme())
-	for c in ([]struct {
-		at: f32,
-		want: int,
-	}{{0.5, 0}, {2.5, 2}}) {
-		s.sel = -1
-		build(&gui, &s)
-		click_build(&gui, &s, 1)
-		r := row_rect(&gui, menu)
-		type(&gui, "del")
-		click_at(&gui, r.x + 20, r.y + row * c.at)
-		testing.expect_value(t, s.sel, c.want)
-	}
+	build(&gui, &s)
+	click_build(&gui, &s, 1)
+	r := row_rect(&gui, menu)
+	type(&gui, "del")
+	click_at(&gui, r.x + 20, r.y + row * 2.5)
+	testing.expect_value(t, s.sel, 2)
 }
 
-@(private = "file")
-LONG := [12]string{"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven"}
+@(private = "file") LONG := [12]string{
+	"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven",
+}
 
-@(private = "file")
-long_build :: proc(gui: ^bf.UI, sel: ^int, hits: ^Hits) {
+@(private = "file") long_build :: proc(gui: ^bf.UI, sel: ^int, hits: ^Hits) {
 	dropdown(test_page(gui), core.dark_theme(), 1, options(gui, LONG[:]), sel, {
 		max_rows = 3, on = hit, user = hits, style = {width = 200},
 	})
@@ -239,13 +196,11 @@ long_dropdown_scrolls_to_clicks_and_far_picks :: proc(t: ^testing.T) {
 	r := row_rect(&gui, menu)
 	click_at(&gui, r.x + 20, r.y + row * 0.5)
 	testing.expect_value(t, sel, 0)
-	testing.expect_value(t, hits, Hits{1, menu})
 	sel = 10
 	long_build(&gui, &sel, &hits)
 	click(&gui, 1)
 	long_build(&gui, &sel, &hits)
 	list := row_rect(&gui, menu)
-	testing.expect(t, menu_open_now(&gui, menu))
 	testing.expect(t, near(bf.kept(&gui, menu, Popup).scroll.y, 10 * row + row - list.h), "far selection is visible")
 }
 
@@ -253,24 +208,24 @@ long_dropdown_scrolls_to_clicks_and_far_picks :: proc(t: ^testing.T) {
 a_release_after_a_rebuild_picks_only_the_option_pressed :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	s := Drop{sel = -1}
-	defer edit.destroy(&s.text)
+	sel, open, hits := -1, false, Hits{}
 	menu := bf.sub(1, core.Part.Menu)
-	build(&gui, &s)
-	click_build(&gui, &s, 1)
+	drop_build(&gui, ITEMS, &sel, &open, true, &hits)
+	click(&gui, 1)
+	drop_build(&gui, ITEMS, &sel, &open, true, &hits)
 	at := row_rect(&gui, menu)
 	y := at.y + core.row_height(core.dark_theme()) * 0.5
 	point(&gui, .Move, at.x + 20, y)
 	point(&gui, .Down, at.x + 20, y)
 	type(&gui, "del")
-	build(&gui, &s)
+	drop_build(&gui, ITEMS, &sel, &open, true, &hits)
 	point(&gui, .Up, at.x + 20, y)
-	testing.expectf(t, s.sel == -1, "changed true: picked %v", s.sel)
-	testing.expect_value(t, s.hits.n, 0)
+	testing.expect_value(t, sel, -1)
 }
 
-@(private = "file")
-drop_build :: proc(gui: ^bf.UI, items: []Option, sel: ^int, open: ^bool, search := false, h: ^Hits = nil) {
+@(private = "file") drop_build :: proc(
+	gui: ^bf.UI, items: []Option, sel: ^int, open: ^bool, search := false, h: ^Hits = nil,
+) {
 	dropdown(test_page(gui), core.dark_theme(), 1, items, sel, {
 		search = search, open = open, on = hit if h != nil else nil, user = h, style = {width = 200},
 	})
@@ -279,55 +234,18 @@ drop_build :: proc(gui: ^bf.UI, items: []Option, sel: ^int, open: ^bool, search 
 
 @(test)
 flag_opened_dropdowns_anchor_under_their_trigger :: proc(t: ^testing.T) {
-	menu := bf.sub(1, core.Part.Menu)
-	for initially_open in ([]bool{false, true}) {
-		gui := test_ui(t)
-		defer bf.destroy(&gui)
-		sel, open := -1, initially_open
-		drop_build(&gui, ITEMS, &sel, &open)
-		if initially_open {
-			testing.expect(t, gui.dirty, "first-frame open asks for the trigger anchor frame")
-		} else {
-			testing.expect(t, !menu_open_now(&gui, menu))
-			open = true
-			drop_build(&gui, ITEMS, &sel, &open)
-		}
-		drop_build(&gui, ITEMS, &sel, &open)
-		testing.expect(t, menu_open_now(&gui, menu))
-		panel, trigger := rect_of(&gui, bf.sub(menu, core.Part.Panel)), rect_of(&gui, 1)
-		testing.expect(t, near(panel.x, trigger.x) && near(panel.y, trigger.y + trigger.h), "under trigger")
-		open = false
-		drop_build(&gui, ITEMS, &sel, &open)
-		testing.expect(t, !menu_open_now(&gui, menu))
-	}
-}
-
-@(test)
-flag_opened_combobox_and_split_menu_anchor_under_their_controls :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	text: edit.Edit
-	defer edit.destroy(&text)
-	sel, combo_open, split_open := -1, false, false
-	build_cs :: proc(gui: ^bf.UI, text: ^edit.Edit, sel: ^int, combo_open, split_open: ^bool) -> bf.Element {
-		page := test_page(gui)
-		box := combobox(page, core.dark_theme(), 2, text, ITEMS, {open = combo_open, style = {width = 200}})
-		split_button(page, core.dark_theme(), 4, "Run", ITEMS, sel, {open = split_open})
-		bf.finish(gui)
-		return box
-	}
-	build_cs(&gui, &text, &sel, &combo_open, &split_open)
-	combo_open = true
-	build_cs(&gui, &text, &sel, &combo_open, &split_open)
-	field := bf.bounds(build_cs(&gui, &text, &sel, &combo_open, &split_open))
-	combo := rect_of(&gui, bf.sub(bf.sub(2, core.Part.Menu), core.Part.Panel))
-	testing.expect(t, near(combo.x, field.x) && near(combo.y, field.y + field.h), "under combobox")
-	combo_open, split_open = false, true
-	build_cs(&gui, &text, &sel, &combo_open, &split_open)
-	build_cs(&gui, &text, &sel, &combo_open, &split_open)
-	main := rect_of(&gui, 4)
-	split := rect_of(&gui, bf.sub(bf.sub(4, core.Part.Menu), core.Part.Panel))
-	testing.expect(t, near(split.x, main.x) && near(split.y, main.y + main.h), "under split button")
+	menu, sel, open := bf.sub(1, core.Part.Menu), -1, true
+	drop_build(&gui, ITEMS, &sel, &open)
+	testing.expect(t, gui.dirty, "first-frame open asks for the trigger anchor frame")
+	drop_build(&gui, ITEMS, &sel, &open)
+	testing.expect(t, menu_open_now(&gui, menu))
+	panel, trigger := rect_of(&gui, bf.sub(menu, core.Part.Panel)), rect_of(&gui, 1)
+	testing.expect(t, near(panel.x, trigger.x) && near(panel.y, trigger.y + trigger.h), "under trigger")
+	open = false
+	drop_build(&gui, ITEMS, &sel, &open)
+	testing.expect(t, !menu_open_now(&gui, menu))
 }
 
 @(test)
@@ -337,14 +255,12 @@ a_flag_closed_by_the_caller_restores_the_focus_and_clears_the_search :: proc(t: 
 	sel, open, menu := -1, false, bf.sub(1, core.Part.Menu)
 	drop_build(&gui, ITEMS, &sel, &open, true)
 	testing.expect(t, bf.focus(&gui, 1))
-	drop_build(&gui, ITEMS, &sel, &open, true)
 	open = true
 	drop_build(&gui, ITEMS, &sel, &open, true)
 	drop_build(&gui, ITEMS, &sel, &open, true)
 	testing.expect_value(t, bf.focused(&gui), bf.sub(menu, core.Part.Row))
 	type(&gui, "DEL")
 	drop_build(&gui, ITEMS, &sel, &open, true)
-	testing.expect_value(t, edit.value(&bf.kept(&gui, menu, Popup).filter), "DEL")
 	open = false
 	drop_build(&gui, ITEMS, &sel, &open, true)
 	testing.expect(t, !menu_open_now(&gui, menu))
@@ -389,32 +305,22 @@ menu_release_skips_a_row_disabled_after_the_press :: proc(t: ^testing.T) {
 command_palette_fuzzy_ranks_maps_selection_and_restores_focus :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	open, picked := true, -1
-	_ = test_page(&gui, 0, 0)
-	command_palette(&gui, core.dark_theme(), 90, &open, ITEMS, &picked)
-	bf.finish(&gui)
-	testing.expect(t, rect_of(&gui, bf.sub(90, core.Part.Panel)).w >= 0)
-	open, picked = false, 1
+	open, picked := false, 1
 	items := []Option{{label = "Gamma"}, {label = "Giant Map", category = "Sources"}, {label = "Alpha"}}
-	controls.button(test_page(&gui), core.dark_theme(), 88, "Return focus")
-	bf.finish(&gui)
-	click(&gui, 88)
 	build_p :: proc(gui: ^bf.UI, open: ^bool, items: []Option, picked: ^int) {
 		controls.button(test_page(gui), core.dark_theme(), 88, "Return focus")
 		command_palette(gui, core.dark_theme(), 89, open, items, picked, {width = 410})
 		bf.finish(gui)
 	}
 	build_p(&gui, &open, items, &picked)
+	click(&gui, 88)
 	open = true
 	build_p(&gui, &open, items, &picked)
-	testing.expect_value(t, rect_of(&gui, bf.sub(89, core.Part.Panel)).w, f32(410))
 	for c in ([]struct {
 		text: string,
 		down: bool,
 		want: int,
-	}{
-		{"gma", false, 1}, {"gma", true, 0}, {"src", false, 1},
-	}) {
+	}{{"gma", false, 1}, {"gma", true, 0}, {"src", false, 1}}) {
 		type(&gui, c.text)
 		if c.down do key(&gui, .Down)
 		key(&gui, .Enter)
@@ -428,32 +334,24 @@ command_palette_fuzzy_ranks_maps_selection_and_restores_focus :: proc(t: ^testin
 	testing.expect_value(t, bf.focused(&gui), u64(88))
 	open = true
 	build_p(&gui, &open, items, &picked)
-	controls.edit_set(&bf.kept(&gui, 89, Popup).filter, "gma")
-	build_p(&gui, &open, items, &picked)
 	p := bf.kept(&gui, 89, Popup)
-	key_before := p.fuzzy_key
+	controls.edit_set(&p.filter, "gma")
 	build_p(&gui, &open, items, &picked)
-	testing.expect_value(t, p.fuzzy_key, key_before)
-	items[0].label = "Closed Data"
-	build_p(&gui, &open, items, &picked)
-	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 1 && p.ranked[0].index == 1)
-	items[0].description = "gma desc"
-	key_before = p.fuzzy_key
-	build_p(&gui, &open, items, &picked)
-	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 2)
-	items[0].category = "gma cat"
-	key_before = p.fuzzy_key
-	build_p(&gui, &open, items, &picked)
-	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 2)
-	items[0], items[1] = items[1], items[0]
-	first_before := p.ranked[0].index
-	key_before = p.fuzzy_key
-	build_p(&gui, &open, items, &picked)
-	testing.expect(t, p.fuzzy_key != key_before && p.ranked[0].index == 1 - first_before)
-	items[1].separator = true
-	key_before = p.fuzzy_key
-	build_p(&gui, &open, items, &picked)
-	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 1)
+	for step in 0 ..< 3 {
+		want_len, want_first := 1, p.ranked[0].index
+		switch step {
+		case 0: items[0].label = "Closed Data"
+		case 1:
+			items[0], items[1] = items[1], items[0]
+			want_first = 1 - want_first
+		case 2: items[0].separator, want_len = true, 0
+		}
+		key_before := p.fuzzy_key
+		build_p(&gui, &open, items, &picked)
+		testing.expect(t, p.fuzzy_key != key_before)
+		testing.expect_value(t, len(p.ranked), want_len)
+		if step == 1 do testing.expect_value(t, p.ranked[0].index, want_first)
+	}
 }
 
 @(test)

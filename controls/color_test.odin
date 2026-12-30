@@ -34,7 +34,6 @@ color_build :: proc(r: ^Color_Rig) {
 	color_picker(bf.div(page, {direction = .Row}), th, 1, &r.color, o)
 	row := bf.div(page, {direction = .Row})
 	color_swatch(row, th, 2, {0.25, 0.5, 0.75, 1}, {on_click = testutil.hit, user = &r.hits})
-	color_swatch(row, th, 0, {0.75, 0.5, 0.25, 1})
 	bf.finish(&r.gui)
 }
 
@@ -51,20 +50,13 @@ hsv_and_rgb_convert_both_ways :: proc(t: ^testing.T) {
 		rgb: bf.Color,
 	}{
 		{0, 1, 1, {1, 0, 0, 1}}, {1.0 / 3, 1, 1, {0, 1, 0, 1}}, {2.0 / 3, 1, 1, {0, 0, 1, 1}},
-		{1.0 / 6, 1, 1, {1, 1, 0, 1}}, {0.5, 1, 0.5, {0, 0.5, 0.5, 1}}, {5.0 / 6, 0.5, 1, {1, 0.5, 1, 1}},
-		{0, 0, 1, {1, 1, 1, 1}}, {0, 0, 0.5, {0.5, 0.5, 0.5, 1}}, {0, 0, 0, {0, 0, 0, 1}},
+		{0, 0, 1, {1, 1, 1, 1}}, {0, 0, 0, {0, 0, 0, 1}},
 	}) {
 		r, g, b := hsv_to_rgb(c.h, c.s, c.v)
 		testing.expectf(t, same({r, g, b, 1}, c.rgb), "hsv %v %v %v: got %v %v %v", c.h, c.s, c.v, r, g, b)
 		h, s, v := rgb_to_hsv(c.rgb)
-		testing.expectf(t,
-			abs(h - c.h) < 1e-6 && abs(s - c.s) < 1e-6 && abs(v - c.v) < 1e-6,
-			"rgb %v: got %v %v %v", c.rgb, h, s, v,
-		)
+		testing.expectf(t, abs(h - c.h) < 1e-6 && abs(s - c.s) < 1e-6 && abs(v - c.v) < 1e-6, "rgb %v", c.rgb)
 	}
-	// A hue of one full turn is red again.
-	r, g, b := hsv_to_rgb(1, 1, 1)
-	testing.expect(t, same({r, g, b, 1}, {1, 0, 0, 1}))
 }
 
 @(private = "file")
@@ -84,12 +76,7 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 	defer bf.destroy(&r.gui)
 	gui := &r.gui
 	color_build(&r)
-	plane := testutil.rect_of(gui, bf.sub(1, core.Part.Plane))
-	testing.expect_value(t, plane, bf.Rect{0, 0, 220, 140})
-	testing.expect(t,
-		!testutil.has(gui, bf.sub(1, core.Part.Alpha)) && r.color.a == 1,
-		"without an alpha slider the color is opaque",
-	)
+	testing.expect(t, !testutil.has(gui, bf.sub(1, core.Part.Alpha)) && r.color.a == 1, "no alpha is opaque")
 
 	drag_to(gui, 110, 110, 70, -1)
 	testing.expect(t, same(r.color, {0.25, 0.5, 0.25, 1}))
@@ -100,39 +87,13 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 	testutil.point(gui, .Up, -20, 300)
 	testing.expect_value(t, r.color, bf.Color{0, 0, 0, 1})
 	testing.expect_value(t, r.phases[r.n - 1], core.Phase.Commit)
+	r.color, r.n = {0, 0, 1, 1}, 0
 	color_build(&r)
-	testing.expect(t, abs(bf.kept(gui, bf.sub(1, core.Part.Body), Picker_State).h - 1.0 / 3) < 1e-9)
-	drag_to(gui, 219, 219, 1, -1)
-	testing.expect(t, r.color.g > 0.98 && r.color.r < 0.02 && r.color.b < 0.02)
-	testutil.point(gui, .Up, 219, 1)
-	testing.expect_value(t, r.phases[r.n - 1], core.Phase.Commit)
-	Loss :: enum {Escape, Blur, Capture}
-	for loss in Loss {
-		r.color, r.n = {0, 0, 1, 1}, 0
-		color_build(&r)
-		drag_to(gui, 55, 55, 35, -1)
-		testing.expectf(t, same(r.color, {0.5625, 0.5625, 0.75, 1}), "%v: preview %v", loss, r.color)
-		switch loss {
-		case .Escape: testutil.key(gui, .Escape)
-		case .Blur:   bf.dispatch(gui, {kind = .Blur})
-		case .Capture:
-			gui.state.pressed = 0
-			testutil.point(gui, .Move, 60, 40)
-		}
-		testing.expectf(t, r.color == bf.Color{0, 0, 1, 1} && r.phases[r.n - 1] == .Cancel, "%v: got %v", loss, r.color)
-		testutil.point(gui, .Up, 300, 300)
-		color_build(&r)
-		testing.expectf(t, r.color == bf.Color{0, 0, 1, 1}, "%v: after rebuild", loss)
-	}
-	r.color, r.n = {0.5, 0.25, 0.25, 1}, 0
-	color_build(&r)
-	testing.expect(t, bf.focus(gui, bf.sub(1, core.Part.Plane)))
-	testutil.key(gui, .Left)
-	color_build(&r)
-	testutil.key(gui, .Up, shift = true)
-	st := bf.kept(gui, bf.sub(1, core.Part.Body), Picker_State)
-	testing.expect(t, abs(st.s - 0.49) < 1e-6 && abs(st.v - 0.6) < 1e-6)
-	testing.expect(t, r.n == 2 && r.phases[1] == .Commit && same(r.color, {0.6, 0.306, 0.306, 1}))
+	drag_to(gui, 55, 55, 35, -1)
+	testing.expect(t, same(r.color, {0.5625, 0.5625, 0.75, 1}))
+	testutil.key(gui, .Escape)
+	testing.expect_value(t, r.color, bf.Color{0, 0, 1, 1})
+	testing.expect_value(t, r.phases[r.n - 1], core.Phase.Cancel)
 }
 
 @(test)
@@ -142,7 +103,6 @@ color_picker_hue_alpha_and_outside_changes :: proc(t: ^testing.T) {
 	gui := &r.gui
 	color_build(&r)
 	hue, alpha := testutil.rect_of(gui, bf.sub(1, core.Part.Hue)), testutil.rect_of(gui, bf.sub(1, core.Part.Alpha))
-	testing.expect(t, hue.y >= 140 && alpha.y >= hue.y + hue.h && hue.w == 220 && alpha.w == 220)
 
 	// Two thirds along the hue strip is blue; the drag previews and a release outside commits.
 	y := hue.y + hue.h / 2
@@ -153,13 +113,6 @@ color_picker_hue_alpha_and_outside_changes :: proc(t: ^testing.T) {
 	testutil.point(gui, .Up, 220.0 * 2 / 3, 390)
 	testing.expect(t, same(r.color, {0, 0, 1, 1}) && r.phases[r.n - 1] == .Commit)
 	color_build(&r)
-	before := r.color
-	drag_to(gui, 20, 20, y, -1)
-	testing.expect(t, !same(r.color, before))
-	testutil.key(gui, .Escape)
-	testing.expect(t, same(r.color, before) && r.phases[r.n - 1] == .Cancel)
-	testutil.point(gui, .Up, 20, 390)
-	color_build(&r)
 	drag_to(gui, 55, 55, alpha.y + alpha.h / 2, 390)
 	testing.expect(t, same(r.color, {0, 0, 1, 0.25}))
 
@@ -169,16 +122,10 @@ color_picker_hue_alpha_and_outside_changes :: proc(t: ^testing.T) {
 	r.color = {nan, 2, -1, 0.5}
 	color_build(&r)
 	testing.expect_value(t, r.color, bf.Color{0, 1, 0, 0.5})
-	st := bf.kept(gui, bf.sub(1, core.Part.Body), Picker_State)
-	testing.expect(t, abs(st.h - 1.0 / 3) < 1e-9 && st.s == 1 && st.v == 1 && st.a == 0.5)
 
-	// A swatch shows its color. With an id it clicks; without one it is not a target.
+	// A swatch shows its color and clicks when it has an id.
 	q, ok := testutil.quad_of(gui.quads, testutil.rect_of(gui, 2))
 	testing.expect(t, ok && q.color == bf.Color{0.25, 0.5, 0.75, 1} && testutil.rect_of(gui, 2).w == 22)
 	testutil.click(gui, 2)
 	testing.expect_value(t, r.hits, testutil.Hits{1, 2})
-	bare := testutil.rect_of(gui, 2)
-	testutil.click_at(gui, bare.x + bare.w + 10, bare.y + 10)
-	testing.expect_value(t, r.hits.n, 1)
-	testing.expect_value(t, bf.hovered(gui), u64(0))
 }

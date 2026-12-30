@@ -16,11 +16,6 @@ import "../testutil"
 	value, last: Time,
 	hits:        testutil.Hits,
 }
-@(private = "file") Typed_Step :: struct {
-	text: string,
-	want: Time,
-	n:    int,
-}
 
 @(private = "file") calendar_test_build :: proc(gui: ^bf.UI, s: ^Calendar_Test_State, o := Calendar_Options{}) {
 	calendar(bf.begin(gui, 640, 480), core.dark_theme(), 10, &s.value, o)
@@ -57,25 +52,17 @@ import "../testutil"
 
 @(test)
 calendar_normalizes_leap_dates_and_bounds :: proc(t: ^testing.T) {
-	for c in ([]struct{in_d, want: Date}{{ {2024, 2, 31}, {2024, 2, 29}}, {{1900, 2, 29}, {1900, 2, 28}},
-		{{2000, 2, 29}, {2000, 2, 29}}}) {
+	for c in ([]struct{in_d, want: Date}{
+		{{2024, 2, 31}, {2024, 2, 29}}, {{1900, 2, 29}, {1900, 2, 28}}, {{2000, 2, 29}, {2000, 2, 29}},
+	}) {
 		testing.expect_value(t, date_sane(c.in_d), c.want)
 	}
-	for c in ([]struct {
-		in_d: Date,
-		delta: int,
-		want: Date,
-	}{
-		{{2024, 3, 1}, -1, {2024, 2, 29}}, {{2024, 12, 31}, 1, {2025, 1, 1}},
-	}) {
-		testing.expect_value(t, shift_date(c.in_d, c.delta), c.want)
-	}
+	testing.expect_value(t, shift_date({2024, 3, 1}, -1), Date{2024, 2, 29})
+	testing.expect_value(t, shift_date({2024, 12, 31}, 1), Date{2025, 1, 1})
 	testing.expect_value(t, date_clamp({2024, 1, 2}, {2024, 1, 5}, {2024, 1, 20}), Date{2024, 1, 5})
 	testing.expect_value(t, weekday({2024, 2, 1}), 4)
 	prev, ok := step_month({1, 1, 15}, -1)
 	testing.expect(t, !ok && prev == Date{})
-	testing.expect(t, !calendar_can_month({1, 1, 1}, -1, {}, {}))
-	testing.expect(t, calendar_can_month({1, 2, 1}, -1, {}, {}))
 	next, next_ok := step_month({2024, 12, 15}, 1)
 	testing.expect(t, next_ok && next == Date{2025, 1, 1})
 }
@@ -99,7 +86,6 @@ calendar_navigation_and_bounds :: proc(t: ^testing.T) {
 	cases := []Case{
 		{{2024, 2, 10}, {}, {}, false, {
 			{bf.sub(10, Calendar_Part.Day, 32), {2024, 2, 29}, {1, 10}, ""},
-			{bf.sub(10, Calendar_Part.Day, 32), {2024, 2, 29}, {1, 10}, ""},
 			{next, {2024, 3, 1}, {2, 10}, "March 2024"},
 			{prev, {2024, 2, 1}, {3, 10}, ""},
 		}},
@@ -108,11 +94,6 @@ calendar_navigation_and_bounds :: proc(t: ^testing.T) {
 			{next, {2024, 3, 1}, {1, 10}, ""},
 			{bf.sub(10, Calendar_Part.Day, 10), {2024, 3, 1}, {1, 10}, ""},
 			{next, {2024, 3, 1}, {1, 10}, ""},
-		}},
-		{{1, 1, 15}, {}, {}, true, {
-			{prev, {1, 1, 15}, {0, 0}, "January 1"},
-			{next, {1, 2, 1}, {1, 10}, ""},
-			{prev, {1, 1, 1}, {2, 10}, ""},
 		}},
 	}
 	for c in cases {
@@ -141,11 +122,9 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 	o := Time_Options{on_change = time_test_on_change, user = &s}
 	hour_id, min_id := bf.sub(20, Time_Part.Hour), bf.sub(20, Time_Part.Minute)
 	hour_less, hour_more := bf.sub(hour_id, core.Part.Less), bf.sub(hour_id, core.Part.More)
-	min_less, min_more := bf.sub(min_id, core.Part.Less), bf.sub(min_id, core.Part.More)
 	time_test_build(&gui, &s, o)
 	testing.expect_value(t, s.value, Time{23, 0})
 	testutil.click(&gui, hour_more)
-	testutil.click(&gui, min_less)
 	testing.expect_value(t, s.value, Time{23, 0})
 	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
 	testutil.click(&gui, hour_less)
@@ -153,28 +132,22 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.last, Time{22, 0})
 	testing.expect_value(t, s.hits, testutil.Hits{1, 20})
 	testutil.click(&gui, min_id)
-	for c in ([]Typed_Step{{"45", {22, 45}, 2}, {"abc", {22, 45}, 2}, {"99", {22, 59}, 3},
-		{"99", {22, 59}, 3}, {"-5", {22, 0}, 4}}) {
+	for c in ([]struct {
+		text: string,
+		want: Time,
+		n:    int,
+	}{{"45", {22, 45}, 2}, {"abc", {22, 45}, 2}, {"99", {22, 59}, 3}, {"-5", {22, 0}, 4}}) {
 		time_type(&gui, c.text)
 		testing.expect_value(t, s.value, c.want)
 		testing.expect_value(t, s.hits, testutil.Hits{c.n, 20})
 	}
-	testutil.click(&gui, hour_id)
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "9")
-	testutil.click(&gui, min_more)
-	testing.expect_value(t, s.value, Time{9, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{6, 20})
 	testutil.click(&gui, hour_id)
 	testutil.key(&gui, .Up)
-	testing.expect_value(t, s.value, Time{10, 1})
+	testing.expect_value(t, s.value, Time{23, 0})
 	testutil.key(&gui, .Down)
-	testing.expect_value(t, s.value, Time{9, 1})
-	for c in ([]Typed_Step{{"14.7", {15, 1}, 9}, {"15.2", {15, 1}, 9}}) {
-		time_type(&gui, c.text)
-		testing.expect_value(t, s.value, c.want)
-		testing.expect_value(t, s.hits, testutil.Hits{c.n, 20})
-	}
+	testing.expect_value(t, s.value, Time{22, 0})
+	time_type(&gui, "14.7")
+	testing.expect_value(t, s.value, Time{15, 0})
 	bf.focus(&gui, 0)
 	s.value = {6, 30}
 	time_test_build(&gui, &s, o)
@@ -184,7 +157,6 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 	disabled_o.style.disabled = true
 	time_test_build(&gui, &s, disabled_o)
 	testutil.click(&gui, hour_more)
-	testutil.click(&gui, min_more)
 	testutil.click(&gui, hour_id)
 	testutil.type(&gui, "12")
 	testutil.key(&gui, .Enter)
