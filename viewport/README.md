@@ -1,10 +1,16 @@
 # Viewport
 
-Render a scene to a Vulkan texture and display it with `bf.image`. If you already have a renderer, you can use the [camera](camera.odin), [picking](picking.odin) and [controller](controller.odin) on their own.
+The native desktop stage renders a scene to a Vulkan texture and displays it with `bf.image`. Its mesh uploads, texture bindings and render hooks require Vulkan, including MoltenVK on macOS. The package has no Metal or browser stage.
+
+## When to use the bundled renderer
+
+Use the stage for inspecting individual assets and small scenes. It accepts up to 256 draws per frame and uses 16-bit mesh indices. The caller skins vertices on the CPU. Uploads and draws wait for GPU completion on the render thread. That keeps the UI thread free while limiting how much GPU work can overlap. Transparent meshes are sorted by their bounds centers, so intersecting surfaces can blend in the wrong order.
+
+For larger scenes or continuous animation, you can keep the [camera](#camera), [controller](#controller) and [picking math](#picking-and-overlays) while supplying your own renderer. If you already use the desktop stage, [lend its image slot](#stage-and-resource-lifetimes) to that renderer.
 
 ## Open a viewport
 
-This window starts with an empty scene. The image fills the window, so multiply its logical dimensions by the pixel ratio when requesting a render target. Use the [quick start's Odin collections](../README.md#quick-start).
+This window starts with an empty scene. The image fills the window, so multiply its logical dimensions by the pixel ratio when requesting a render target. Start with a zeroed `Stage` and keep it at a stable address until the threaded desktop app closes. Use the [quick start's Odin collections](../README.md#quick-start).
 
 ```odin
 package main
@@ -31,9 +37,9 @@ main :: proc() {
 }
 ```
 
-`viewport.client` installs the stage's poll and close callbacks. To load meshes, supply your own `desktop.Render_Hooks` instead. Call `viewport.poll` on the render thread and check `stage.ready` before uploading. After a successful upload, call `viewport.set_draws` with the new scene. Forward the close callback to `viewport.close`.
+`viewport.client` installs the stage's poll and close callbacks. To load meshes, supply your own `desktop.Render_Hooks` instead. Call `viewport.poll` on the render thread, then check `stage.ready` before creating GPU resources. Upload meshes and call `viewport.set_draws` on that render thread. Forward shutdown to `viewport.close`. Resources created for a stage belong to its Vulkan device and must be recreated after reopening.
 
-For interactive views, keep the camera and controller on the UI thread. Give the image a stable ID, enable `focusable` and `aux_buttons`, and pass input to `controller_event` in the image's `on_event` handler. Pass the updated camera to `request` on each build.
+For interactive views, keep the camera and controller on the UI thread. Give the image a stable ID, enable `focusable` and `aux_buttons`, and pass input to `controller_event` in the image's `on_event` handler. Pass the updated camera to `request` on each build. Call `controller_release` if the image disappears while a button is held. `Blur` also releases drags and fly keys.
 
 ## Camera
 
@@ -45,7 +51,7 @@ Switching to `.Orthographic` preserves the apparent height at the target. For a 
 
 ## Picking and overlays
 
-`view_of(camera, width, height)` builds a `View` for one image size and returns `ok = false` for non-positive or non-finite sizes. Coordinates start at the image's top-left corner, so subtract the element origin from pointer positions. `project` drops points closer than `View.near`. `unproject` returns an `f64` ray with unit direction. Intersect it against your scene geometry.
+`view_of(camera, width, height)` builds a `View` for one image size and returns `ok = false` for non-positive or non-finite sizes. Coordinates start at the image's top-left corner, so subtract the element origin from pointer positions. `project` drops points closer than `View.near`. `unproject` returns an `f64` ray with unit direction. Your application intersects that ray with the meshes in your scene.
 
 ## Controller
 
@@ -57,7 +63,7 @@ The zero value is ready to use, but `slop` starts at 0, so a primary press count
 | `Fly` | Look | Look | Speed | WASDQE and arrows move, Shift is 4x |
 | `Top` | Pan the ground | Pan the ground | Zoom | Arrows pan |
 
-Middle drag matches secondary drag without `secondary_look`. `controller_set_mode` saves the pose on entering `Top` and restores it on leaving. While a fly key is held, pass the current time in milliseconds to `controller_tick`. Request a new view when `moved` is true. Schedule the next tick after `wait_ms` milliseconds, stopping when it returns a negative wait. Set `controller.fly.speed = fly_speed_for(bounds)` when the scene changes. Call `controller_release` if the element disappears mid-drag.
+Middle drag matches secondary drag without `secondary_look`. `controller_set_mode` saves the pose on entering `Top` and restores it on leaving. While a fly key is held, pass the current time in milliseconds to `controller_tick`. Request a new view when `moved` is true. Schedule the next tick after `wait_ms` milliseconds, stopping when it returns a negative wait. Set `controller.fly.speed = fly_speed_for(bounds)` when the scene changes. Modified arrow shortcuts (Alt, Ctrl or Super) pass through to the application.
 
 ## Stage and resource lifetimes
 
@@ -69,7 +75,13 @@ Keep meshes, textures and draw slices alive until the next `set_draws` or `close
 
 To lend `Slot.View` to another renderer, wait for `stage.ready`, call `view_yield` and publish the replacement with `desktop.render_set_image`. Keep the replacement alive until `view_reclaim` succeeds. A failed reclaim leaves the other renderer in charge of the slot.
 
-The stage tries to initialize once per window. If that fails, close the window and reopen it with the stage hooks installed. After a draw failure, send a new request, change the look or call `set_draws` to retry. Reopening a closed stage requires supplying the draws again.
+The stage tries to initialize once per window. If that fails, initialization is not retried within that window. Close it and reopen with the stage hooks installed. After a draw failure, send a new request, change the look or call `set_draws` to retry. Reopening a closed stage requires supplying the draws again. By default the stage owns the render image-slot slice for the window lifetime, so keep `render.images` intact. Use `view_yield` and `view_reclaim` for temporary ownership of `Slot.View`.
+
+## Host-owned image binding
+
+For a host-owned `Render.images` slice, bind the stage instead. Preinitialize valid descriptors, then set distinct one-based `bind_view` and `bind_preview` indices, a nonzero `bind_generation` lease and `bind_current` pointing at the stable host generation. Leave `bind_current` nil for the default stage-owned path. The stage checks the lease and both indices before drawing or publishing and routes to `desktop.render_set_image`, so View and Preview updates keep their retire-then-swap order. Start never overwrites the host slice. Close never clears it.
+
+Retire both descriptors and stop readers before closing or destroying the stage, or before reassigning the generation. A stale lease fails publication and keeps the old descriptors. Never free a stage image while a reader or the other descriptor may still name it.
 
 ## Meshes and materials
 

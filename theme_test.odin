@@ -1,9 +1,11 @@
+#+build !js
 package ui
 
 import bf "bifrost:."
 import bft "bifrost:text"
 import "bifrost:edit"
 import "core:testing"
+import "core"
 
 @(test)
 theme_defaults_light_and_compact :: proc(t: ^testing.T) {
@@ -114,7 +116,7 @@ toggles_segments_chips_and_icons_bind_values :: proc(t: ^testing.T) {
 	build(&gui, &s)
 	click(&gui, 1)
 	testing.expect(t, s.bold)
-	click(&gui, bf.sub(2, Part.Item, 2))
+	click(&gui, bf.sub(2, core.Part.Item, 2))
 	testing.expect_value(t, s.seg, 2)
 	testing.expect_value(t, s.hits, Hits{1, 2})
 	click(&gui, 3)
@@ -130,7 +132,7 @@ toggles_segments_chips_and_icons_bind_values :: proc(t: ^testing.T) {
 	th := dark_theme()
 	q, ok := quad_of(gui.quads, rect_of(&gui, 3))
 	testing.expect(t, ok && q.color == th.colors.accent_soft && q.border_color == th.colors.accent)
-	q, ok = quad_of(gui.quads, rect_of(&gui, bf.sub(2, Part.Item, 2)))
+	q, ok = quad_of(gui.quads, rect_of(&gui, bf.sub(2, core.Part.Item, 2)))
 	testing.expect(t, ok && q.color == th.colors.accent_soft)
 	testing.expect_value(t, rect_of(&gui, 6).w, rect_of(&gui, 6).h)
 	click(&gui, 1)

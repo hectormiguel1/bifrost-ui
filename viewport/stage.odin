@@ -29,6 +29,13 @@ Stage :: struct {
 	failure:      vk.Result, // non-success stops rendering until the next request or set_draws
 	view_yielded: bool, // Slot.View borrowed by another renderer; stage must not render/publish View
 
+	// Optional host-owned binding. Nil bind_current keeps the default: the stage owns both descriptors.
+	// When bound the caller preinitializes valid descriptors and assigns distinct one-based indices,
+	// a nonzero lease generation and a pointer to the stable current generation.
+	bind_view, bind_preview: u32, // distinct one-based indices into the host Render.images slice
+	bind_generation: u64, // nonzero lease; must equal bind_current^ to publish
+	bind_current: ^u64, // stable host generation; nil disables the binding
+
 	// Any thread, under mutex.
 	mutex:       sync.Mutex,
 	req_width:   u32,
@@ -62,9 +69,24 @@ set_draws :: proc(s: ^Stage, draws: []Draw) {
 
 // Render thread. Gives Slot.View ownership to another renderer. While yielded the stage must not render or
 // publish View; request/set_draws still record state and Preview keeps working.
-// Stage owns r.images (the two-slot slice) for the window lifetime; yield only stops updates to Slot.View.
+// Default: the stage owns r.images (the two-slot slice) for the window lifetime; yield only stops updates to Slot.View.
 // Caller must have polled the stage and seen s.ready before any hand-off or publication.
 view_yield :: proc(s: ^Stage) { s.view_yielded = true }
+
+// Validate both slots before touching even a same-size target.
+@(private) binding_valid :: proc(s: ^Stage, r: ^desktop.Render) -> bool {
+	if s.bind_current == nil do return true
+	return s.bind_generation != 0 && s.bind_current^ == s.bind_generation &&
+	       s.bind_view != s.bind_preview && 0 < s.bind_view && int(s.bind_view) <= len(r.images) &&
+	       0 < s.bind_preview && int(s.bind_preview) <= len(r.images)
+}
+
+@(private) publish :: proc(s: ^Stage, r: ^desktop.Render, slot: Slot, image: vk.DescriptorImageInfo) -> vk.Result {
+	if s.bind_current == nil do return desktop.render_set_image(r, u32(slot), image)
+	if !binding_valid(s, r) do return .ERROR_INITIALIZATION_FAILED
+	index := s.bind_view if slot == .View else s.bind_preview
+	return desktop.render_set_image(r, index, image)
+}
 
 // Render thread. Republishes the stage's View image (current target, or white when none) then clears yield and
 // marks dirty so the next poll renders. On failure stays yielded and returns the result.
@@ -73,7 +95,7 @@ view_reclaim :: proc(s: ^Stage, r: ^desktop.Render) -> vk.Result {
 	if !s.view_yielded do return .SUCCESS
 	if !s.ready do return .ERROR_INITIALIZATION_FAILED // no View was published to replace the borrower's descriptor
 	image := s.target.color if s.target.color.view != {} else s.renderer.white
-	desktop.render_set_image(r, u32(Slot.View), image_info(image, s.renderer.sampler_clamp)) or_return
+	publish(s, r, .View, image_info(image, s.renderer.sampler_clamp)) or_return
 	s.view_yielded, s.dirty, s.failure = false, true, .SUCCESS
 	return .SUCCESS
 }
@@ -91,7 +113,7 @@ set_look :: proc(s: ^Stage, look: Look) {
 set_preview :: proc(s: ^Stage, r: ^desktop.Render, t: ^Texture) -> vk.Result {
 	if !s.ready do return .ERROR_INITIALIZATION_FAILED
 	image := s.renderer.white if t == nil else t.image
-	return desktop.render_set_image(r, u32(Slot.Preview), image_info(image, s.renderer.sampler_clamp))
+	return publish(s, r, .Preview, image_info(image, s.renderer.sampler_clamp))
 }
 
 // Render thread poll. Returns 0: the render thread sleeps until a request or a completion wakes it.
@@ -117,11 +139,11 @@ poll :: proc(r: ^desktop.Render, user: rawptr) -> time.Duration {
 	return 0
 }
 
-// Render thread, first poll: creates the GPU objects and publishes the View and Preview slots to Bifröst.
+// Render thread, first poll: creates the GPU objects and, by default, publishes the View and Preview slots to Bifröst.
 // Runs once. Failure is permanent for this stage: Bifröst may already have built its renderer without
 // images, and assigning r.images later cannot create their descriptors.
-// Yield is remembered across start: stage owns r.images for the window lifetime and always publishes it;
-// yield only stops View render/publish until reclaim.
+// Yield is remembered across start: by default the stage owns r.images for the window lifetime and always
+// publishes it; yield only stops View render/publish until reclaim. Bound stages never overwrite the host slice.
 @(private) start :: proc(s: ^Stage, r: ^desktop.Render) {
 	s.attempted = true
 	result := context_init(&s.gpu, r.destination, STAGING_SIZE)
@@ -132,22 +154,28 @@ poll :: proc(r: ^desktop.Render, user: rawptr) -> time.Duration {
 		log.errorf("viewport: init failed: %v", result)
 		return
 	}
-	white := image_info(s.renderer.white, s.renderer.sampler_clamp)
-	s.images = {white, white}
-	// Set before Bifröst creates its renderer on the first draw, which reads these images.
-	// Stage owns r.images; yield only stops updates to Slot.View.
-	r.images, s.ready = s.images[:], true
+	// Default: the stage owns r.images and publishes white before Bifröst creates its renderer
+	// on the first draw, which reads these images. Bound: the host slice stays intact.
+	if s.bind_current == nil {
+		white := image_info(s.renderer.white, s.renderer.sampler_clamp)
+		s.images = {white, white}
+		// Set before Bifröst creates its renderer on the first draw, which reads these images.
+		// Stage owns r.images; yield only stops updates to Slot.View.
+		r.images = s.images[:]
+	}
+	s.ready = true
 }
 
 // A new extent gets a new target. The old one is destroyed only after Bifröst stops sampling it.
 @(private) render_request :: proc(s: ^Stage, r: ^desktop.Render, extent: vk.Extent2D, camera: Camera) -> (result: vk.Result) {
+	if !binding_valid(s, r) do return .ERROR_INITIALIZATION_FAILED
 	if extent == s.target.color.extent do return draw_target(s, &s.target, extent, camera)
 	next: Target
 	defer if result != .SUCCESS do target_destroy(&s.gpu, &next)
 	target_init(&s.gpu, &s.renderer, &next, extent.width, extent.height) or_return
 	draw_target(s, &next, extent, camera) or_return
 	// Waits for the frame that samples the old target before swapping the descriptor.
-	desktop.render_set_image(r, u32(Slot.View), image_info(next.color, s.renderer.sampler_clamp)) or_return
+	publish(s, r, .View, image_info(next.color, s.renderer.sampler_clamp)) or_return
 	target_destroy(&s.gpu, &s.target)
 	s.target = next
 	return .SUCCESS
@@ -166,7 +194,12 @@ close :: proc(r: ^desktop.Render, user: rawptr) {
 	target_destroy(&s.gpu, &s.target)
 	renderer_destroy(&s.gpu, &s.renderer)
 	context_destroy(&s.gpu)
-	r.images, s.draws, s.images, s.camera = nil, nil, {}, {}
+	// Default: the stage owns r.images and clears them. Bound: the host slice stays intact;
+	// the host retires both descriptors and stops readers before closing or reassigning the generation.
+	if s.bind_current == nil {
+		r.images, s.images = nil, {}
+	}
+	s.draws, s.camera = nil, {}
 	s.attempted, s.ready, s.dirty, s.failure, s.view_yielded = false, false, true, .SUCCESS, false
 }
 

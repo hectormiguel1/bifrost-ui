@@ -1,7 +1,9 @@
+#+build !js
 package ui
 
 import bf "bifrost:."
 import "core:testing"
+import "core"
 
 @(test)
 tab_keys_move_focus_and_selection :: proc(t: ^testing.T) {
@@ -15,13 +17,13 @@ tab_keys_move_focus_and_selection :: proc(t: ^testing.T) {
 		bf.finish(gui)
 	}
 	build(&gui, th, &selected, false)
-	testing.expect(t, bf.focus(&gui, bf.sub(10, Part.Item, 1)))
+	testing.expect(t, bf.focus(&gui, bf.sub(10, core.Part.Item, 1)))
 	build(&gui, th, &selected, false)
 	key(&gui, .Right, ctrl = true)
 	testing.expect_value(t, selected, 1)
 	key(&gui, .Right)
 	testing.expect_value(t, selected, 2)
-	testing.expect_value(t, bf.focused(&gui), bf.sub(10, Part.Item, 2))
+	testing.expect_value(t, bf.focused(&gui), bf.sub(10, core.Part.Item, 2))
 	build(&gui, th, &selected, false)
 	key(&gui, .End)
 	testing.expect_value(t, selected, 3)

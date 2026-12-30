@@ -16,7 +16,6 @@ upload_mesh_nil_context_refused :: proc(t: ^testing.T) {
 
 @(test)
 mesh_round_trip :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024) do return
 	defer test_close(&g)
@@ -60,7 +59,6 @@ mesh_round_trip :: proc(t: ^testing.T) {
 
 @(test)
 mesh_fault_leaves_zero :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -115,7 +113,6 @@ upload_rgba_rejections :: proc(t: ^testing.T) {
 
 @(test)
 upload_rgba_readback :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -149,7 +146,6 @@ upload_rgba_readback :: proc(t: ^testing.T) {
 
 @(test)
 upload_rgba_submit_fault_leaves_zero :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -170,7 +166,6 @@ upload_rgba_submit_fault_leaves_zero :: proc(t: ^testing.T) {
 // Device image limit: a 3x2 upload is refused with a reason before any Vulkan call.
 @(test)
 upload_device_limit_rejects :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -257,7 +252,6 @@ test_mesh_bytes :: proc(src: Mesh_Slice) -> []u8 {
 
 @(test)
 batch_pixels_match_loop :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -295,7 +289,6 @@ batch_pixels_match_loop :: proc(t: ^testing.T) {
 
 @(test)
 batch_live_slot_survives :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -331,7 +324,6 @@ batch_live_slot_survives :: proc(t: ^testing.T) {
 
 @(test)
 batch_bad_last_source_zero :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -356,7 +348,6 @@ batch_bad_last_source_zero :: proc(t: ^testing.T) {
 
 @(test)
 batch_rejects_bad_shapes :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -426,7 +417,6 @@ batch_splits_staging :: proc(t: ^testing.T) {
 // validation layer when the device is destroyed, so run this with the layer on to see leaks.
 @(test)
 batch_failure_leaves_nothing :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -555,7 +545,6 @@ check_source_units :: proc(t: ^testing.T) {
 // Live: a partial triangle or an out-of-range index refuses the whole batch and leaves every slot zero; the context still uploads.
 @(test)
 batch_rejects_partial_and_range_live :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)

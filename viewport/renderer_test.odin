@@ -30,6 +30,12 @@ test_quad :: proc(z: f32, color: [4]u8) -> (verts: [4]Vertex, indices: [6]u16) {
 	return
 }
 
+// Uploads the shared test quad as a mesh. False = upload failed.
+test_upload_quad :: proc(t: ^testing.T, c: ^Context, m: ^Mesh, z: f32, color: [4]u8) -> bool {
+	verts, indices := test_quad(z, color)
+	return testing.expect_value(t, upload_mesh(c, m, verts[:], indices[:]), vk.Result.SUCCESS)
+}
+
 // 4x4 RGBA: rows 0-1 pure red, rows 2-3 pure blue. Sampled at texel-interior points the colors are exact.
 test_make_texture :: proc(c: ^Context, tex: ^Texture) -> vk.Result {
 	pixels: [4 * 4 * 4]u8
@@ -77,9 +83,22 @@ test_render_to :: proc(
 	out: []u8,
 	clear := [4]f32{0.06, 0.07, 0.09, 1},
 	vp := linalg.MATRIX4F32_IDENTITY,
+	look := Look.Basic,
 ) -> bool {
-	if !testing.expect_value(t, render(c, r, tgt, vp, draws, clear), vk.Result.SUCCESS) do return false
+	if !testing.expect_value(t, render(c, r, tgt, vp, draws, clear, look = look), vk.Result.SUCCESS) do return false
 	return testing.expect_value(t, download_image(c, tgt.color, out), vk.Result.SUCCESS)
+}
+
+// Target of this size plus a matching RGBA readback buffer. False = target_init failed.
+test_target :: proc(t: ^testing.T, c: ^Context, r: ^Renderer, w, h: u32) -> (tgt: Target, out: []u8, ok: bool) {
+	if !testing.expect_value(t, target_init(c, r, &tgt, w, h), vk.Result.SUCCESS) do return
+	out = make([]u8, int(w) * int(h) * 4)
+	return tgt, out, true
+}
+
+test_release_target :: proc(c: ^Context, tgt: ^Target, out: []u8) {
+	delete(out)
+	target_destroy(c, tgt)
 }
 
 test_fail_create_graphics_pipelines :: proc "system" (
@@ -148,7 +167,6 @@ renderer_rejections :: proc(t: ^testing.T) {
 
 @(test)
 renderer_init_fault_cleans_partial_state :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -170,7 +188,6 @@ renderer_init_fault_cleans_partial_state :: proc(t: ^testing.T) {
 
 @(test)
 target_fault_cleans_partial_state :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -188,18 +205,14 @@ target_fault_cleans_partial_state :: proc(t: ^testing.T) {
 
 @(test)
 clear_color_is_exact :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	if !test_render_to(t, &g.c, &r, &tgt, nil, out) do return
 	bad := 0
 	for y in 0 ..< 16 {
@@ -216,7 +229,6 @@ clear_color_is_exact :: proc(t: ^testing.T) {
 // clear is display-encoded sRGB in both looks: Portrait decodes RGB before clearing its sRGB view, alpha stays linear.
 @(test)
 clear_bytes_match_between_basic_and_portrait :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -226,7 +238,6 @@ clear_bytes_match_between_basic_and_portrait :: proc(t: ^testing.T) {
 	defer target_destroy(&g.c, &tgt)
 	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
 
-	ident := linalg.MATRIX4F32_IDENTITY
 	clears := [3][4]f32{
 		{0.06, 0.07, 0.09, 1}, // default
 		{0.23, 0.47, 0.81, 0.37}, // custom colour, non-1 alpha
@@ -235,22 +246,9 @@ clear_bytes_match_between_basic_and_portrait :: proc(t: ^testing.T) {
 	for clear in clears {
 		basic := make([]u8, 16 * 16 * 4)
 		portrait := make([]u8, 16 * 16 * 4)
-		if !testing.expect_value(t, render(&g.c, &r, &tgt, ident, nil, clear, .Basic), vk.Result.SUCCESS) {
-			delete(basic)
-			delete(portrait)
-			return
-		}
-		if !testing.expect_value(t, download_image(&g.c, tgt.color, basic), vk.Result.SUCCESS) {
-			delete(basic)
-			delete(portrait)
-			return
-		}
-		if !testing.expect_value(t, render(&g.c, &r, &tgt, ident, nil, clear, .Portrait), vk.Result.SUCCESS) {
-			delete(basic)
-			delete(portrait)
-			return
-		}
-		if !testing.expect_value(t, download_image(&g.c, tgt.color, portrait), vk.Result.SUCCESS) {
+		ok := test_render_to(t, &g.c, &r, &tgt, nil, basic, clear, look = .Basic)
+		if ok do ok = test_render_to(t, &g.c, &r, &tgt, nil, portrait, clear, look = .Portrait)
+		if !ok {
 			delete(basic)
 			delete(portrait)
 			return
@@ -276,19 +274,16 @@ clear_bytes_match_between_basic_and_portrait :: proc(t: ^testing.T) {
 // Calls render without the clear argument, so the production default is what gets read back.
 @(test)
 default_clear_bytes_without_argument :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	if !testing.expect_value(t, render(&g.c, &r, &tgt, linalg.MATRIX4F32_IDENTITY, nil), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
 	if !testing.expect_value(t, download_image(&g.c, tgt.color, out), vk.Result.SUCCESS) do return
 	want := [4]u8{15, 18, 23, 255} // 0.06, 0.07, 0.09 at unorm8 rounding
 	bad := 0
@@ -304,7 +299,6 @@ default_clear_bytes_without_argument :: proc(t: ^testing.T) {
 // a flipped Y or a missing aspect factor on X moves the lit region away from pixel (36,11).
 @(test)
 asymmetric_geometry_lands_in_its_quadrant :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -317,11 +311,9 @@ asymmetric_geometry_lands_in_its_quadrant :: proc(t: ^testing.T) {
 	defer destroy_mesh(&g.c, &tri)
 	if !testing.expect_value(t, upload_mesh(&g.c, &tri, verts[:], indices[:]), vk.Result.SUCCESS) do return
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 32), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 32 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 32)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [1]Draw{{mesh = &tri}}
 	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(DEFAULT_CAMERA, 2)) do return
 
@@ -334,15 +326,14 @@ asymmetric_geometry_lands_in_its_quadrant :: proc(t: ^testing.T) {
 
 @(test)
 lit_triangle_and_white_default :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	red := [4]u8{255, 0, 0, 255}
 	verts := [3]Vertex{test_vertex({-0.5, -0.5, 0.5}, red), test_vertex({0.5, -0.5, 0.5}, red), test_vertex({0, 0.5, 0.5}, red)}
@@ -351,8 +342,6 @@ lit_triangle_and_white_default :: proc(t: ^testing.T) {
 	defer destroy_mesh(&g.c, &tri)
 	if !testing.expect_value(t, upload_mesh(&g.c, &tri, verts[:], indices[:]), vk.Result.SUCCESS) do return
 
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
 	draws := [1]Draw{{mesh = &tri}} // no texture: white
 	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out) do return
 
@@ -366,7 +355,6 @@ lit_triangle_and_white_default :: proc(t: ^testing.T) {
 
 @(test)
 textured_draw_honors_flip_v :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -376,17 +364,13 @@ textured_draw_honors_flip_v :: proc(t: ^testing.T) {
 	defer destroy_image(&g.c, &tex.image)
 	if !testing.expect_value(t, test_make_texture(&g.c, &tex), vk.Result.SUCCESS) do return
 
-	verts, indices := test_quad(0.5, {255, 255, 255, 255})
 	quad: Mesh
 	defer destroy_mesh(&g.c, &quad)
-	if !testing.expect_value(t, upload_mesh(&g.c, &quad, verts[:], indices[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &quad, 0.5, {255, 255, 255, 255}) do return
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [1]Draw{{mesh = &quad, texture = &tex}}
 
 	// Top rows sample texture rows 0-1 (red), bottom rows sample rows 2-3 (blue).
@@ -407,25 +391,20 @@ textured_draw_honors_flip_v :: proc(t: ^testing.T) {
 
 @(test)
 near_quad_wins_in_either_order :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	near_verts, near_indices := test_quad(0.2, {0, 255, 0, 255})
-	far_verts, far_indices := test_quad(0.8, {255, 0, 0, 255})
 	near, far: Mesh
 	defer destroy_mesh(&g.c, &near)
 	defer destroy_mesh(&g.c, &far)
-	if !testing.expect_value(t, upload_mesh(&g.c, &near, near_verts[:], near_indices[:]), vk.Result.SUCCESS) do return
-	if !testing.expect_value(t, upload_mesh(&g.c, &far, far_verts[:], far_indices[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &near, 0.2, {0, 255, 0, 255}) do return
+	if !test_upload_quad(t, &g.c, &far, 0.8, {255, 0, 0, 255}) do return
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	far_first := [2]Draw{{mesh = &far}, {mesh = &near}}
 	near_first := [2]Draw{{mesh = &near}, {mesh = &far}}
@@ -441,7 +420,6 @@ near_quad_wins_in_either_order :: proc(t: ^testing.T) {
 // and with the near quad drawn first LESS_OR_EQUAL then lets the far quad overwrite it.
 @(test)
 close_surfaces_resolve_through_camera :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -449,19 +427,15 @@ close_surfaces_resolve_through_camera :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.depth_format, vk.Format.D32_SFLOAT)
 
 	vp := view_projection(DEFAULT_CAMERA, 1)
-	near_verts, near_indices := test_quad(0, {0, 255, 0, 255})
-	far_verts, far_indices := test_quad(-1e-3, {255, 0, 0, 255})
 	near, far: Mesh
 	defer destroy_mesh(&g.c, &near)
 	defer destroy_mesh(&g.c, &far)
-	if !testing.expect_value(t, upload_mesh(&g.c, &near, near_verts[:], near_indices[:]), vk.Result.SUCCESS) do return
-	if !testing.expect_value(t, upload_mesh(&g.c, &far, far_verts[:], far_indices[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &near, 0, {0, 255, 0, 255}) do return
+	if !test_upload_quad(t, &g.c, &far, -1e-3, {255, 0, 0, 255}) do return
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	near_first := [2]Draw{{mesh = &near}, {mesh = &far}}
 	far_first := [2]Draw{{mesh = &far}, {mesh = &near}}
@@ -499,7 +473,6 @@ test_frame_scale :: proc(t: ^testing.T, g: ^Test_GPU, r: ^Renderer, tgt: ^Target
 // Real caller path: frame_bounds on the mesh bounds, then view_projection, then render, at unit, tiny and huge scale.
 @(test)
 frame_bounds_centers_mesh :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -525,7 +498,6 @@ test_count_create_image :: proc "system" (_: vk.Device, _: ^vk.ImageCreateInfo, 
 // Lowered max_target on a real context: oversize targets are refused before any CreateImage, and the boundary still works.
 @(test)
 target_rejects_beyond_max_target_before_allocation :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -551,16 +523,14 @@ target_rejects_beyond_max_target_before_allocation :: proc(t: ^testing.T) {
 
 @(test)
 second_target_after_resize :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	verts, indices := test_quad(0.5, {255, 255, 255, 255})
 	quad: Mesh
 	defer destroy_mesh(&g.c, &quad)
-	if !testing.expect_value(t, upload_mesh(&g.c, &quad, verts[:], indices[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &quad, 0.5, {255, 255, 255, 255}) do return
 	draws := [1]Draw{{mesh = &quad}}
 
 	small: Target
@@ -571,12 +541,10 @@ second_target_after_resize :: proc(t: ^testing.T) {
 	target_destroy(&g.c, &small)
 	if !ok do return
 
-	large: Target
-	defer target_destroy(&g.c, &large)
-	if !testing.expect_value(t, target_init(&g.c, &r, &large, 40, 24), vk.Result.SUCCESS) do return
+	large, out, made := test_target(t, &g.c, &r, 40, 24)
+	if !made do return
+	defer test_release_target(&g.c, &large, out)
 	testing.expect(t, large.color.extent == vk.Extent2D{40, 24})
-	out := make([]u8, 40 * 24 * 4)
-	defer delete(out)
 	if !test_render_to(t, &g.c, &r, &large, draws[:], out) do return
 	testing.expect(t, test_pixel(out, 40, 0, 0) != test_default_clear)
 	testing.expect(t, test_pixel(out, 40, 39, 23) != test_default_clear)
@@ -614,7 +582,6 @@ test_is_gray :: proc(p: [4]u8) -> bool {return p.r > 0 && p.r == p.g && p.g == p
 // uv (-0.25, 1.25) gives green under REPEAT and blue under CLAMP_TO_EDGE.
 @(test)
 clamp_uv_selects_addressing_per_draw :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -634,12 +601,10 @@ clamp_uv_selects_addressing_per_draw :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, test_uv_probe(&g.c, &bl, -1, 0, 0, 1, {-0.25, 1.25}), vk.Result.SUCCESS) do return
 	if !testing.expect_value(t, test_uv_probe(&g.c, &br, 0, 1, 0, 1, {-0.25, 1.25}), vk.Result.SUCCESS) do return
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [4]Draw{{mesh = &tl, texture = &tex}, {mesh = &tr, texture = &tex, clamp_uv = true}, {mesh = &bl, texture = &tex}, {mesh = &br, texture = &tex, clamp_uv = true}}
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
 	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out) do return
 
 	testing.expect(t, test_is_blue(test_pixel(out, 64, 16, 16))) // TL repeat
@@ -651,7 +616,6 @@ clamp_uv_selects_addressing_per_draw :: proc(t: ^testing.T) {
 // A nil texture samples the white fallback whatever the flag says.
 @(test)
 clamp_uv_nil_texture_is_white :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -661,11 +625,9 @@ clamp_uv_nil_texture_is_white :: proc(t: ^testing.T) {
 	defer destroy_mesh(&g.c, &full)
 	if !testing.expect_value(t, test_uv_probe(&g.c, &full, -1, 1, -1, 1, {1.25, 1.25}), vk.Result.SUCCESS) do return
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [1]Draw{{mesh = &full, clamp_uv = true}}
 	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out) do return
 	testing.expect(t, test_is_gray(test_pixel(out, 64, 32, 32)))
@@ -674,11 +636,10 @@ clamp_uv_nil_texture_is_white :: proc(t: ^testing.T) {
 // Destroy releases both samplers and zeroes the renderer; a fresh init renders the same clamp result.
 @(test)
 clamp_sampler_survives_destroy_and_reinit :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
-	defer test_close(&g)
+	defer test_teardown(&g, &r)
 
 	tex: Texture
 	defer destroy_image(&g.c, &tex.image)
@@ -691,13 +652,10 @@ clamp_sampler_survives_destroy_and_reinit :: proc(t: ^testing.T) {
 	renderer_destroy(&g.c, &r)
 	testing.expect(t, test_renderer_zero(&r))
 	testing.expect_value(t, renderer_init(&g.c, &r), vk.Result.SUCCESS)
-	defer renderer_destroy(&g.c, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out) do return
 	testing.expect(t, test_is_green(test_pixel(out, 16, 8, 8)))
 }
@@ -715,7 +673,6 @@ test_fail_second_sampler :: proc "system" (d: vk.Device, info: ^vk.SamplerCreate
 // Failure while creating the clamp sampler must release the repeat sampler and everything before it.
 @(test)
 clamp_sampler_failure_cleans_partial_state :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -781,20 +738,6 @@ test_plane_mesh :: proc(
 	return upload_mesh(c, m, verts[:], indices[:])
 }
 
-test_render_look :: proc(
-	t: ^testing.T,
-	c: ^Context,
-	r: ^Renderer,
-	tgt: ^Target,
-	draws: []Draw,
-	out: []u8,
-	vp: matrix[4, 4]f32,
-	look: Look,
-) -> bool {
-	if !testing.expect_value(t, render(c, r, tgt, vp, draws, look = look), vk.Result.SUCCESS) do return false
-	return testing.expect_value(t, download_image(c, tgt.color, out), vk.Result.SUCCESS)
-}
-
 test_srgb_encode :: proc(x: f32) -> f32 {
 	if x <= 0.0031308 do return 12.92 * x
 	return 1.055 * math.pow(x, 1.0 / 2.4) - 0.055
@@ -844,7 +787,6 @@ test_pixel_view :: proc(x, y: int) -> [3]f32 {
 // Blend layers: order-independent because blend draws are sorted by view depth, and the nearer layer ends on top.
 @(test)
 blend_layers_are_order_independent :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -878,8 +820,8 @@ blend_layers_are_order_independent :: proc(t: ^testing.T) {
 		out_ba := make([]u8, 16 * 16 * 4)
 		defer delete(out_ab)
 		defer delete(out_ba)
-		if !test_render_look(t, &g.c, &r, &tgt, ab[:], out_ab, cam_vp, look) do return
-		if !test_render_look(t, &g.c, &r, &tgt, ba[:], out_ba, cam_vp, look) do return
+		if !test_render_to(t, &g.c, &r, &tgt, ab[:], out_ab, vp = cam_vp, look = look) do return
+		if !test_render_to(t, &g.c, &r, &tgt, ba[:], out_ba, vp = cam_vp, look = look) do return
 		testing.expect(t, slice.equal(out_ab, out_ba))
 		px := test_pixel(out_ab, 16, 8, 8)
 		testing.expect(t, px.a == 255)
@@ -891,7 +833,6 @@ blend_layers_are_order_independent :: proc(t: ^testing.T) {
 // Texels are alpha 0, 1, 128, 255 (top-left to bottom-right). Background green lies behind the probes.
 @(test)
 alpha_test_cutoff_and_inclusive :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -900,10 +841,9 @@ alpha_test_cutoff_and_inclusive :: proc(t: ^testing.T) {
 	tex: Texture
 	defer destroy_image(&g.c, &tex.image)
 	if !testing.expect_value(t, test_alpha_texture(&g.c, &tex, {0, 1, 128, 255}), vk.Result.SUCCESS) do return
-	bg_v, bg_i := test_quad(0.8, {0, 255, 0, 255})
 	bg: Mesh
 	defer destroy_mesh(&g.c, &bg)
-	if !testing.expect_value(t, upload_mesh(&g.c, &bg, bg_v[:], bg_i[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &bg, 0.8, {0, 255, 0, 255}) do return
 	tl, tr, bl, br: Mesh
 	defer destroy_mesh(&g.c, &tl)
 	defer destroy_mesh(&g.c, &tr)
@@ -914,11 +854,9 @@ alpha_test_cutoff_and_inclusive :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, test_uv_probe(&g.c, &bl, -1, 0, 0, 1, {0.25, 0.75}), vk.Result.SUCCESS) do return
 	if !testing.expect_value(t, test_uv_probe(&g.c, &br, 0, 1, 0, 1, {0.75, 0.75}), vk.Result.SUCCESS) do return
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	// Exclusive (keep alpha > cutoff): alpha 0 with cutoff 0 is discarded, alpha 1/255 is kept, 128 and 255 are
 	// discarded at cutoff 1.0 (255/255 is not above 1.0).
@@ -929,7 +867,7 @@ alpha_test_cutoff_and_inclusive :: proc(t: ^testing.T) {
 		{mesh = &bl, texture = &tex, alpha = .Test, alpha_cutoff = 1},
 		{mesh = &br, texture = &tex, alpha = .Test, alpha_cutoff = 1},
 	}
-	if !test_render_look(t, &g.c, &r, &tgt, excl[:], out, linalg.MATRIX4F32_IDENTITY, .Basic) do return
+	if !test_render_to(t, &g.c, &r, &tgt, excl[:], out) do return
 	testing.expect(t, test_is_green(test_pixel(out, 64, 16, 16)))
 	testing.expect(t, test_is_red(test_pixel(out, 64, 48, 16)))
 	testing.expect(t, test_is_green(test_pixel(out, 64, 16, 48)))
@@ -943,7 +881,7 @@ alpha_test_cutoff_and_inclusive :: proc(t: ^testing.T) {
 		{mesh = &bl, texture = &tex, alpha = .Test, alpha_cutoff = 1, alpha_inclusive = true},
 		{mesh = &br, texture = &tex, alpha = .Test, alpha_cutoff = 1, alpha_inclusive = true},
 	}
-	if !test_render_look(t, &g.c, &r, &tgt, incl[:], out, linalg.MATRIX4F32_IDENTITY, .Basic) do return
+	if !test_render_to(t, &g.c, &r, &tgt, incl[:], out) do return
 	testing.expect(t, test_is_red(test_pixel(out, 64, 16, 16)))
 	testing.expect(t, test_is_red(test_pixel(out, 64, 48, 16)))
 	testing.expect(t, test_is_green(test_pixel(out, 64, 16, 48)))
@@ -953,7 +891,6 @@ alpha_test_cutoff_and_inclusive :: proc(t: ^testing.T) {
 // Vertex alpha is not coverage: a probe with vertex alpha 0 and texture alpha 255 still draws, in Test and Blend.
 @(test)
 vertex_alpha_does_not_erase_mesh :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -965,14 +902,12 @@ vertex_alpha_does_not_erase_mesh :: proc(t: ^testing.T) {
 	m: Mesh
 	defer destroy_mesh(&g.c, &m)
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -1, 1, -1, 1, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, false, {255, 0, 0, 0}), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	for mode in ([2]Alpha{.Test, .Blend}) {
 		draws := [1]Draw{{mesh = &m, texture = &tex, alpha = mode, alpha_cutoff = 0.5}}
-		if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, linalg.MATRIX4F32_IDENTITY, .Basic) do return
+		if !test_render_to(t, &g.c, &r, &tgt, draws[:], out) do return
 		testing.expect(t, test_is_red(test_pixel(out, 16, 8, 8)))
 	}
 }
@@ -980,7 +915,6 @@ vertex_alpha_does_not_erase_mesh :: proc(t: ^testing.T) {
 // Blend with a zero-alpha texel leaves the background exactly as it was: no darkening, no occlusion.
 @(test)
 blend_zero_alpha_changes_nothing :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -989,31 +923,27 @@ blend_zero_alpha_changes_nothing :: proc(t: ^testing.T) {
 	tex: Texture
 	defer destroy_image(&g.c, &tex.image)
 	if !testing.expect_value(t, test_alpha_texture(&g.c, &tex, {0, 0, 0, 0}), vk.Result.SUCCESS) do return
-	bg_v, bg_i := test_quad(0.8, {0, 255, 0, 255})
 	bg: Mesh
 	defer destroy_mesh(&g.c, &bg)
-	if !testing.expect_value(t, upload_mesh(&g.c, &bg, bg_v[:], bg_i[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &bg, 0.8, {0, 255, 0, 255}) do return
 	probe: Mesh
 	defer destroy_mesh(&g.c, &probe)
 	if !testing.expect_value(t, test_uv_probe(&g.c, &probe, -1, 1, -1, 1, {0.25, 0.25}), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	base := make([]u8, 16 * 16 * 4)
+	tgt, base, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, base)
 	with_blend := make([]u8, 16 * 16 * 4)
-	defer delete(base)
 	defer delete(with_blend)
 	bg_only := [1]Draw{{mesh = &bg}}
-	if !test_render_look(t, &g.c, &r, &tgt, bg_only[:], base, linalg.MATRIX4F32_IDENTITY, .Basic) do return
+	if !test_render_to(t, &g.c, &r, &tgt, bg_only[:], base) do return
 	blend := [2]Draw{{mesh = &bg}, {mesh = &probe, texture = &tex, alpha = .Blend, alpha_cutoff = 0}}
-	if !test_render_look(t, &g.c, &r, &tgt, blend[:], with_blend, linalg.MATRIX4F32_IDENTITY, .Basic) do return
+	if !test_render_to(t, &g.c, &r, &tgt, blend[:], with_blend) do return
 	testing.expect(t, slice.equal(base, with_blend))
 }
 
 // Opaque draws occlude blend draws behind them, whatever the submission order.
 @(test)
 opaque_occludes_blend_behind :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1022,20 +952,16 @@ opaque_occludes_blend_behind :: proc(t: ^testing.T) {
 	tex: Texture
 	defer destroy_image(&g.c, &tex.image)
 	if !testing.expect_value(t, test_uniform_texture(&g.c, &tex, {0, 255, 0, 128}), vk.Result.SUCCESS) do return
-	red_v, red_i := test_quad(0.2, {255, 0, 0, 255})
-	blend_v, blend_i := test_quad(0.8, {255, 255, 255, 255})
 	red, blend: Mesh
 	defer destroy_mesh(&g.c, &red)
 	defer destroy_mesh(&g.c, &blend)
-	if !testing.expect_value(t, upload_mesh(&g.c, &red, red_v[:], red_i[:]), vk.Result.SUCCESS) do return
-	if !testing.expect_value(t, upload_mesh(&g.c, &blend, blend_v[:], blend_i[:]), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	if !test_upload_quad(t, &g.c, &red, 0.2, {255, 0, 0, 255}) do return
+	if !test_upload_quad(t, &g.c, &blend, 0.8, {255, 255, 255, 255}) do return
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [2]Draw{{mesh = &blend, texture = &tex, alpha = .Blend}, {mesh = &red}}
-	if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, linalg.MATRIX4F32_IDENTITY, .Basic) do return
+	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out) do return
 	px := test_pixel(out, 16, 8, 8)
 	testing.expect(t, test_is_red(px))
 }
@@ -1044,15 +970,14 @@ opaque_occludes_blend_behind :: proc(t: ^testing.T) {
 // and a back face (reversed winding, normal flipped in the shader).
 @(test)
 portrait_matches_model :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	v := [3]f32{0, 0, 1}
 	rx := [3]f32{1, 0, 0}
 	uy := [3]f32{0, 1, 0}
@@ -1069,9 +994,7 @@ portrait_matches_model :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &quads[2], -1, 0, -1, 0, zero, rx, uy, graze), vk.Result.SUCCESS) do return
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &quads[3], 0, 1, -1, 0, zero, rx, uy, v, true), vk.Result.SUCCESS) do return
 	draws := [4]Draw{{mesh = &quads[0]}, {mesh = &quads[1]}, {mesh = &quads[2]}, {mesh = &quads[3]}}
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
-	if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, view_projection(DEFAULT_CAMERA, 1), .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(DEFAULT_CAMERA, 1), look = .Portrait) do return
 
 	// Pixel centres: TL (16,16) world x<0,y>0; TR (48,16); BL (16,48); BR (48,48) back face.
 	px := [4][2]int{{16, 16}, {48, 16}, {16, 48}, {48, 48}}
@@ -1086,7 +1009,6 @@ portrait_matches_model :: proc(t: ^testing.T) {
 // Zero-length normal in Portrait: the shading falls back to the view direction (faces the viewer), no NaN.
 @(test)
 portrait_zero_normal_faces_viewer :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1095,13 +1017,11 @@ portrait_zero_normal_faces_viewer :: proc(t: ^testing.T) {
 	m: Mesh
 	defer destroy_mesh(&g.c, &m)
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, {}), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [1]Draw{{mesh = &m}}
-	if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, view_projection(DEFAULT_CAMERA, 1), .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(DEFAULT_CAMERA, 1), look = .Portrait) do return
 	lin := test_portrait_model(test_pixel_view(32, 32), test_pixel_view(32, 32), {0, 0, 1}, {1, 1, 1})
 	test_expect_portrait(t, test_pixel(out, 64, 32, 32), lin, "zero normal")
 }
@@ -1109,7 +1029,6 @@ portrait_zero_normal_faces_viewer :: proc(t: ^testing.T) {
 // sRGB round trip: a mid-grey sRGB texel is decoded once for lighting and encoded once on output.
 @(test)
 portrait_srgb_texel_round_trip :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1122,13 +1041,11 @@ portrait_srgb_texel_round_trip :: proc(t: ^testing.T) {
 	defer destroy_mesh(&g.c, &m)
 	key := linalg.normalize([3]f32{0.6, 0.5, 1})
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, key), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [1]Draw{{mesh = &m, texture = &tex}}
-	if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, view_projection(DEFAULT_CAMERA, 1), .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(DEFAULT_CAMERA, 1), look = .Portrait) do return
 	albedo := test_srgb_decode(128.0 / 255.0)
 	lin := test_portrait_model(key, [3]f32{0, 0, 1}, [3]f32{0, 0, 1}, {albedo, albedo, albedo})
 	test_expect_portrait(t, test_pixel(out, 64, 32, 32), lin, "srgb round trip")
@@ -1137,17 +1054,14 @@ portrait_srgb_texel_round_trip :: proc(t: ^testing.T) {
 // Key and rim follow the camera: a quad facing the viewer is shaded the same after orbiting the camera.
 @(test)
 portrait_key_follows_camera :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	for yaw in ([2]f32{0, math.PI / 2}) {
 		cam := DEFAULT_CAMERA
 		cam.yaw = yaw
@@ -1157,7 +1071,7 @@ portrait_key_follows_camera :: proc(t: ^testing.T) {
 		var: Mesh
 		if !testing.expect_value(t, test_plane_mesh(&g.c, &var, -1, 1, -1, 1, {}, right, up, view), vk.Result.SUCCESS) do return
 		draws := [1]Draw{{mesh = &var}}
-		ok := test_render_look(t, &g.c, &r, &tgt, draws[:], out, view_projection(cam, 1), .Portrait)
+		ok := test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(cam, 1), look = .Portrait)
 		destroy_mesh(&g.c, &var)
 		if !ok do return
 		lin := test_portrait_model(view, view, view, {1, 1, 1})
@@ -1178,7 +1092,6 @@ test_fail_second_render_pass :: proc "system" (d: vk.Device, info: ^vk.RenderPas
 // A failure in the sRGB pass releases the UNORM pass and everything before it.
 @(test)
 srgb_pass_failure_cleans_partial_state :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -1227,7 +1140,6 @@ camera_eye_orthographic_faces_viewer :: proc(t: ^testing.T) {
 // Orthographic blend: clip w ties, so the blend order comes from projected depth. Submission order must not matter.
 @(test)
 orthographic_blend_is_order_independent :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1260,8 +1172,8 @@ orthographic_blend_is_order_independent :: proc(t: ^testing.T) {
 		out_ba := make([]u8, 16 * 16 * 4)
 		defer delete(out_ab)
 		defer delete(out_ba)
-		if !test_render_look(t, &g.c, &r, &tgt, ab[:], out_ab, vp, look) do return
-		if !test_render_look(t, &g.c, &r, &tgt, ba[:], out_ba, vp, look) do return
+		if !test_render_to(t, &g.c, &r, &tgt, ab[:], out_ab, vp = vp, look = look) do return
+		if !test_render_to(t, &g.c, &r, &tgt, ba[:], out_ba, vp = vp, look = look) do return
 		testing.expect(t, slice.equal(out_ab, out_ba))
 		// The near red layer is on top of the far green one.
 		px := test_pixel(out_ab, 16, 8, 8)
@@ -1272,7 +1184,6 @@ orthographic_blend_is_order_independent :: proc(t: ^testing.T) {
 // The camera at the pitch limit: the vertical ray crosses the middle row. Lighting must not jump between neighbours.
 @(test)
 portrait_pitch_has_no_lighting_flip :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1284,15 +1195,13 @@ portrait_pitch_has_no_lighting_flip :: proc(t: ^testing.T) {
 	diag := linalg.normalize([3]f32{1, 1, 0})
 	along := linalg.normalize([3]f32{1, -1, 0})
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -4, 4, -4, 4, {}, along, {0, 0, 1}, diag), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	cam := DEFAULT_CAMERA
 	cam.pitch = PITCH_LIMIT
 	draws := [1]Draw{{mesh = &m}}
-	if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, view_projection(cam, 1), .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(cam, 1), look = .Portrait) do return
 	for x in 0 ..< 63 {
 		a := test_pixel(out, 64, x, 32)
 		b := test_pixel(out, 64, x + 1, 32)
@@ -1305,17 +1214,14 @@ portrait_pitch_has_no_lighting_flip :: proc(t: ^testing.T) {
 // Missing normal in Portrait: orientation applies before the fallback, so both windings shade as the view direction.
 @(test)
 portrait_zero_normal_both_windings :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	v := test_pixel_view(32, 32)
 	lin := test_portrait_model(v, v, {0, 0, 1}, {1, 1, 1})
 	for flip in ([2]bool{false, true}) {
@@ -1323,7 +1229,7 @@ portrait_zero_normal_both_windings :: proc(t: ^testing.T) {
 		defer destroy_mesh(&g.c, &m)
 		if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, {}, flip), vk.Result.SUCCESS) do return
 		draws := [1]Draw{{mesh = &m}}
-		if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, view_projection(DEFAULT_CAMERA, 1), .Portrait) do return
+		if !test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(DEFAULT_CAMERA, 1), look = .Portrait) do return
 		test_expect_portrait(t, test_pixel(out, 64, 32, 32), lin, flip ? "zero normal reversed" : "zero normal")
 	}
 }
@@ -1331,23 +1237,20 @@ portrait_zero_normal_both_windings :: proc(t: ^testing.T) {
 // Missing normal in Basic: the lambert term is zero, so the output is the ambient floor on both windings.
 @(test)
 basic_zero_normal_is_ambient_only :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
-	out := make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	for flip in ([2]bool{false, true}) {
 		m: Mesh
 		defer destroy_mesh(&g.c, &m)
 		if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, {}, flip), vk.Result.SUCCESS) do return
 		draws := [1]Draw{{mesh = &m}}
-		if !test_render_look(t, &g.c, &r, &tgt, draws[:], out, view_projection(DEFAULT_CAMERA, 1), .Basic) do return
+		if !test_render_to(t, &g.c, &r, &tgt, draws[:], out, vp = view_projection(DEFAULT_CAMERA, 1), look = .Basic) do return
 		px := test_pixel(out, 64, 32, 32)
 		for ch in 0 ..< 3 {
 			if abs(int(px[ch]) - 64) > 1 do testing.expectf(t, false, "flip=%v ch=%d got %d want 64", flip, ch, px[ch])
@@ -1385,9 +1288,9 @@ portrait_specular_off_and_basic_identity :: proc(t: ^testing.T) {
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
+	tgt, out, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	center := [3]f32{0, 0, 1}
 	v := test_pixel_view(32, 32)
@@ -1398,23 +1301,22 @@ portrait_specular_off_and_basic_identity :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, h), vk.Result.SUCCESS) do return
 	vp := view_projection(DEFAULT_CAMERA, 1)
 
-	out, base, shin0, spec0 := make([]u8, 64 * 64 * 4), make([]u8, 64 * 64 * 4), make([]u8, 64 * 64 * 4), make([]u8, 64 * 64 * 4)
-	defer delete(out)
+	base, shin0, spec0 := make([]u8, 64 * 64 * 4), make([]u8, 64 * 64 * 4), make([]u8, 64 * 64 * 4)
 	defer delete(base)
 	defer delete(shin0)
 	defer delete(spec0)
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &m}}, base, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &m}}, base, vp = vp, look = .Portrait) do return
 	test_expect_portrait(t, test_pixel(base, 64, 32, 32), test_portrait_model(h, v, center, {1, 1, 1}), "baseline portrait")
 
 	shin0_d := [1]Draw{{mesh = &m, specular = {0.8, 0.5, 0.2}, shininess = 0}}
 	spec0_d := [1]Draw{{mesh = &m, specular = {0, 0, 0}, shininess = 64}}
-	if !test_render_look(t, &g.c, &r, &tgt, shin0_d[:], shin0, vp, .Portrait) do return
-	if !test_render_look(t, &g.c, &r, &tgt, spec0_d[:], spec0, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, shin0_d[:], shin0, vp = vp, look = .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, spec0_d[:], spec0, vp = vp, look = .Portrait) do return
 	testing.expect(t, slice.equal(base, shin0))
 	testing.expect(t, slice.equal(base, spec0))
 
 	spec_d := [1]Draw{{mesh = &m, specular = {0.8, 0.5, 0.2}, shininess = 32}}
-	if !test_render_look(t, &g.c, &r, &tgt, spec_d[:], out, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, spec_d[:], out, vp = vp, look = .Portrait) do return
 	testing.expect(t, !slice.equal(base, out))
 	p_on, p_off := test_pixel(out, 64, 32, 32), test_pixel(base, 64, 32, 32)
 	testing.expectf(t, p_on.r > p_off.r && p_on.r < 255, "highlight must brighten without clipping: on=%v off=%v", p_on, p_off)
@@ -1423,15 +1325,14 @@ portrait_specular_off_and_basic_identity :: proc(t: ^testing.T) {
 	b0, b_on := make([]u8, 64 * 64 * 4), make([]u8, 64 * 64 * 4)
 	defer delete(b0)
 	defer delete(b_on)
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &m}}, b0, vp, .Basic) do return
-	if !test_render_look(t, &g.c, &r, &tgt, spec_d[:], b_on, vp, .Basic) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &m}}, b0, vp = vp, look = .Basic) do return
+	if !test_render_to(t, &g.c, &r, &tgt, spec_d[:], b_on, vp = vp, look = .Basic) do return
 	testing.expect(t, slice.equal(b0, b_on))
 }
 
 // Real shininess (4 vs 128 lobe width) and per-draw specular values in one multi-draw call.
 @(test)
 portrait_specular_shininess_and_per_draw_values :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1464,9 +1365,9 @@ portrait_specular_shininess_and_per_draw_values :: proc(t: ^testing.T) {
 	defer delete(both)
 
 	// Baseline without specular for lobe gain measurement.
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &left}}, mk, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &left}}, mk, vp = vp, look = .Portrait) do return
 	base_l := test_pixel(mk, 64, 16, 32)
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &right}}, mk, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &right}}, mk, vp = vp, look = .Portrait) do return
 	base_r := test_pixel(mk, 64, 48, 32)
 
 	// Solo renders of each draw's specular settings.
@@ -1474,10 +1375,10 @@ portrait_specular_shininess_and_per_draw_values :: proc(t: ^testing.T) {
 	defer delete(solo_a)
 	solo_b := make([]u8, 64 * 64 * 4)
 	defer delete(solo_b)
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{d_l}, solo_a, vp, .Portrait) do return
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{d_r}, solo_b, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{d_l}, solo_a, vp = vp, look = .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{d_r}, solo_b, vp = vp, look = .Portrait) do return
 
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{d_l, d_r}, both, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{d_l, d_r}, both, vp = vp, look = .Portrait) do return
 	testing.expect(t, test_pixel(both, 64, 16, 32) == test_pixel(solo_a, 64, 16, 32))
 	testing.expect(t, test_pixel(both, 64, 48, 32) == test_pixel(solo_b, 64, 48, 32))
 	testing.expect(t, test_pixel(both, 64, 16, 32) != test_pixel(both, 64, 48, 32))
@@ -1504,7 +1405,7 @@ portrait_specular_shininess_and_per_draw_values :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &cw, -1, 0, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, n_rc), vk.Result.SUCCESS) do return
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &cw2, 0, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, n_bc), vk.Result.SUCCESS) do return
 	rc[0].mesh, bc[0].mesh = &cw, &cw2
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{rc[0], bc[0]}, both, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{rc[0], bc[0]}, both, vp = vp, look = .Portrait) do return
 	red_px, blue_px := test_pixel(both, 64, 16, 32), test_pixel(both, 64, 48, 32)
 	testing.expectf(t, red_px.r > blue_px.r && blue_px.b > red_px.b, "red vs blue specular per draw: red=%v blue=%v", red_px, blue_px)
 }
@@ -1512,15 +1413,14 @@ portrait_specular_shininess_and_per_draw_values :: proc(t: ^testing.T) {
 // Hue preserved on coloured albedo, no highlight on the side facing away from the key, zero normal stays finite.
 @(test)
 portrait_specular_hue_key_gate_and_zero_normal :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 64, 64), vk.Result.SUCCESS) do return
+	tgt, off, made := test_target(t, &g.c, &r, 64, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, off)
 
 	tex: Texture
 	defer destroy_image(&g.c, &tex.image)
@@ -1535,11 +1435,10 @@ portrait_specular_hue_key_gate_and_zero_normal :: proc(t: ^testing.T) {
 	m: Mesh
 	defer destroy_mesh(&g.c, &m)
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &m, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, h), vk.Result.SUCCESS) do return
-	off, on := make([]u8, 64 * 64 * 4), make([]u8, 64 * 64 * 4)
-	defer delete(off)
+	on := make([]u8, 64 * 64 * 4)
 	defer delete(on)
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &m, texture = &tex}}, off, vp, .Portrait) do return
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &m, texture = &tex, specular = {0.8, 0.8, 0.8}, shininess = 32}}, on, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &m, texture = &tex}}, off, vp = vp, look = .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &m, texture = &tex, specular = {0.8, 0.8, 0.8}, shininess = 32}}, on, vp = vp, look = .Portrait) do return
 	p_on, p_off := test_pixel(on, 64, 32, 32), test_pixel(off, 64, 32, 32)
 	testing.expectf(t, p_on.r > p_off.r && p_on.r > p_on.g && p_on.g > p_on.b && p_on.r < 255, "coloured highlight hue/clip: on=%v off=%v", p_on, p_off)
 
@@ -1547,8 +1446,8 @@ portrait_specular_hue_key_gate_and_zero_normal :: proc(t: ^testing.T) {
 	away: Mesh
 	defer destroy_mesh(&g.c, &away)
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &away, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, -key), vk.Result.SUCCESS) do return
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &away}}, off, vp, .Portrait) do return
-	if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &away, specular = {1, 1, 1}, shininess = 4}}, on, vp, .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &away}}, off, vp = vp, look = .Portrait) do return
+	if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &away, specular = {1, 1, 1}, shininess = 4}}, on, vp = vp, look = .Portrait) do return
 	testing.expect(t, slice.equal(off, on))
 
 	// Zero normal: falls back to v, highlight is finite and matches the model on both windings.
@@ -1556,7 +1455,7 @@ portrait_specular_hue_key_gate_and_zero_normal :: proc(t: ^testing.T) {
 		zm: Mesh
 		defer destroy_mesh(&g.c, &zm)
 		if !testing.expect_value(t, test_plane_mesh(&g.c, &zm, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 1, 0}, {}, flip), vk.Result.SUCCESS) do return
-		if !test_render_look(t, &g.c, &r, &tgt, []Draw{{mesh = &zm, specular = {0.6, 0.6, 0.6}, shininess = 16}}, on, vp, .Portrait) do return
+		if !test_render_to(t, &g.c, &r, &tgt, []Draw{{mesh = &zm, specular = {0.6, 0.6, 0.6}, shininess = 16}}, on, vp = vp, look = .Portrait) do return
 		px := test_pixel(on, 64, 32, 32)
 		testing.expectf(t, px.r > 180 && px.g > 180 && px.b > 180, "zero normal vanished: %v", px)
 		test_expect_portrait(t, px, test_portrait_spec_model(v, v, center, {1, 1, 1}, {0.6, 0.6, 0.6}, 16), flip ? "zero normal reversed" : "zero normal")
@@ -1565,7 +1464,6 @@ portrait_specular_hue_key_gate_and_zero_normal :: proc(t: ^testing.T) {
 
 @(test)
 renderer_specular_rejections :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1574,10 +1472,9 @@ renderer_specular_rejections :: proc(t: ^testing.T) {
 	tgt: Target
 	defer target_destroy(&g.c, &tgt)
 	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	verts, indices := test_quad(0.5, {255, 255, 255, 255})
 	quad: Mesh
 	defer destroy_mesh(&g.c, &quad)
-	if !testing.expect_value(t, upload_mesh(&g.c, &quad, verts[:], indices[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &quad, 0.5, {255, 255, 255, 255}) do return
 
 	bad := [8]Draw{
 		{mesh = &quad, shininess = -0.5},
@@ -1673,19 +1570,16 @@ desc_cache_steady_frame_allocates_nothing :: proc(t: ^testing.T) {
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	verts, indices := test_quad(0.5, {255, 255, 255, 255})
 	quad: Mesh
 	defer destroy_mesh(&g.c, &quad)
-	if !testing.expect_value(t, upload_mesh(&g.c, &quad, verts[:], indices[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &quad, 0.5, {255, 255, 255, 255}) do return
 	tex: Texture
 	defer destroy_texture(&g.c, &tex)
 	red := [4]u8{255, 0, 0, 255}
 	if res, _ := upload_rgba(&g.c, &tex, 1, 1, red[:]); !testing.expect_value(t, res, vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [1]Draw{{mesh = &quad, texture = &tex}}
 
 	counted: vk.Device_VTable
@@ -1715,15 +1609,12 @@ desc_cache_keys_on_texture_id :: proc(t: ^testing.T) {
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	verts, indices := test_quad(0.5, {255, 255, 255, 255})
 	quad: Mesh
 	defer destroy_mesh(&g.c, &quad)
-	if !testing.expect_value(t, upload_mesh(&g.c, &quad, verts[:], indices[:]), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	if !test_upload_quad(t, &g.c, &quad, 0.5, {255, 255, 255, 255}) do return
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	counted: vk.Device_VTable
 	orig := test_count_begin(&g, &counted)
@@ -1768,10 +1659,9 @@ desc_pool_overflow_resets_and_recovers :: proc(t: ^testing.T) {
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	verts, indices := test_quad(0.5, {255, 255, 255, 255})
 	quad: Mesh
 	defer destroy_mesh(&g.c, &quad)
-	if !testing.expect_value(t, upload_mesh(&g.c, &quad, verts[:], indices[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &quad, 0.5, {255, 255, 255, 255}) do return
 	base: Texture
 	defer destroy_texture(&g.c, &base)
 	white := [4]u8{255, 255, 255, 255}
@@ -1782,11 +1672,9 @@ desc_pool_overflow_resets_and_recovers :: proc(t: ^testing.T) {
 	for &tx, i in texs {
 		tx = Texture{image = base.image, id = u64(i) + 1}
 	}
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	counted: vk.Device_VTable
 	orig := test_count_begin(&g, &counted)
@@ -1831,13 +1719,11 @@ draws_skip_redundant_binds :: proc(t: ^testing.T) {
 	if !test_setup(t, &g, &r) do return
 	defer test_teardown(&g, &r)
 
-	verts_a, indices_a := test_quad(0.5, {255, 255, 255, 255})
-	verts_b, indices_b := test_quad(0.25, {255, 255, 255, 255})
 	qa, qb: Mesh
 	defer destroy_mesh(&g.c, &qa)
 	defer destroy_mesh(&g.c, &qb)
-	if !testing.expect_value(t, upload_mesh(&g.c, &qa, verts_a[:], indices_a[:]), vk.Result.SUCCESS) do return
-	if !testing.expect_value(t, upload_mesh(&g.c, &qb, verts_b[:], indices_b[:]), vk.Result.SUCCESS) do return
+	if !test_upload_quad(t, &g.c, &qa, 0.5, {255, 255, 255, 255}) do return
+	if !test_upload_quad(t, &g.c, &qb, 0.25, {255, 255, 255, 255}) do return
 	red := [4]u8{255, 0, 0, 255}
 	green := [4]u8{0, 255, 0, 255}
 	t1, t2: Texture
@@ -1845,11 +1731,9 @@ draws_skip_redundant_binds :: proc(t: ^testing.T) {
 	defer destroy_texture(&g.c, &t2)
 	if res, _ := upload_rgba(&g.c, &t1, 1, 1, red[:]); !testing.expect_value(t, res, vk.Result.SUCCESS) do return
 	if res, _ := upload_rgba(&g.c, &t2, 1, 1, green[:]); !testing.expect_value(t, res, vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	counted: vk.Device_VTable
 	orig := test_count_begin(&g, &counted)
@@ -1885,11 +1769,9 @@ draws_dedup_push_constants :: proc(t: ^testing.T) {
 	qa: Mesh
 	defer destroy_mesh(&g.c, &qa)
 	if !testing.expect_value(t, upload_mesh(&g.c, &qa, verts[:], indices[:]), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.SUCCESS) do return
-	out := make([]u8, 16 * 16 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 16, 16)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 
 	counted: vk.Device_VTable
 	orig := test_count_begin(&g, &counted)
@@ -1914,7 +1796,6 @@ draws_dedup_push_constants :: proc(t: ^testing.T) {
 // The drawn image, project and the Camera must agree on where a ground quad lands, in both projections.
 @(test)
 camera_draws_where_project_says :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	r: Renderer
 	if !test_setup(t, &g, &r) do return
@@ -1922,12 +1803,9 @@ camera_draws_where_project_says :: proc(t: ^testing.T) {
 	ground: Mesh
 	defer destroy_mesh(&g.c, &ground)
 	if !testing.expect_value(t, test_plane_mesh(&g.c, &ground, -1, 1, -1, 1, {}, {1, 0, 0}, {0, 0, -1}, {0, 1, 0}), vk.Result.SUCCESS) do return
-	tgt: Target
-	defer target_destroy(&g.c, &tgt)
-	if !testing.expect_value(t, target_init(&g.c, &r, &tgt, 96, 64), vk.Result.SUCCESS) do return
-
-	out := make([]u8, 96 * 64 * 4)
-	defer delete(out)
+	tgt, out, made := test_target(t, &g.c, &r, 96, 64)
+	if !made do return
+	defer test_release_target(&g.c, &tgt, out)
 	draws := [1]Draw{{mesh = &ground}}
 	for projection in Projection {
 		for pitch in ([3]f32{0.6, 1.2, pitch_limit(projection)}) {

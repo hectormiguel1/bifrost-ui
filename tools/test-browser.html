@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gallery input test</title>
+<pre id="report">Running gallery input checks…</pre>
+<script src="../docs/odin.js"></script>
+<script type="module">
+import {bindInput} from '../docs/input.js';
+import {createRenderer, createWebGLRenderer} from '../docs/renderer.js';
+
+const report = document.querySelector('#report');
+const check = (ok, message) => { if (!ok) throw new Error(message); };
+
+async function exercise(makeRenderer) {
+    const canvas = document.body.appendChild(document.createElement('canvas'));
+    const memory = new odin.WasmMemoryInterface();
+    memory.setIntSize(4);
+    const imports = odin.setupDefaultImports(memory, null, memory.memory);
+    const response = await fetch('../docs/gallery.wasm', {cache: 'no-store'});
+    const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(), imports);
+    const w = instance.exports;
+    memory.setExports(w);
+    memory.setMemory(w.memory);
+    w._start?.();
+    check(w.web_init() === 1, 'Wasm initialization');
+    let draw, unbind;
+    try {
+        draw = await makeRenderer(canvas, w);
+        let dirty = true;
+        unbind = bindInput(canvas, w, () => { dirty = true; });
+        function frame() {
+            check(dirty, 'input did not schedule a frame');
+            dirty = false;
+            for (let i = 0; i < 3; ++i) {
+                const count = w.web_frame();
+                check(count > 0, 'empty frame');
+                draw(count);
+            }
+        }
+        function click(x, y) {
+            const r = canvas.getBoundingClientRect();
+            for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
+                canvas.dispatchEvent(new PointerEvent(type, {
+                    clientX: r.left + x * r.width / 1440, clientY: r.top + y * r.height / 900,
+                    button: 0, pointerId: 1, pointerType: 'mouse'
+                }));
+            }
+            frame();
+        }
+        function press(key) {
+            for (const type of ['keydown', 'keyup']) {
+                document.activeElement.dispatchEvent(new KeyboardEvent(type, {key, code: key, cancelable: true}));
+            }
+            frame();
+        }
+        frame();
+        canvas.style.width = '720px';
+        click(50, 134);
+        check(w.web_page() === 1 && w.web_focused() && document.activeElement === canvas, 'Files focus');
+        press('Tab');
+        press('Enter');
+        check(w.web_page() === 2, 'keyboard activation of Controls');
+        canvas.style.width = '1008px';
+        click(50, 103);
+        check(w.web_page() === 0, 'resized Trees hit');
+        const theme = w.web_light();
+        click(32, 872);
+        check(w.web_light() !== theme, 'theme switch');
+        if (document.hasFocus()) canvas.blur();
+        else canvas.dispatchEvent(new FocusEvent("blur")); // Background tabs lack native focus.
+        check(!w.web_focused(), 'focus remained after blur');
+        return draw.backend;
+    } finally {
+        unbind?.();
+        draw?.destroy();
+        w.web_destroy();
+        w._end?.();
+        canvas.remove();
+    }
+}
+try {
+    const preferred = await exercise(createRenderer);
+    const fallback = await exercise(createWebGLRenderer);
+    check(fallback === 'WebGL2', 'fallback renderer');
+    report.textContent = 'Passed pointer, keyboard, focus, blur, theme and two CSS sizes. Preferred ' +
+        preferred + ', forced ' + fallback + (preferred === 'WebGPU' ? '.' : '. Browser WebGPU skipped.');
+} catch (error) {
+    report.textContent = 'Failed ' + error.message;
+    throw error;
+}
+</script>

@@ -1,3 +1,4 @@
+#+build !js
 package ui
 
 import bf "bifrost:."
@@ -5,6 +6,8 @@ import "bifrost:edit"
 import "core:math"
 import "core:strconv"
 import "core:testing"
+import "controls"
+import "core"
 
 @(test)
 text_field_types_clears_and_marks_validation :: proc(t: ^testing.T) {
@@ -28,7 +31,7 @@ text_field_types_clears_and_marks_validation :: proc(t: ^testing.T) {
 	box, ok := quad_of(gui.quads, bf.bounds(parts.box))
 	testing.expect(t, ok && box.border_color == th.colors.danger && box.radius == 9 && box.color == bf.rgb(0x101010))
 	testing.expect_value(t, bf.bounds(parts.box).w, f32(240))
-	testing.expect(t, !has(&gui, bf.sub(1, Part.Clear)), "no clear button while empty")
+	testing.expect(t, !has(&gui, bf.sub(1, core.Part.Clear)), "no clear button while empty")
 	// The placeholder lies under the field, not beside it.
 	testing.expect_value(t, bf.bounds(parts.field).x, bf.bounds(parts.prefix).x)
 
@@ -36,7 +39,7 @@ text_field_types_clears_and_marks_validation :: proc(t: ^testing.T) {
 	type(&gui, "abc")
 	testing.expect_value(t, edit.value(&e), "abc")
 	build(&gui, th, &e, &q)
-	click(&gui, bf.sub(1, Part.Clear))
+	click(&gui, bf.sub(1, core.Part.Clear))
 	testing.expect_value(t, edit.value(&e), "")
 	testing.expect_value(t, bf.focused(&gui), u64(1))
 
@@ -44,7 +47,7 @@ text_field_types_clears_and_marks_validation :: proc(t: ^testing.T) {
 	type(&gui, "find")
 	testing.expect_value(t, edit.value(&q), "find")
 	build(&gui, th, &e, &q)
-	click(&gui, bf.sub(2, Part.Clear))
+	click(&gui, bf.sub(2, core.Part.Clear))
 	testing.expect_value(t, edit.value(&q), "")
 }
 
@@ -66,7 +69,7 @@ number_stepper_clamps_steps_and_rejects_bad_numbers :: proc(t: ^testing.T) {
 	}
 	s := State{v = 5}
 	build(&gui, &s)
-	more, less := bf.sub(1, Part.More), bf.sub(1, Part.Less)
+	more, less := bf.sub(1, core.Part.More), bf.sub(1, core.Part.Less)
 	for want in ([]f64{7, 9, 10, 10}) {
 		click(&gui, more)
 		testing.expect_value(t, s.v, want)
@@ -102,9 +105,9 @@ number_stepper_clamps_steps_and_rejects_bad_numbers :: proc(t: ^testing.T) {
 	build(&gui, &s)
 	testing.expect_value(t, s.v, 0)
 
-	y := bf.sub(bf.sub(2, Part.Item, 1), Part.Less)
+	y := bf.sub(bf.sub(2, core.Part.Item, 1), core.Part.Less)
 	testing.expect(t, !has(&gui, y), "vec fields have no buttons")
-	click(&gui, bf.sub(2, Part.Item, 1))
+	click(&gui, bf.sub(2, core.Part.Item, 1))
 	key(&gui, .A, ctrl = true)
 	type(&gui, "2.5")
 	key(&gui, .Enter)
@@ -156,9 +159,9 @@ checkbox_radio_switch_and_rows :: proc(t: ^testing.T) {
 	testing.expect_value(t, edit.value(&s.name), "hero")
 	click(&gui, 7)
 	type(&gui, "/tmp/out")
-	click(&gui, bf.sub(7, Part.Browse))
+	click(&gui, bf.sub(7, core.Part.Browse))
 	testing.expect_value(t, edit.value(&s.path), "/tmp/out")
-	testing.expect_value(t, s.hits, Hits{2, bf.sub(7, Part.Browse)})
+	testing.expect_value(t, s.hits, Hits{2, bf.sub(7, core.Part.Browse)})
 }
 
 @(test)
@@ -174,7 +177,7 @@ text_area_splits_joins_and_moves_between_lines :: proc(t: ^testing.T) {
 		text_area(test_page(gui), dark_theme(), 1, lines, {height = 120})
 		bf.finish(gui)
 	}
-	line :: proc(i: u64) -> u64 {return bf.sub(1, Part.Row, i)}
+	line :: proc(i: u64) -> u64 {return bf.sub(1, core.Part.Row, i)}
 	build(&gui, &lines)
 	testing.expect_value(t, len(lines), 1)
 	click(&gui, line(0))
@@ -207,7 +210,7 @@ number_stepper_keeps_a_large_value_whole :: proc(t: ^testing.T) {
 	v: f64 = 1e70
 	number_stepper(test_page(&gui), dark_theme(), 1, &v, {precision = 0})
 	bf.finish(&gui)
-	n := bf.kept(&gui, 1, Number)
+	n := bf.kept(&gui, 1, controls.Number)
 	back, ok := strconv.parse_f64(edit.value(&n.text))
 	testing.expect(t, ok && back == 1e70, "the shown text parses back to the value")
 	testing.expect_value(t, v, 1e70)
@@ -216,16 +219,16 @@ number_stepper_keeps_a_large_value_whole :: proc(t: ^testing.T) {
 // One-sided infinite bounds clamp. NaN, inverted bounds and same-sign infinities do not, so the value keeps its finite number.
 @(test)
 number_sane_ignores_bad_bounds :: proc(t: ^testing.T) {
-	testing.expect_value(t, number_sane({min = 5, max = 1}, 3, 0), 3)
-	testing.expect_value(t, number_sane({min = math.nan_f64(), max = 10}, 3, 0), 3)
-	testing.expect_value(t, number_sane({min = 0, max = math.inf_f64(1)}, 3, 0), 3)
-	testing.expect_value(t, number_sane({min = 0, max = math.inf_f64(1)}, -3, 0), 0)
-	testing.expect_value(t, number_sane({min = math.inf_f64(-1), max = 10}, 20, 0), 10)
-	testing.expect_value(t, number_sane({min = math.inf_f64(1), max = math.inf_f64(1)}, 3, 0), 3)
-	testing.expect_value(t, number_sane({min = math.inf_f64(-1), max = math.inf_f64(-1)}, 3, 0), 3)
-	testing.expect_value(t, number_sane({min = 0, max = 0}, 3, 0), 3)
-	testing.expect_value(t, number_sane({min = 2, max = 8}, 20, 0), 8)
-	testing.expect_value(t, number_sane({min = 0, max = 10}, math.nan_f64(), 4), 4)
+	testing.expect_value(t, controls.number_sane({min = 5, max = 1}, 3, 0), 3)
+	testing.expect_value(t, controls.number_sane({min = math.nan_f64(), max = 10}, 3, 0), 3)
+	testing.expect_value(t, controls.number_sane({min = 0, max = math.inf_f64(1)}, 3, 0), 3)
+	testing.expect_value(t, controls.number_sane({min = 0, max = math.inf_f64(1)}, -3, 0), 0)
+	testing.expect_value(t, controls.number_sane({min = math.inf_f64(-1), max = 10}, 20, 0), 10)
+	testing.expect_value(t, controls.number_sane({min = math.inf_f64(1), max = math.inf_f64(1)}, 3, 0), 3)
+	testing.expect_value(t, controls.number_sane({min = math.inf_f64(-1), max = math.inf_f64(-1)}, 3, 0), 3)
+	testing.expect_value(t, controls.number_sane({min = 0, max = 0}, 3, 0), 3)
+	testing.expect_value(t, controls.number_sane({min = 2, max = 8}, 20, 0), 8)
+	testing.expect_value(t, controls.number_sane({min = 0, max = 10}, math.nan_f64(), 4), 4)
 }
 
 // A vector past X, Y, Z and W keeps the caller's tag instead of the fourth one's.

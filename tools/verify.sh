@@ -12,24 +12,28 @@ if [[ ! -f "$BIFROST_DIR/bifrost.odin" ]]; then
 fi
 
 mode=${1:-unit}
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/bifrost-ui-verify-XXXXXX")
+# Compiler intermediates stay under this checkout's build/, not /tmp.
+mkdir -p build/tmp
+export TMPDIR="$PWD/build/tmp" TEMP="$PWD/build/tmp" TMP="$PWD/build/tmp"
+tmp=$(mktemp -d "$TMPDIR/bifrost-ui-verify-XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
+run_boundaries() {
+	echo "==> boundaries (static, read-only)"
+	python3 -B tools/check-boundaries.py
+}
+
 run_unit() {
-	for pkg in . picker viewport; do
-		echo "==> test $pkg (tracked memory)"
-		"$ODIN" test "$pkg" $COL -out:"$tmp/t.bin" -vet -strict-style \
-			-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2 \
-			-define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
-	done
+	echo "==> test tests (all packages, tracked memory)"
+	"$ODIN" test tests $COL -all-packages -out:"$tmp/t.bin" -vet -strict-style \
+		-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2 \
+		-define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 }
 
 run_asan() {
-	for pkg in . picker viewport; do
-		echo "==> test $pkg (ASan)"
-		"$ODIN" test "$pkg" $COL -out:"$tmp/t_asan.bin" -sanitize:address -vet -strict-style \
-			-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2
-	done
+	echo "==> test tests (all packages, ASan)"
+	"$ODIN" test tests $COL -all-packages -out:"$tmp/t_asan.bin" -sanitize:address -vet -strict-style \
+		-define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=2
 }
 
 run_gpu() {
@@ -58,12 +62,12 @@ run_bench() {
 }
 
 case "$mode" in
-	unit)      run_unit ;;
-	asan)      run_asan ;;
-	gpu)       run_gpu ;;
-	platforms) run_platforms ;;
+	unit)      run_boundaries; run_unit ;;
+	asan)      run_boundaries; run_asan ;;
+	gpu)       run_boundaries; run_gpu ;;
+	platforms) run_boundaries; run_platforms ;;
 	bench)     run_bench ;;
-	all)       run_unit; run_asan; run_gpu; run_platforms ;;
+	all)       run_boundaries; run_unit; run_asan; run_gpu; run_platforms ;;
 	*)
 		echo "Usage: tools/verify.sh [unit|asan|gpu|platforms|bench|all]" >&2
 		exit 2

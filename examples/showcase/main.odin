@@ -227,7 +227,7 @@ inputs :: proc(gui: ^bf.UI, d: ^Demo, parent: bf.Element) {
 	ui.checkbox(box, th, new_id(d), "Enable shadows", &d.shadows)
 	ui.radio(box, th, new_id(d), "Fast", &d.radio, 0)
 	ui.radio(box, th, new_id(d), "Balanced", &d.radio, 1)
-	ui.toggle_switch(box, th, new_id(d), "Auto save", &d.autosave)
+	ui.animated_switch(box, th, new_id(d), "Auto save", &d.autosave)
 	ui.dropdown(box, th, new_id(d), ui.options(gui, QUALITY[:]), &d.quality, {placeholder = "Choose quality", open = &d.quality_open})
 }
 

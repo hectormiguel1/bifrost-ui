@@ -156,6 +156,14 @@ test_mesh_matches :: proc(c: ^Context, m: Mesh, verts: []Vertex, idx: []u16) -> 
 	return slice.equal(out[:vb], slice.to_bytes(verts)) && slice.equal(out[vb:], slice.to_bytes(idx))
 }
 
+// Copies the real device table into table and points c at it. Override entries after; restore c.h.api with the return value.
+test_install_device_table :: proc(c: ^Context, table: ^vk.Device_VTable) -> ^vk.Device_VTable {
+	orig := c.h.api
+	table^ = orig^
+	c.h.api = table
+	return orig
+}
+
 @(test)
 init_rejections :: proc(t: ^testing.T) {
 	if !live_enabled() do return
@@ -177,7 +185,6 @@ init_rejections :: proc(t: ^testing.T) {
 
 @(test)
 init_fault_cleans_partial_state :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -194,7 +201,6 @@ init_fault_cleans_partial_state :: proc(t: ^testing.T) {
 
 @(test)
 image_round_trip_larger_than_staging :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024) do return
 	defer test_close(&g)
@@ -268,7 +274,6 @@ test_layout_submit :: proc "system" (queue: vk.Queue, submitCount: u32, pSubmits
 
 @(test)
 download_image_fault_keeps_layout :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024) do return
 	defer test_close(&g)
@@ -284,13 +289,12 @@ download_image_fault_keeps_layout :: proc(t: ^testing.T) {
 	levels := [1]Level{{width = 256, height = 128, data = pixels}}
 	testing.expect_value(t, upload_image(&g.c, img, levels[:]), vk.Result.SUCCESS)
 
-	orig := g.c.h.api
+	fault: vk.Device_VTable
+	orig := test_install_device_table(&g.c, &fault)
 	defer {g.c.h.api = orig}
 	test_layout_inner = orig^
-	fault := orig^
 	fault.CmdPipelineBarrier = test_layout_barrier
 	fault.QueueSubmit = test_layout_submit
-	g.c.h.api = &fault
 
 	out := make([]u8, len(pixels))
 	defer delete(out)
@@ -441,7 +445,6 @@ srgb_twin_arms :: proc(t: ^testing.T) {
 
 @(test)
 image_rejections :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -475,7 +478,6 @@ image_rejections :: proc(t: ^testing.T) {
 
 @(test)
 bc1_multi_mip_upload :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024, true) do return
 	defer test_close(&g)
@@ -517,7 +519,6 @@ bc1_multi_mip_upload :: proc(t: ^testing.T) {
 
 @(test)
 buffer_rejections :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
@@ -533,7 +534,6 @@ buffer_rejections :: proc(t: ^testing.T) {
 
 @(test)
 bc_create_on_device_owner :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, STAGING_SIZE, true) do return
 	defer test_close(&g)
@@ -546,7 +546,6 @@ bc_create_on_device_owner :: proc(t: ^testing.T) {
 
 @(test)
 bc3_chain_shares_and_splits_staging :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024, true) do return
 	defer test_close(&g)
@@ -584,7 +583,6 @@ bc3_chain_shares_and_splits_staging :: proc(t: ^testing.T) {
 
 @(test)
 submit_fault_recovers :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024) do return
 	defer test_close(&g)
@@ -595,10 +593,10 @@ submit_fault_recovers :: proc(t: ^testing.T) {
 	m: Mesh
 	defer destroy_mesh(&g.c, &m)
 
-	orig := g.c.h.api
-	fault := orig^
+	fault: vk.Device_VTable
+	orig := test_install_device_table(&g.c, &fault)
+	defer {g.c.h.api = orig}
 	fault.QueueSubmit = test_fail_queue_submit
-	g.c.h.api = &fault
 	testing.expect_value(t, upload_mesh(&g.c, &m, verts, idx), vk.Result.ERROR_DEVICE_LOST)
 	g.c.h.api = orig
 
@@ -609,24 +607,21 @@ submit_fault_recovers :: proc(t: ^testing.T) {
 
 @(test)
 image_create_fault_frees_memory :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
 
-	orig := g.c.h.api
-	fault := orig^
+	fault: vk.Device_VTable
+	orig := test_install_device_table(&g.c, &fault)
+	defer {g.c.h.api = orig}
 	fault.CreateImageView = test_fail_create_image_view
-	g.c.h.api = &fault
 	img: Image
 	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {4, 4}, 1, {.SAMPLED}, {.COLOR}), vk.Result.ERROR_OUT_OF_HOST_MEMORY)
-	g.c.h.api = orig
 	testing.expect(t, img == Image{})
 }
 
 @(test)
 upload_mesh_waits_before_staging :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024) do return
 	defer test_close(&g)
@@ -641,10 +636,10 @@ upload_mesh_waits_before_staging :: proc(t: ^testing.T) {
 	staged := ([^]u8)(g.c.staging.mapped)[:g.c.staging.size]
 	for &b in staged do b = 0xA5
 
-	fault := g.c.h.api^
+	fault: vk.Device_VTable
+	orig := test_install_device_table(&g.c, &fault)
+	defer {g.c.h.api = orig}
 	fault.WaitForFences = test_fail_wait_fences
-	orig := g.c.h.api
-	g.c.h.api = &fault
 	testing.expect_value(t, upload_mesh(&g.c, &m, verts, idx), vk.Result.ERROR_DEVICE_LOST)
 	g.c.h.api = orig
 	for b in staged do testing.expect_value(t, b, u8(0xA5))
@@ -707,10 +702,11 @@ device_limits_bound_images_and_targets :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.max_target, [2]u32{4096, 2048})
 
 	// Count CreateImage calls on a copy of the device table.
-	counted := h.api^
-	limit_real_create_image = counted.CreateImage
+	counted: vk.Device_VTable
+	orig_api := test_install_device_table(&c, &counted)
+	defer {c.h.api = orig_api}
+	limit_real_create_image = orig_api.CreateImage
 	counted.CreateImage = limit_count_create_image
-	c.h.api = &counted
 
 	usage := vk.ImageUsageFlags{.SAMPLED, .TRANSFER_DST}
 	img: Image
@@ -720,7 +716,6 @@ device_limits_bound_images_and_targets :: proc(t: ^testing.T) {
 	testing.expect_value(t, limit_create_images, 0)
 	testing.expect_value(t, create_image(&c, &img, .R8G8B8A8_UNORM, {4096, 4}, 1, usage, {.COLOR}), vk.Result.SUCCESS)
 	testing.expect_value(t, limit_create_images, 1)
-	c.h.api = h.api
 }
 
 // Queue probe: records lock state at every QueueSubmit and WaitForFences the context issues.
@@ -768,15 +763,14 @@ queue_lock_brackets_every_submit :: proc(t: ^testing.T) {
 	defer test_close(&g)
 
 	probe: Queue_Probe
-	probe.orig = g.c.h.api^
-	wrapped := probe.orig
+	wrapped: vk.Device_VTable
+	orig_api := test_install_device_table(&g.c, &wrapped)
+	defer {g.c.h.api = orig_api}
+	probe.orig = orig_api^
 	wrapped.QueueSubmit = probe_queue_submit
 	wrapped.WaitForFences = probe_wait_fences
 	queue_probe = &probe
 	defer {queue_probe = nil}
-	orig_api := g.c.h.api
-	g.c.h.api = &wrapped
-	defer {g.c.h.api = orig_api}
 	g.c.h.lock = probe_lock
 	g.c.h.unlock = probe_unlock
 	g.c.h.queue_user = &probe
@@ -848,7 +842,6 @@ queue_worker_run :: proc(data: rawptr) {
 
 @(test)
 two_contexts_share_queue_across_threads :: proc(t: ^testing.T) {
-	if !live_enabled() do return
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024, true) do return
 	defer test_close(&g)
@@ -998,8 +991,6 @@ test_log_state :: struct {
 	outer: log.Logger,
 }
 
-test_state: test_log_state
-
 test_count_errors :: proc(data: rawptr, level: log.Level, text: string, options: log.Options, location := #caller_location) {
 	st := (^test_log_state)(data)
 	if level >= .Error && strings.has_prefix(text, "viewport: queue completion not confirmed") {
@@ -1023,74 +1014,35 @@ test_upload_small_mesh :: proc(c: ^Context, m: ^Mesh) -> vk.Result {
 	return upload_mesh(c, m, verts[:], indices[:])
 }
 
-@(test)
-submit_normal_path_makes_no_extra_calls :: proc(t: ^testing.T) {
+TEST_OOM :: vk.Result.ERROR_OUT_OF_HOST_MEMORY
+
+// Keep the logger override and the failing upload in the same Odin context.
+test_mesh_submit :: proc(
+	t: ^testing.T, wait, idle: []vk.Result, result: vk.Result,
+	fences, idles: int, confirmed := true, reports := 0, recovery := false,
+) {
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
-	test_state = {outer = context.logger}
+	test_state := test_log_state{outer = context.logger}
 	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
 
 	m: Mesh
 	defer destroy_mesh(&g.c, &m)
 	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, nil, nil)
-	defer test_fault_end(&g.c, orig)
-	testing.expect_value(t, test_upload_small_mesh(&g.c, &m), vk.Result.SUCCESS)
-	testing.expect_value(t, test_idle_calls, 0)
-	testing.expect_value(t, test_fence_calls, 1)
-	testing.expect(t, test_confirmed)
-	test_fault_balanced(t)
-}
-
-// The fence wait fails and the idle wait confirms completion: the original error comes back, after confirmation.
-@(test)
-submit_wait_error_then_idle_ok :: proc(t: ^testing.T) {
-	g: Test_GPU
-	if !test_open(t, &g) do return
-	defer test_close(&g)
-	test_state = {outer = context.logger}
-	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
-
-	m: Mesh
-	defer destroy_mesh(&g.c, &m)
-	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY}, nil)
-	defer test_fault_end(&g.c, orig)
-	testing.expect_value(t, test_upload_small_mesh(&g.c, &m), vk.Result.ERROR_OUT_OF_HOST_MEMORY)
-	testing.expect(t, test_confirmed) // nothing was released before completion was confirmed
-	testing.expect_value(t, test_fence_calls, 1)
-	testing.expect_value(t, test_idle_calls, 1)
-	test_fault_balanced(t)
-	testing.expect_value(t, test_state.count, 0) // a confirmed idle is not reported
-	testing.expect(t, m.buffer.buffer == {}) // the failed upload left the mesh zero
-}
-
-// Both waits fail once, then the retry loop's idle confirms: no return before completion, lock never held across the sleep.
-@(test)
-submit_both_fail_then_recover :: proc(t: ^testing.T) {
-	g: Test_GPU
-	if !test_open(t, &g) do return
-	defer test_close(&g)
-	test_state = {outer = context.logger}
-	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
-
-	m: Mesh
-	defer destroy_mesh(&g.c, &m)
-	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY, .ERROR_OUT_OF_HOST_MEMORY}, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY})
-	defer test_fault_end(&g.c, orig)
-	testing.expect_value(t, test_upload_small_mesh(&g.c, &m), vk.Result.ERROR_OUT_OF_HOST_MEMORY)
-	testing.expect(t, test_confirmed)
-	testing.expect_value(t, test_fence_calls, 2)
-	testing.expect_value(t, test_idle_calls, 2)
-	test_fault_balanced(t)
-	testing.expect_value(t, test_state.count, 1) // persistent condition reported once
-
-	// Context usable afterwards: a normal upload succeeds and reads back.
+	orig := test_fault_begin(&g.c, &fault, wait, idle)
+	got := test_upload_small_mesh(&g.c, &m)
 	test_fault_end(&g.c, orig)
-	g.c.h.lock = nil
-	g.c.h.unlock = nil
+	testing.expect_value(t, got, result)
+	testing.expect_value(t, test_confirmed, confirmed)
+	testing.expect_value(t, test_fence_calls, fences)
+	testing.expect_value(t, test_idle_calls, idles)
+	testing.expect_value(t, test_state.count, reports)
+	test_fault_balanced(t)
+	if result != .SUCCESS do testing.expect(t, m.buffer.buffer == {})
+	if !recovery do return
+
+	// Retry on the original device and read back the recovered mesh.
 	m2: Mesh
 	defer destroy_mesh(&g.c, &m2)
 	testing.expect_value(t, test_upload_small_mesh(&g.c, &m2), vk.Result.SUCCESS)
@@ -1099,93 +1051,54 @@ submit_both_fail_then_recover :: proc(t: ^testing.T) {
 	testing.expect_value(t, test_read_buffer(&g.c, m2.buffer, out), vk.Result.SUCCESS)
 }
 
+@(test)
+submit_normal_path_makes_no_extra_calls :: proc(t: ^testing.T) {
+	test_mesh_submit(t, nil, nil, .SUCCESS, 1, 0)
+}
+
+// The fence wait fails and the idle wait confirms completion: the original error comes back, after confirmation.
+@(test)
+submit_wait_error_then_idle_ok :: proc(t: ^testing.T) {
+	test_mesh_submit(t, {TEST_OOM}, nil, TEST_OOM, 1, 1)
+}
+
+// Both waits fail once, then the retry loop's idle confirms: no return before completion, lock never held across the sleep.
+@(test)
+submit_both_fail_then_recover :: proc(t: ^testing.T) {
+	test_mesh_submit(t, {TEST_OOM, TEST_OOM}, {TEST_OOM}, TEST_OOM, 2, 2, reports = 1, recovery = true)
+}
+
 // Three rounds of failure, then the idle confirms: the loop keeps its order (fence, then idle) each round.
 @(test)
 submit_repeated_failures_keep_waiting :: proc(t: ^testing.T) {
-	g: Test_GPU
-	if !test_open(t, &g) do return
-	defer test_close(&g)
-	test_state = {outer = context.logger}
-	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
-
-	m: Mesh
-	defer destroy_mesh(&g.c, &m)
-	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY, .ERROR_OUT_OF_HOST_MEMORY, .ERROR_OUT_OF_HOST_MEMORY}, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY, .ERROR_OUT_OF_HOST_MEMORY})
-	defer test_fault_end(&g.c, orig)
-	testing.expect_value(t, test_upload_small_mesh(&g.c, &m), vk.Result.ERROR_OUT_OF_HOST_MEMORY)
-	testing.expect(t, test_confirmed)
-	testing.expect_value(t, test_fence_calls, 3)
-	testing.expect_value(t, test_idle_calls, 3)
-	test_fault_balanced(t)
+	test_mesh_submit(t, {TEST_OOM, TEST_OOM, TEST_OOM}, {TEST_OOM, TEST_OOM}, TEST_OOM, 3, 3, reports = 1)
 }
 
 // Device lost on the fence wait: returned as is, with no idle wait.
 @(test)
 submit_device_lost_on_wait :: proc(t: ^testing.T) {
-	g: Test_GPU
-	if !test_open(t, &g) do return
-	defer test_close(&g)
-	test_state = {outer = context.logger}
-	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
-
-	m: Mesh
-	defer destroy_mesh(&g.c, &m)
-	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, []vk.Result{.ERROR_DEVICE_LOST}, nil)
-	defer test_fault_end(&g.c, orig)
-	testing.expect_value(t, test_upload_small_mesh(&g.c, &m), vk.Result.ERROR_DEVICE_LOST)
-	testing.expect_value(t, test_idle_calls, 0)
-	test_fault_balanced(t)
+	test_mesh_submit(t, {.ERROR_DEVICE_LOST}, nil, .ERROR_DEVICE_LOST, 1, 0, confirmed = false)
 }
 
 // Device lost on the idle wait: the original wait error comes back.
 @(test)
 submit_device_lost_on_idle :: proc(t: ^testing.T) {
-	g: Test_GPU
-	if !test_open(t, &g) do return
-	defer test_close(&g)
-	test_state = {outer = context.logger}
-	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
-
-	m: Mesh
-	defer destroy_mesh(&g.c, &m)
-	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY}, []vk.Result{.ERROR_DEVICE_LOST})
-	defer test_fault_end(&g.c, orig)
-	testing.expect_value(t, test_upload_small_mesh(&g.c, &m), vk.Result.ERROR_OUT_OF_HOST_MEMORY)
-	testing.expect_value(t, test_fence_calls, 1)
-	testing.expect_value(t, test_idle_calls, 1)
-	test_fault_balanced(t)
+	test_mesh_submit(t, {TEST_OOM}, {.ERROR_DEVICE_LOST}, TEST_OOM, 1, 1, confirmed = false)
 }
 
 // Device lost inside the retry loop: the original wait error comes back, and the loop stops.
 @(test)
 submit_device_lost_in_retry_loop :: proc(t: ^testing.T) {
-	g: Test_GPU
-	if !test_open(t, &g) do return
-	defer test_close(&g)
-	test_state = {outer = context.logger}
-	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
-
-	m: Mesh
-	defer destroy_mesh(&g.c, &m)
-	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY, .ERROR_DEVICE_LOST}, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY})
-	defer test_fault_end(&g.c, orig)
-	testing.expect_value(t, test_upload_small_mesh(&g.c, &m), vk.Result.ERROR_OUT_OF_HOST_MEMORY)
-	testing.expect_value(t, test_fence_calls, 2)
-	testing.expect_value(t, test_idle_calls, 1)
-	test_fault_balanced(t)
+	test_mesh_submit(t, {TEST_OOM, .ERROR_DEVICE_LOST}, {TEST_OOM}, TEST_OOM, 2, 1, confirmed = false, reports = 1)
 }
 
-// The image upload path goes through the same submit: failure after recovery returns the original error and the image is zero.
+// The image upload path goes through the same submit: after recovery the original error is returned and retry succeeds.
 @(test)
 upload_image_path_confirms_before_return :: proc(t: ^testing.T) {
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
-	test_state = {outer = context.logger}
+	test_state := test_log_state{outer = context.logger}
 	context.logger = log.Logger{procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level}
 
 	img: Image
@@ -1197,7 +1110,7 @@ upload_image_path_confirms_before_return :: proc(t: ^testing.T) {
 	levels := [1]Level{{width = 4, height = 4, data = pixels}}
 
 	fault: vk.Device_VTable
-	orig := test_fault_begin(&g.c, &fault, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY}, []vk.Result{.ERROR_OUT_OF_HOST_MEMORY})
+	orig := test_fault_begin(&g.c, &fault, []vk.Result{TEST_OOM}, []vk.Result{TEST_OOM})
 	res := upload_image(&g.c, img, levels[:])
 	test_fault_end(&g.c, orig)
 	testing.expect_value(t, res, vk.Result.ERROR_OUT_OF_HOST_MEMORY)
