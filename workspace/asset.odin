@@ -17,18 +17,24 @@ Asset_Grid :: struct {
 	style: bf.Style,
 }
 
-@(private) Asset_Grid_Ctx :: struct { g: Asset_Grid, th: core.Theme, id: u64, state: ^Asset_Grid_State, count, cols: int, tile, gap, row_h: f32 }
+@(private) Asset_Grid_Ctx :: struct {
+	g:              Asset_Grid,
+	th:             core.Theme,
+	id:             u64,
+	count, cols:    int,
+	tile, gap:      f32,
+}
 
 // Only visible thumbnail rows are built. Selection is stored in the caller's bool slice.
 asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -> bf.Element {
-	st := asset_grid_scroll(parent.ui, id)
+	v, _ := bf.keep(parent.ui, bf.sub(id, core.Part.Body), core.View)
 	s := core.style_merge({clip = true, bg = th.colors.surface, fg = th.colors.text}, g.style)
 	x := bf.frame_new(parent.ui, Asset_Grid_Ctx)
-	x.g, x.th, x.id, x.state = g, th, id, st
+	x.g, x.th, x.id = g, th, id
 	x.count = max(g.count, 0) if g.render != nil && g.count > 0 else len(g.images)
 	x.tile = g.tile if g.tile > 0 && g.tile <= max(f32) else 112
 	x.gap = g.gap if g.gap > 0 && g.gap <= max(f32) else max(th.space.sm, 0)
-	w := st.width
+	w := v.w
 	if !(w > 0 && w <= max(f32)) {
 		w = s.width if s.width > 0 && s.width <= max(f32) else parent.ui.viewport.w
 	}
@@ -41,25 +47,8 @@ asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -
 		fit := int((f64(inner_w) + f64(x.gap)) / denom) if denom > 0 else 1
 		x.cols = max(1, fit)
 	}
-	x.row_h = x.tile + x.gap
-	vh := g.height if g.height > 0 && g.height <= max(f32) else s.height
-	if !(vh > 0 && vh <= max(f32)) do vh = 0
-	core.hook(parent.ui, &s, x, paint = asset_grid_measure)
-	return bf.list(parent, id, &st.scroll, (x.count+x.cols-1)/x.cols, x.row_h, vh, asset_grid_row, x, s)
-}
-
-@(private) Asset_Grid_State :: struct { scroll: bf.Scroll, width: f32 }
-@(private) asset_grid_scroll :: proc(ui: ^bf.UI, id: u64) -> ^Asset_Grid_State {
-	s, _ := bf.keep(ui, bf.sub(id, core.Part.Body), Asset_Grid_State)
-	return s
-}
-
-@(private) asset_grid_measure :: proc(c: bf.Canvas, user: rawptr) {
-	x := cast(^Asset_Grid_Ctx)user
-	w := c.bounds.w
-	if !(w > 0 && w <= max(f32)) || x.state.width == w do return
-	x.state.width = w
-	if x.g.columns < 1 do bf.notify(c.ui)
+	if g.columns < 1 do core.hook(parent.ui, &s, &v.size, paint = core.measure_hook)
+	return core.view_list(parent, id, v, (x.count + x.cols - 1) / x.cols, x.tile + x.gap, g.height, asset_grid_row, x, s)
 }
 
 @(private) asset_grid_row :: proc(row: bf.Element, ri: int, user: rawptr) {
@@ -87,11 +76,15 @@ asset_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Asset_Grid) -
 		}
 	}
 }
-@(private) Asset_Tile_Ctx :: struct { x: ^Asset_Grid_Ctx, index: int }
+@(private) Asset_Tile_Ctx :: struct {
+	x:     ^Asset_Grid_Ctx,
+	index: int,
+}
+
 @(private) asset_tile_click :: proc(user: rawptr, _: u64) {
 	c := cast(^Asset_Tile_Ctx)user
 	i := c.index
-	if i < len(c.x.g.selected) { c.x.g.selected[i] = !c.x.g.selected[i] }
+	if i < len(c.x.g.selected) do c.x.g.selected[i] = !c.x.g.selected[i]
 	if c.x.g.on_select != nil do c.x.g.on_select(c.x.g.user, i, i < len(c.x.g.selected) && c.x.g.selected[i])
 }
 
@@ -151,7 +144,10 @@ image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewe
 		c.state.pan_y = clamp(ev.y-b.y - (ev.y-b.y-c.state.pan_y)*k, min(0, b.h-c.image_h*c.state.zoom), 0)
 		return true
 	case .Down:
-		if ev.button == .Primary && bf.captured(ui, id) { c.state.dragging, c.state.pointer_x, c.state.pointer_y = true, ev.x, ev.y; return true }
+		if ev.button == .Primary && bf.captured(ui, id) {
+			c.state.dragging, c.state.pointer_x, c.state.pointer_y = true, ev.x, ev.y
+			return true
+		}
 	case .Move:
 		if c.state.dragging && !bf.captured(ui, id) do c.state.dragging = false
 		if c.state.dragging {
@@ -165,7 +161,10 @@ image_viewer :: proc(parent: bf.Element, th: core.Theme, id: u64, v: Image_Viewe
 		if ev.button == .Primary && bf.released_from(ui) == id do c.state.dragging = false
 	case .Key_Down:
 		if ev.key == .Escape do c.state.dragging = false
-		if ev.key == .Home { c.state.zoom, c.state.pan_x, c.state.pan_y, c.state.dragging = 1, 0, 0, false; return true }
+		if ev.key == .Home {
+			c.state.zoom, c.state.pan_x, c.state.pan_y, c.state.dragging = 1, 0, 0, false
+			return true
+		}
 	case .Blur, .Leave: c.state.dragging = false
 	}
 	return false
@@ -187,7 +186,7 @@ Reorderable_List :: struct {
 reorderable_list :: proc(parent: bf.Element, th: core.Theme, id: u64, l: Reorderable_List) -> bf.Element {
 	c := bf.frame_new(parent.ui, Reorder_Ctx)
 	c.state, _ = bf.keep(parent.ui, bf.sub(id, core.Part.Body, 1), Reorder_State)
-	c.id, c.count, c.row_h, c.user, c.move, c.render, c.th = id, l.count, l.row_height, l.user, l.move, l.render, th
+	c.id, c.count, c.row_h, c.user, c.move, c.render, c.th = id, max(l.count, 0), l.row_height, l.user, l.move, l.render, th
 	if !(c.row_h > 0) do c.row_h = core.row_height(th)
 	d := c.state
 	if d.active && (d.count != l.count || d.revision != l.revision || !bf.captured(parent.ui, id)) {
@@ -196,8 +195,9 @@ reorderable_list :: proc(parent: bf.Element, th: core.Theme, id: u64, l: Reorder
 	d.count, d.revision = l.count, l.revision
 	s := core.style_merge({bg = th.colors.surface, fg = th.colors.text}, l.style)
 	core.hook(parent.ui, &s, c, on_event = reorder_event, paint = reorder_paint)
-	c.scroll, _ = bf.keep(parent.ui, bf.sub(id, core.Part.Body), bf.Scroll)
-	c.el = bf.list(parent, id, c.scroll, max(l.count, 0), c.row_h, l.height, reorder_row, c, s)
+	v, _ := bf.keep(parent.ui, bf.sub(id, core.Part.Body), core.View)
+	c.scroll = &v.scroll
+	c.el = core.view_list(parent, id, v, c.count, c.row_h, l.height, reorder_row, c, s)
 	return c.el
 }
 @(private) reorder_row :: proc(row: bf.Element, index: int, user: rawptr) {

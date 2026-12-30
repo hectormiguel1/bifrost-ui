@@ -297,7 +297,7 @@ asset_grid_disabled_blocks_input_and_reenables_once :: proc(t: ^testing.T) {
 		height  = 160,
 		style   = {disabled = true},
 	})
-	state := asset_grid_scroll(&gui, id_scroll)
+	state, _ := bf.keep(&gui, bf.sub(id_scroll, core.Part.Body), core.View)
 	bf.finish(&gui)
 	sr := testutil.rect_of(&gui, id_scroll)
 	bf.dispatch(&gui, {kind = .Scroll, x = sr.x + 20, y = sr.y + 20, dy = -3})

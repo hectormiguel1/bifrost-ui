@@ -73,7 +73,7 @@ Tree_Cell :: #type proc(user: rawptr, node, column: int) -> string
 	s := table_cell(col)
 	w := col.width
 	if i < len(widths) && widths[i] > 0 do w = widths[i]
-	if w > 0 {s.width, s.grow = w, 0}
+	if w > 0 do s.width, s.grow = w, 0
 	return s
 }
 
@@ -141,13 +141,7 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 		state.has_sel_key = false
 	}
 	state.has_proj, state.projection, state.keyed = true, g.projection, keyed
-	if state.pending_focus && (state.focus_fn != g.cell || state.focus_user != g.user ||
-	   state.focus_rows != g.rows || state.focus_columns != cols || state.focus_cell != sel^ ||
-	   state.focus_proj != g.projection || state.focus_keyed != keyed ||
-	   (state.focus_keyed && (sel.row < 0 || sel.row >= len(g.row_keys) || g.row_keys[sel.row] != state.focus_key)) ||
-	   bf.focused(ui) != id) {
-		state.pending_focus = false
-	}
+	if state.pending_focus && !grid_pending_valid(state, g, sel^, bf.focused(ui) == id) do state.pending_focus = false
 	x := bf.frame_new(ui, Grid_Ctx)
 	x.g, x.state, x.selection = g, state, sel
 	x.r, x.count, x.row_h = r, max(g.rows, 0), core.row_height(th)
@@ -262,20 +256,22 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	}
 }
 
+// Whether a deferred focus still means the cell it was asked for, in the same rows.
+@(private) grid_pending_valid :: proc(st: ^Grid_State, g: Grid, selected: Grid_Cell, focused: bool) -> bool {
+	row := selected.row
+	return focused && selected == st.focus_cell && st.focus_fn == g.cell && st.focus_user == g.user &&
+		st.focus_rows == g.rows && st.focus_columns == len(g.columns) && st.focus_proj == g.projection &&
+		st.focus_keyed == (len(g.row_keys) > 0) &&
+		(!st.focus_keyed || (row >= 0 && row < len(g.row_keys) && g.row_keys[row] == st.focus_key))
+}
+
 @(private) grid_pending_focus :: proc(c: ^Grid_Ctx, row, column: int, e: ^edit.Edit, target: bf.Element) {
 	st := c.state
 	if !st.pending_focus || st.focus_cell != (Grid_Cell{row, column}) do return
-	if bf.focused(c.ui) != c.id || c.selection^ != st.focus_cell || st.focus_fn != c.g.cell ||
-	   st.focus_user != c.g.user || st.focus_rows != c.g.rows || st.focus_columns != len(c.g.columns) ||
-	   st.focus_proj != c.g.projection || st.focus_keyed != (len(c.g.row_keys) > 0) ||
-	   (st.focus_keyed && (row < 0 || row >= len(c.g.row_keys) || c.g.row_keys[row] != st.focus_key)) ||
-	   st.focus_edit != e {
-		st.pending_focus = false
-		return
-	}
-	item := c.ui.items[target.index]
-	if item.style.focusable && !item.style.disabled do c.ui.state.focused = c.ui.items[target.index].style.id
 	st.pending_focus = false
+	if !grid_pending_valid(st, c.g, c.selection^, bf.focused(c.ui) == c.id) || st.focus_edit != e do return
+	style := c.ui.items[target.index].style
+	if style.focusable && !style.disabled do c.ui.state.focused = style.id
 }
 
 @(private) grid_focus_cell :: proc(c: ^Grid_Ctx, row, column: int, keyboard := false) {
@@ -338,34 +334,21 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	return grid_move(c, direction * page, 0)
 }
 
+// editing leaves Left, Right, Home and End to the field's caret.
 @(private) grid_key :: proc(c: ^Grid_Ctx, ev: bf.Event, editing: bool) -> bool {
 	if ev.kind != .Key_Down || ev.ctrl || ev.alt || ev.super do return false
 	#partial switch ev.key {
-	case .Up:
-		return grid_move(c, -1, 0)
-	case .Down:
-		return grid_move(c, 1, 0)
-	case .Page_Up:
-		return grid_move_page(c, -1)
-	case .Page_Down:
-		return grid_move_page(c, 1)
-	case .Left:
+	case .Up, .Down:
+		return grid_move(c, -1 if ev.key == .Up else 1, 0)
+	case .Page_Up, .Page_Down:
+		return grid_move_page(c, -1 if ev.key == .Page_Up else 1)
+	case .Left, .Right:
 		if editing do return false
-		return grid_move(c, 0, -1)
-	case .Right:
-		if editing do return false
-		return grid_move(c, 0, 1)
-	case .Home:
-		if editing do return false
-		if c.count <= 0 do return false
-		col := clamp(c.selection.column, 0, len(c.g.columns) - 1)
-		grid_select(c, 0, col)
-		return true
-	case .End:
-		if editing do return false
-		if c.count <= 0 do return false
-		col := clamp(c.selection.column, 0, len(c.g.columns) - 1)
-		grid_select(c, c.count - 1, col)
+		return grid_move(c, 0, -1 if ev.key == .Left else 1)
+	case .Home, .End:
+		if editing || c.count <= 0 do return false
+		column := clamp(c.selection.column, 0, len(c.g.columns) - 1)
+		grid_select(c, 0 if ev.key == .Home else c.count - 1, column)
 		return true
 	}
 	return false
@@ -390,31 +373,28 @@ data_grid :: proc(parent: bf.Element, th: core.Theme, id: u64, g: Grid) -> bf.El
 	(cast(^Grid_Ctx)owner).state.pending_focus = false
 }
 
-@(private) grid_cell_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
-	cc := cast(^Grid_Cell_Ctx)user
+// A cell, or the field inside one when editing.
+@(private) grid_event :: proc(cc: ^Grid_Cell_Ctx, ev: bf.Event, editing: bool) -> bool {
 	if ev.kind == .Down && ev.button == .Primary {
 		grid_select(cc.c, cc.row, cc.column, focus = false)
+		if editing do return false // let the field place the caret
 		grid_focus_cell(cc.c, cc.row, cc.column)
 		return true
 	}
-	if ev.kind == .Key_Down {
-		if ev.key == .Tab {grid_tab(cc.c, cc.row, cc.column); return true}
-		return grid_key(cc.c, ev, false)
+	if ev.kind != .Key_Down do return false
+	if ev.key == .Tab {
+		grid_tab(cc.c, cc.row, cc.column)
+		return true
 	}
-	return false
+	return grid_key(cc.c, ev, editing)
+}
+
+@(private) grid_cell_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
+	return grid_event(cast(^Grid_Cell_Ctx)user, ev, false)
 }
 
 @(private) grid_field_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
-	cc := cast(^Grid_Cell_Ctx)user
-	if ev.kind == .Down && ev.button == .Primary {
-		grid_select(cc.c, cc.row, cc.column, focus = false)
-		return false // let the field place the caret
-	}
-	if ev.kind == .Key_Down {
-		if ev.key == .Tab {grid_tab(cc.c, cc.row, cc.column); return true}
-		return grid_key(cc.c, ev, true)
-	}
-	return false
+	return grid_event(cast(^Grid_Cell_Ctx)user, ev, true)
 }
 
 // tree_table renders a depth-first tree as indented virtual rows. Nodes must be in preorder and
@@ -456,8 +436,6 @@ tree_table :: proc(
 		height = height, style = rows_style,
 	}, tree_table_row, columns, cell)
 }
-
-@(private) Tree_Table_State :: Tree_State
 
 @(private) tree_table_row :: proc(row: bf.Element, index: int, user: rawptr) {
 	c := cast(^Tree_Ctx)user

@@ -52,17 +52,18 @@ Diff :: struct {
 	src:   string,
 }
 
+// A width the style names is used as is. Otherwise the box records its painted width under id.
 @(private) rich_box :: proc(parent: bf.Element, id: u64, base, style: bf.Style) -> (box: bf.Element, s: bf.Style, inner_w: f32) {
 	ui := parent.ui
-	state, _ := bf.keep(ui, id, core.Measured)
 	s = core.style_merge(base, style)
-	core.hook(ui, &s, state, paint = core.measure_hook)
-	box = core.widget_box(parent, id, s)
-	width := s.width if s.width > 0 else state.w
+	width := s.width
 	if width <= 0 {
-		width = para_first_width(parent, s)
-		state.w = width
+		seen, _ := bf.keep(ui, id, core.Measured)
+		core.hook(ui, &s, seen, paint = core.measure_hook)
+		if seen.w <= 0 do seen.w = para_first_width(parent, s)
+		width = seen.w
 	}
+	box = core.widget_box(parent, id, s)
 	return box, s, max(0, width - s.padding.left - s.padding.right)
 }
 
@@ -161,10 +162,8 @@ diff_view :: proc(parent: bf.Element, th: core.Theme, id: u64, lines: []Diff_Lin
 			if lines[i].number > max_num do max_num = lines[i].number
 		}
 	}
-	digits := 1
-	for n := max_num; n >= 10; n /= 10 do digits += 1
 	cw, _ := bft.measure(&ui.font, "0", s.font_size, mono = true)
-	x.gutter = f32(digits + 1) * cw
+	x.gutter = gutter_width(max_num, 1, cw)
 	x.marker_w = 2 * cw
 	return core.view_list(parent, id, v, len(lines), rh, o.height, diff_row, x, s)
 }
@@ -178,53 +177,34 @@ diff_view :: proc(parent: bf.Element, th: core.Theme, id: u64, lines: []Diff_Lin
 	alloc:         runtime.Allocator,
 }
 
+// The marker of each kind, and how strongly its ink tints the line.
+@(private, rodata)
+DIFF_STYLE := [Diff_Kind]struct {
+	prefix: string,
+	alpha:  f32,
+} {
+	.Context = {" ", 0},
+	.Add     = {"+", 0.14},
+	.Remove  = {"-", 0.14},
+}
+
 @(private) diff_kind :: proc(kind: Diff_Kind) -> Diff_Kind {
 	return kind if int(kind) >= 0 && int(kind) < len(Diff_Kind) else .Context
 }
 
-@(private) diff_line_color :: proc(th: core.Theme, kind: Diff_Kind) -> bf.Color {
-	switch diff_kind(kind) {
-	case .Add:
-		return th.colors.success
-	case .Remove:
-		return th.colors.danger
-	case .Context:
-		return th.colors.text
-	}
-	return th.colors.text
-}
-
-@(private) diff_line_bg :: proc(th: core.Theme, kind: Diff_Kind) -> bf.Color {
-	switch diff_kind(kind) {
-	case .Add:
-		return core.fade(th.colors.success, 0.14)
-	case .Remove:
-		return core.fade(th.colors.danger, 0.14)
-	case .Context:
-		return {}
-	}
-	return {}
-}
-
-@(private) diff_prefix :: proc(kind: Diff_Kind) -> string {
-	switch diff_kind(kind) {
-	case .Add:
-		return "+"
-	case .Remove:
-		return "-"
-	case .Context:
-		return " "
-	}
-	return " "
+@(private) diff_ink :: proc(th: core.Theme, kind: Diff_Kind) -> bf.Color {
+	inks := [Diff_Kind]bf.Color{.Context = th.colors.text, .Add = th.colors.success, .Remove = th.colors.danger}
+	return inks[kind]
 }
 
 @(private) diff_row :: proc(row: bf.Element, index: int, user: rawptr) {
 	x := cast(^Diff_Ctx)user
 	entry := x.lines[index]
 	kind := diff_kind(entry.kind)
+	alpha := DIFF_STYLE[kind].alpha
 	line := bf.div(row, {
 		direction = .Row, align = .Stretch, grow = 1,
-		bg = diff_line_bg(x.th, kind),
+		bg = core.fade(diff_ink(x.th, kind), alpha) if alpha > 0 else bf.Color{},
 	})
 	key := bf.hash_values(int(kind), entry.number, x.gutter, entry.content, x.theme_key)
 	core.cached_row(line, x.id, index, key, diff_cells, x)
@@ -239,8 +219,8 @@ diff_view :: proc(parent: bf.Element, th: core.Theme, id: u64, lines: []Diff_Lin
 		width = x.gutter, padding = {right = x.th.space.sm},
 		text_align = .End, mono = true, fg = x.th.colors.muted,
 	})
-	ink := diff_line_color(x.th, kind)
-	bf.label(line, diff_prefix(kind), {
+	ink := diff_ink(x.th, kind)
+	bf.label(line, DIFF_STYLE[kind].prefix, {
 		width = x.marker_w, text_align = .Center, mono = true, bold = kind != .Context, fg = ink,
 	})
 	bf.label(line, code_expand_tabs(x.alloc, entry.content), {

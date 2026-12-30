@@ -533,6 +533,6 @@ tree_custom_icon_uses_slot_node_state_and_safe_depths :: proc(t: ^testing.T) {
 		testing.expect(t, b.w == TREE_ICON_SIZE && b.h == TREE_ICON_SIZE)
 	}
 	testing.expect_value(t, testutil.count_color(gui.quads, marker), 3)
-	tst := bf.kept(&gui, 11, Tree_Table_State)
+	tst := bf.kept(&gui, 11, Tree_State)
 	testing.expect(t, tst != nil && tst.branches.nodes == nil && tst.branches.visible == nil)
 }

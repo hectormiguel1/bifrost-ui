@@ -70,14 +70,12 @@ code_editor :: proc(
 	// A new binding or generation means snapshots and the selection belong to replaced text.
 	replaced := !created && (h.document != lines || h.generation != o.document_generation)
 	if created || replaced {
-		editor_history_clear(&h.undo, h.allocator)
-		editor_history_clear(&h.redo, h.allocator)
-		h.undo_bytes, h.redo_bytes = 0, 0
+		editor_history_reset(h)
 		h.document, h.generation = lines, o.document_generation
 	}
 	editor_history_trim(&h.undo, &h.undo_bytes, h.byte_limit, h.limit, h.allocator)
 	editor_history_trim(&h.redo, &h.redo_bytes, h.byte_limit, h.limit, h.allocator)
-	return editor_text_block(parent, th, id, lines, o.style, h, o.highlight, o.highlight_user, true, replaced)
+	return text_block(parent, th, id, lines, o.style, false, h, o.highlight, o.highlight_user, true, replaced)
 }
 
 @(private)
@@ -171,13 +169,21 @@ editor_history_clear :: proc(stack: ^[dynamic]Editor_Snapshot, allocator: runtim
 	clear(stack)
 }
 
+// Drops both directions.
+@(private)
+editor_history_reset :: proc(h: ^Editor_History) {
+	editor_history_clear(&h.undo, h.allocator)
+	editor_history_clear(&h.redo, h.allocator)
+	h.undo_bytes, h.redo_bytes = 0, 0
+}
+
+// Drops the oldest snapshots until the stack is inside both limits.
 @(private)
 editor_history_trim :: proc(stack: ^[dynamic]Editor_Snapshot, byte_count: ^int, byte_limit, limit: int, allocator: runtime.Allocator) {
 	for len(stack) > limit || (byte_limit > 0 && byte_count^ > byte_limit) {
 		byte_count^ -= len(stack[0].text)
 		delete(stack[0].text, allocator)
-		copy(stack[:], stack[1:])
-		pop(stack)
+		ordered_remove(stack, 0)
 	}
 }
 
@@ -185,9 +191,7 @@ editor_history_trim :: proc(stack: ^[dynamic]Editor_Snapshot, byte_count: ^int, 
 editor_history_sync :: proc(x: ^Area_View) {
 	h := x.history
 	if h.document != x.lines {
-		editor_history_clear(&h.undo, h.allocator)
-		editor_history_clear(&h.redo, h.allocator)
-		h.undo_bytes, h.redo_bytes = 0, 0
+		editor_history_reset(h)
 		h.document = x.lines
 	}
 }
@@ -209,12 +213,6 @@ editor_history_push_to :: proc(x: ^Area_View, stack: ^[dynamic]Editor_Snapshot, 
 		delete(s.text, allocator)
 		return false
 	}
-	for x.history.byte_limit > 0 && len(stack) > 0 && byte_count^ > x.history.byte_limit-len(s.text) {
-		byte_count^ -= len(stack[0].text)
-		delete(stack[0].text, allocator)
-		copy(stack[:], stack[1:])
-		pop(stack)
-	}
 	append(stack, s)
 	byte_count^ += len(s.text)
 	editor_history_trim(stack, byte_count, x.history.byte_limit, x.history.limit, allocator)
@@ -229,9 +227,7 @@ editor_history_push :: proc(x: ^Area_View) {
 		editor_history_clear(&x.history.redo, x.history.allocator)
 		x.history.redo_bytes = 0
 	} else {
-		editor_history_clear(&x.history.undo, x.history.allocator)
-		editor_history_clear(&x.history.redo, x.history.allocator)
-		x.history.undo_bytes, x.history.redo_bytes = 0, 0
+		editor_history_reset(x.history)
 	}
 }
 

@@ -321,7 +321,7 @@ tree_table_keeps_expansion_when_flags_are_omitted :: proc(t: ^testing.T) {
 	testutil.click_at(&gui, list.x + 16, list.y + 14)
 	build(&gui, nodes[:], &cursor)
 	testing.expect_value(t, testutil.shown(&gui, "B"), 1)
-	st := bf.kept(&gui, 521, Tree_Table_State)
+	st := bf.kept(&gui, 521, Tree_State)
 	testing.expect(t, st != nil && st.open[0] && cursor == 0)
 }
 
