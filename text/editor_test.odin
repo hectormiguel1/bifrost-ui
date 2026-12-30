@@ -182,3 +182,45 @@ code_editor_history_clears_on_document_change :: proc(t: ^testing.T) {
 	testing.expect_value(t, edit.value(&b[0]), "xyz")
 	testing.expect_value(t, edit.value(&a[0]), "abcd")
 }
+
+@(test)
+code_editor_undo_and_redo_keep_the_documents_allocator :: proc(t: ^testing.T) {
+	ui_track, doc_track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&ui_track, context.allocator)
+	mem.tracking_allocator_init(&doc_track, context.allocator)
+	defer mem.tracking_allocator_destroy(&ui_track)
+	defer mem.tracking_allocator_destroy(&doc_track)
+	ui_track.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+	doc_track.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+
+	doc := mem.tracking_allocator(&doc_track)
+	lines := make([dynamic]edit.Edit, doc)
+	line, err := edit.init("abc", doc)
+	if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
+	append(&lines, line)
+
+	gui: bf.UI
+	if !testing.expect(t, bf.init(&gui, mem.tracking_allocator(&ui_track))) do return
+	build :: proc(gui: ^bf.UI, lines: ^[dynamic]edit.Edit) {
+		code_editor(test_page(gui), core.dark_theme(), 33, lines)
+		bf.finish(gui)
+	}
+	build(&gui, &lines)
+	click(&gui, bf.sub(33, core.Part.Row, 0))
+	key(&gui, .End)
+	type(&gui, "d")
+	build(&gui, &lines)
+	key(&gui, .Z, ctrl = true)
+	build(&gui, &lines)
+	testing.expect_value(t, edit.value(&lines[0]), "abc")
+	key(&gui, .Y, ctrl = true)
+	build(&gui, &lines)
+	bf.destroy(&gui)
+
+	testing.expect_value(t, len(ui_track.allocation_map), 0)
+	testing.expect_value(t, edit.value(&lines[0]), "abcd")
+	for &l in lines do edit.destroy(&l)
+	delete(lines)
+	testing.expect_value(t, len(doc_track.allocation_map), 0)
+	testing.expect_value(t, len(ui_track.bad_free_array) + len(doc_track.bad_free_array), 0)
+}

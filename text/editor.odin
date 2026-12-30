@@ -244,8 +244,11 @@ editor_history_apply :: proc(x: ^Area_View, redo: bool) -> bool {
 	if redo do dest_bytes = &x.history.undo_bytes
 	s := source[len(source)-1]
 	// Build every line before touching the stacks or the document.
+	// The lines belong to the caller, so their replacements come from the same allocator.
+	doc := x.lines.allocator
+	if doc.procedure == nil do doc = context.allocator
 	fresh: [dynamic]edit.Edit
-	fresh.allocator = x.ui.allocator
+	fresh.allocator = doc
 	defer {
 		for &e in fresh do edit.destroy(&e)
 		delete(fresh)
@@ -254,7 +257,7 @@ editor_history_apply :: proc(x: ^Area_View, redo: bool) -> bool {
 	for {
 		end := start
 		for end < len(s.text) && s.text[end] != '\n' do end += 1
-		line, err := edit.init(s.text[start:end], x.ui.allocator)
+		line, err := edit.init(s.text[start:end], doc)
 		if err != nil do return false
 		if n, aerr := append(&fresh, line); aerr != nil {
 			if n == 0 do edit.destroy(&line)
