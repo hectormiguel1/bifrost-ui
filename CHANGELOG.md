@@ -3,8 +3,8 @@
 ## Unreleased (next)
 
 - Removed duplicate widget names: `flat_button`, `filled_button`, `tonal_button` and `outlined_button` are replaced by `button` with a variant, `select_menu` is replaced by `dropdown`, and `snackbar` is replaced by `toast` with `side = .Bottom`.
-- Made internal types private: `forms.Calendar_Part`, `forms.Calendar_Ctx`, `forms.Calendar_Day`, `forms.Time_Part` and `text.Line`, and removed their root aliases from `aliases.odin`.
-- Moved drag and range helpers from `controls` into `core`: `Drag`, `Dragger`, `drag_keep`, `drag_style`, `drag_cancel`, `drag_moved`, `drag_event`, `axis`, `positive` and `valid_span`, plus new `fit_range`. `controls` keeps `Drag`, `Dragger`, `drag_keep` and `drag_style` as aliases.
+- Made internal types and constants private: `forms.Calendar_Part`, `forms.Calendar_Ctx`, `forms.Calendar_Day`, `forms.Time_Part`, `text.Line`, `picker.Row_Ctx`, `picker.ROW_ICON_SLOT` and `picker.SIZE_COLUMN`. Removed `picker.Nav_Ctx` and the root aliases for the `forms` types and `text.Line` from `aliases.odin`.
+- Moved drag and range helpers into `core`: `Drag`, `Dragger`, `drag_keep`, `drag_style`, `drag_cancel`, `drag_moved`, `drag_event`, `axis`, `positive` and `valid_span`, plus new `fit_range`. `controls` retains `Drag`, `Dragger`, `drag_keep` and `drag_style` as aliases.
 - Moved ASCII case-folding helpers from `overlays` into `core`: `Fold_Needle`, `fold_set` and `fold_contains`, plus `fold_byte`, `fold_compare` and `fold_equal`.
 - Added `core.Measured`, `core.measure` and `core.measure_hook` for tracking widget bounds across frames.
 - Added `overlays.layer_card` for anchored or modal overlay cards that trap focus and restore the previous focus on close.
