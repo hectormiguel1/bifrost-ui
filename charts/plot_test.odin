@@ -180,6 +180,42 @@ node_editor_disable_ends_drag :: proc(t: ^testing.T) {
 }
 
 @(test)
+node_editor_needs_the_capture_to_drag_or_pan :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t); defer bf.destroy(&gui)
+	nodes := [1]Node{{20, 20, 60, 36, "A"}}
+	build := proc(gui: ^bf.UI, nodes: []Node) {
+		page := test_page(gui, 300, 220)
+		el := node_editor(page, core.dark_theme(), 93, Node_Editor{nodes = nodes, style = {width = 280, height = 180}})
+		bf.div(el, {id = 500, width = 40, height = 40}) // a caller's control over the node's left half
+		bf.finish(gui)
+	}
+	build(&gui, nodes[:])
+	view := bf.kept(&gui, 93, Node_View)
+
+	testutil.point(&gui, .Move, 30, 30); testutil.point(&gui, .Down, 30, 30); testutil.point(&gui, .Move, 50, 45); testutil.point(&gui, .Up, 50, 45)
+	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "a press on a child does not drag the node under it")
+
+	testutil.point(&gui, .Move, 70, 50); testutil.point(&gui, .Down, 70, 50)
+	bf.invalidate(&gui) // drops the capture between frames
+	build(&gui, nodes[:])
+	testutil.point(&gui, .Move, 90, 65)
+	testutil.key(&gui, .Escape)
+	testutil.point(&gui, .Move, 100, 75)
+	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "a drag ends with its capture")
+
+	testutil.point(&gui, .Move, 250, 150); testutil.point(&gui, .Down, 250, 150)
+	bf.invalidate(&gui)
+	build(&gui, nodes[:])
+	testutil.point(&gui, .Move, 260, 160)
+	testing.expect(t, view.pan_x == 0 && view.pan_y == 0, "a pan ends with its capture")
+
+	testutil.point(&gui, .Move, 250, 150, .Middle); testutil.point(&gui, .Down, 250, 150, .Middle)
+	testutil.key(&gui, .Escape)
+	testutil.point(&gui, .Move, 260, 160, .Middle)
+	testing.expect(t, view.pan_x == 0 && view.pan_y == 0, "Escape ends a middle pan")
+}
+
+@(test)
 node_editor_paints_later_node_over_earlier_label :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t); defer bf.destroy(&gui)
 	nodes := [2]Node{{20, 20, 80, 40, "first"}, {50, 20, 80, 40, "second"}}

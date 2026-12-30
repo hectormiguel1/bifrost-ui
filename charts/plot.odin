@@ -243,6 +243,7 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 		view.selected, view.dragging = -1, -1
 	}
 	x.view = view
+	if !node_held(parent.ui, id) do view.dragging, view.panning = -1, false
 	s := core.style_merge({height = 260, bg = th.colors.inset, clip = true, focus = th.colors.accent}, e.style)
 	s.id, s.focusable, s.aux_buttons = id, true, true
 	core.hook(parent.ui, &s, x, on_event = node_event, paint = node_paint)
@@ -289,10 +290,17 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 	return -1
 }
 
-@(private) node_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
+// The editor holds the primary press or a middle drag. A press on a child does not count.
+@(private) node_held :: proc(ui: ^bf.UI, id: u64) -> bool {
+	return bf.captured(ui, id) || ui.state.aux == id
+}
+
+@(private) node_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
 	x := cast(^Node_Ctx)user
+	ui := x.el.ui
 	#partial switch ev.kind {
 	case .Down:
+		if !node_held(ui, id) do return false
 		x.view.last_x, x.view.last_y = ev.x, ev.y
 		if ev.button == .Middle {
 			x.view.panning = true
@@ -314,6 +322,10 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 		x.view.panning = hit < 0
 		return true
 	case .Move:
+		if !node_held(ui, id) {
+			x.view.dragging, x.view.panning = -1, false
+			return false
+		}
 		dx, dy := ev.x - x.view.last_x, ev.y - x.view.last_y
 		x.view.last_x, x.view.last_y = ev.x, ev.y
 		if x.view.panning {
@@ -327,15 +339,11 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 			return true
 		}
 	case .Up:
-		if ev.button == .Middle {
-			x.view.panning = false
-			return true
-		}
-		if ev.button == .Primary {
-			x.view.dragging = -1
-			x.view.panning = false
-			return true
-		}
+		if ev.button != .Primary && ev.button != .Middle do return false
+		x.view.dragging, x.view.panning = -1, false
+		return ev.button == .Middle || bf.released_from(ui) == id
+	case .Key_Down:
+		if ev.key == .Escape do x.view.dragging, x.view.panning = -1, false
 	case .Blur:
 		x.view.dragging, x.view.panning = -1, false
 	}
