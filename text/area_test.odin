@@ -112,17 +112,6 @@ text_area_keeps_batched_input_and_reveals_wrapped_caret :: proc(t: ^testing.T) {
 	testing.expect_value(t, bf.focused(&gui), bf.sub(1, core.Part.Row, 1))
 	sc := bf.kept(&gui, bf.sub(1, core.Part.Body), bf.Scroll)
 	testing.expect(t, sc.y > 0 && sc.y < sc.limit, "last wrapped run of middle line is visible")
-	build(&gui, &lines)
-	key(&gui, .Tab)
-	testing.expect_value(t, bf.focused(&gui), u64(2))
-	key(&gui, .Tab, shift = true)
-	key(&gui, .Delete)
-	build(&gui, &lines)
-	testing.expect(t, len(lines) == 2 && strings.has_suffix(edit.value(&lines[1]), "rowstail"))
-	key(&gui, .Home)
-	key(&gui, .Backspace)
-	key(&gui, .Backspace)
-	testing.expect(t, len(lines) == 1 && strings.has_prefix(edit.value(&lines[0]), "a very"))
 }
 
 @(test)

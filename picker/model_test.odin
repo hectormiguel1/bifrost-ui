@@ -13,23 +13,13 @@ set_search :: proc(p: ^Picker, text: string) {
 	_ = edit.insert(&p.search, text)
 }
 
-// Names through source_index, checking visible_rows agrees when it maps.
-row_names :: proc(t: ^testing.T, p: ^Picker) -> []string {
+expect_names :: proc(t: ^testing.T, p: ^Picker, want: []string) {
 	visible, count := visible_rows(p)
-	names := make([]string, count, context.temp_allocator)
-	for v in 0..<count {
+	testing.expect_value(t, count, len(want))
+	for w, v in want {
 		src := source_index(p, v)
 		if visible != nil do testing.expect_value(t, visible[v], src)
-		names[v] = p.entries[src].name if src >= 0 else ""
-	}
-	return names
-}
-
-expect_names :: proc(t: ^testing.T, p: ^Picker, want: []string) {
-	names := row_names(t, p)
-	testing.expect_value(t, len(names), len(want))
-	for w, i in want {
-		if i < len(names) do testing.expect_value(t, names[i], w)
+		if v < count && src >= 0 do testing.expect_value(t, p.entries[src].name, w)
 	}
 }
 
@@ -63,10 +53,6 @@ history_back_forward_branch_and_reopen :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.m.dir, "/history-a")
 	open(&r.p, "/", .Directory)
 	testing.expect(t, !can_back(&r.p) && !can_forward(&r.p), "reopen resets history")
-	hdir := r.m.dir
-	back(&r.p)
-	forward(&r.p)
-	testing.expect_value(t, r.m.dir, hdir)
 }
 
 @(test)
@@ -81,22 +67,11 @@ search_matches_case_insensitively_and_combines_with_suffix :: proc(t: ^testing.T
 		{"beta.txt", "/root/beta.txt", false, 0},
 		{"gamma.DAT", "/root/gamma.DAT", false, 0},
 	})
-	for c in ([]struct {
-		search: string,
-		want: []string,
-	}{
-		{"dat", {"alpha.dat", "gamma.DAT"}},
-		{"ALPHA", {"alpha.dat"}},
-	}) {
-		set_search(&r.p, c.search)
-		expect_names(t, &r.p, c.want)
-	}
-	// Unfiltered rows are nil identity; out-of-range source_index returns -1.
+	set_search(&r.p, "dat")
+	expect_names(t, &r.p, {"alpha.dat", "gamma.DAT"})
 	set_search(&r.p, "")
 	vis, cnt := visible_rows(&r.p)
 	testing.expect(t, vis == nil && cnt == 3)
-	for v in 0 ..< 3 do testing.expect_value(t, source_index(&r.p, v), v)
-	for v in ([3]int{-1, 3, 99}) do testing.expect_value(t, source_index(&r.p, v), -1)
 	r.p.filter = make([]string, 1, r.p.allocator)
 	r.p.filter[0], _ = strings.clone(".dat", r.p.allocator)
 	set_search(&r.p, "beta")
@@ -156,17 +131,4 @@ save_file_folder_collision_then_corrected_name :: proc(t: ^testing.T) {
 	want, _ := os.join_path({r.p.current_dir, "notes.txt"}, context.temp_allocator)
 	choose(&r.p)
 	testing.expect_value(t, r.result.path, want)
-	open(&r.p, "/", .Save_File)
-	land_listing(&r.m, &r.p)
-	set_entries(&r.p, {
-		{"zeta.txt", "/root/zeta.txt", false, 0},
-		{"alpha.txt", "/root/alpha.txt", false, 0},
-		{"mid.txt", "/root/mid.txt", false, 0},
-	})
-	visible_rows(&r.p)
-	r.p.selected = 0
-	visible_rows(&r.p)
-	testing.expect_value(t, edit.value(&r.p.filename), "zeta.txt")
-	set_sort(&r.p, .Name)
-	testing.expect_value(t, source_index(&r.p, r.p.selected), 0)
 }

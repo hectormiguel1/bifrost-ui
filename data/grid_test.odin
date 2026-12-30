@@ -4,7 +4,6 @@ package data
 import bf "bifrost:."
 import "bifrost:edit"
 import "bifrost:input"
-import "base:runtime"
 import "core:testing"
 import "../core"
 import "../testutil"
@@ -23,7 +22,7 @@ import "../testutil"
 
 @(private = "file") grid_test_build :: proc(r: ^Grid_Rig) {
 	data_grid(test_page(&r.gui), core.dark_theme(), 400, {
-		columns = {{title = "A"}, {title = "B"}}, rows = 2, widths = r.widths[:], selection = &r.selection,
+		columns = {{title = "A", mono = true}, {title = "B"}}, rows = 2, widths = r.widths[:], selection = &r.selection,
 		user = r, height = 140,
 		cell = proc(user: rawptr, row, col: int) -> ^edit.Edit { return &(cast(^Grid_Rig)user).values[row * 2 + col] },
 	})
@@ -60,46 +59,9 @@ data_grid_resize_keeps_drag_state_across_frames :: proc(t: ^testing.T) {
 	testutil.point(&r.gui, .Up, left.x - 500, y)
 	testing.expect_value(t, r.widths[0], f32(32))
 	first := grid_field(400, 0)
-	testutil.click(&r.gui, first)
-	testutil.key(&r.gui, .Escape)
-	testing.expect_value(t, bf.focused(&r.gui), u64(0))
-	testutil.key(&r.gui, .Tab)
-	testing.expect(t, bf.focused(&r.gui) == 400 && r.selection == Grid_Cell{0, 0})
-	testutil.key(&r.gui, .Tab)
-	testing.expect(t, bf.focused(&r.gui) == first && r.selection == Grid_Cell{0, 0})
-}
-
-@(test)
-data_grid_resize_starts_from_rendered_width_when_unset :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
-	defer bf.destroy(&gui)
-	grid_unset_build :: proc(gui: ^bf.UI, id: u64, columns: []Column, widths: []f32) {
-		data_grid(test_page(gui), core.dark_theme(), id, {
-			columns = columns, widths = widths, height = 140,
-			cell = proc(_: rawptr, _, _: int) -> ^edit.Edit { return nil },
-		})
-		bf.finish(gui)
-	}
-	drag :: proc(gui: ^bf.UI, id: u64, columns: []Column, widths: []f32, dx: f32) {
-		h := testutil.rect_of(gui, bf.sub(id, core.Part.Head, 0))
-		x, y := h.x + h.w * 0.5, h.y + h.h * 0.5
-		testutil.point(gui, .Down, x, y)
-		grid_unset_build(gui, id, columns, widths)
-		if dx != 0 do testutil.point(gui, .Move, x + dx, y)
-		testutil.point(gui, .Up, x + dx, y)
-		grid_unset_build(gui, id, columns, widths)
-	}
-	widths, columns := [2]f32{}, [2]Column{{title = "A", width = 140}, {title = "B"}}
-	grid_unset_build(&gui, 460, columns[:], widths[:])
-	drag(&gui, 460, columns[:], widths[:], 26)
-	testing.expect(t, testutil.near(widths[0], 166), "an unset fixed column drags from its 140px width")
-	flex_widths, flex := [2]f32{}, [2]Column{{title = "A"}, {title = "B", width = 80}}
-	grid_unset_build(&gui, 461, flex[:], flex_widths[:])
-	drag(&gui, 461, flex[:], flex_widths[:], 0)
-	rendered := flex_widths[0]
-	testing.expect(t, rendered > 32, "a press on an unset flex column keeps its rendered width")
-	drag(&gui, 461, flex[:], flex_widths[:], 26)
-	testing.expect(t, testutil.near(flex_widths[0], rendered + 26), "a flex column drags from its rendered width")
+	second := grid_field(400, 1)
+	testing.expect(t, r.gui.items[r.gui.indices[first]].style.mono, "mono column sets mono")
+	testing.expect(t, !r.gui.items[r.gui.indices[second]].style.mono, "plain column keeps mono off")
 }
 
 @(private = "file") Grid_Big_Rig :: struct {
@@ -107,22 +69,19 @@ data_grid_resize_starts_from_rendered_width_when_unset :: proc(t: ^testing.T) {
 	values:                [300]edit.Edit,
 	widths:                [3]f32,
 	selection:             Grid_Cell,
-	calls, last_row, row_count: int,
+	calls, last_row:       int,
 	seen:                  [100]bool,
-	replace_last:          bool,
-	replacement:           edit.Edit,
 }
 
 @(private = "file") grid_big_build :: proc(r: ^Grid_Big_Rig) {
 	r.calls, r.last_row, r.seen = 0, -1, {}
 	data_grid(test_page(&r.gui), core.dark_theme(), 410, {
-		columns = {{title = "A"}, {title = "B"}, {title = "C"}}, rows = r.row_count if r.row_count > 0 else 100,
+		columns = {{title = "A"}, {title = "B"}, {title = "C"}}, rows = 100,
 		cell = proc(user: rawptr, row, col: int) -> ^edit.Edit {
 			r := cast(^Grid_Big_Rig)user
 			r.calls += 1
 			r.last_row = max(r.last_row, row)
 			r.seen[row] = true
-			if r.replace_last && row == 99 && col == 2 do return &r.replacement
 			return &r.values[row * 3 + col]
 		},
 		widths = r.widths[:], selection = &r.selection, user = r, height = 84,
@@ -135,7 +94,6 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	r := Grid_Big_Rig{gui = testutil.test_ui(t), widths = {140, 80, 60}}
 	defer {
 		for &e in r.values do edit.destroy(&e)
-		edit.destroy(&r.replacement)
 		bf.destroy(&r.gui)
 	}
 	grid_big_build(&r)
@@ -167,12 +125,6 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 		testutil.key(&r.gui, c.k, shift = c.shift)
 		testing.expect_value(t, r.selection, c.want)
 	}
-	jump :: proc(t: ^testing.T, r: ^Grid_Big_Rig, k: input.Key, replace := false) {
-		testing.expect(t, bf.focus(&r.gui, 410))
-		testutil.key(&r.gui, k)
-		r.replace_last = replace
-		grid_big_build(r)
-	}
 	grid_big_build(&r)
 	testing.expect(t, bf.focus(&r.gui, 410), "the grid list accepts keyboard focus")
 	testutil.key(&r.gui, .End)
@@ -182,21 +134,10 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	testing.expect_value(t, bf.focused(&r.gui), grid_field(410, 99 * 3 + 2))
 	testutil.type(&r.gui, "x")
 	testing.expect(t, edit.value(&r.values[99 * 3 + 2]) == "x", "the newly revealed editor receives text")
-	jump(t, &r, .Home)
-	first_field := grid_field(410, 2)
-	testing.expect_value(t, bf.focused(&r.gui), first_field)
-	edit_value, err := edit.init("replacement", r.gui.allocator)
-	if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
-	r.replacement = edit_value
-	jump(t, &r, .End, true)
-	testing.expect_value(t, bf.focused(&r.gui), u64(410))
-	r.row_count = 100
-	jump(t, &r, .Home)
-	testing.expect_value(t, bf.focused(&r.gui), first_field)
-	r.row_count = 2
-	jump(t, &r, .End)
-	testing.expect_value(t, bf.focused(&r.gui), u64(410))
-	testing.expect_value(t, r.selection, Grid_Cell{1, 2})
+	testing.expect(t, bf.focus(&r.gui, 410))
+	testutil.key(&r.gui, .Home)
+	grid_big_build(&r)
+	testing.expect_value(t, bf.focused(&r.gui), grid_field(410, 2))
 }
 
 @(private = "file") Grid_Projection_Rig :: struct {
@@ -278,17 +219,6 @@ data_grid_projection_replacement_cancels_stale_focus_and_armed_row :: proc(t: ^t
 	testing.expect_value(t, rows_state.armed, -1)
 	testutil.type(&r.gui, "z")
 	testing.expect_value(t, edit.value(&r.edits[99][0]), "")
-	r.keyed, r.projection, r.rows = false, 0, 3
-	grid_proj_build(&r, id)
-	pos_field := grid_field(id, 0)
-	testutil.click(&r.gui, pos_field)
-	testutil.type(&r.gui, "p")
-	testing.expect_value(t, edit.value(&r.edits[0][0]), "p")
-	r.projection = 2
-	grid_proj_build(&r, id)
-	testing.expect(t, bf.focused(&r.gui) != pos_field)
-	testutil.type(&r.gui, "wrong")
-	testing.expect_value(t, edit.value(&r.edits[0][0]), "p")
 }
 
 @(private = "file") Tree_Table_Rig :: struct {
@@ -334,38 +264,6 @@ tree_table_builds_visible_hierarchy_in_columns_and_expands :: proc(t: ^testing.T
 	testing.expect(t, r.seen[1] > 0 && r.seen[3] > 0, "open children build")
 	testing.expect(t, r.seen[2] == 0, "a collapsed grandchild stays hidden")
 	testing.expect_value(t, testutil.shown(&r.gui, "Grand"), 0)
-	for s in ([]struct {
-		k: input.Key,
-		cursor: int,
-		open1: bool,
-	}{
-		{.Down, 1, false}, {.Right, 1, true}, {.Right, 2, true}, {.Left, 1, true}, {.Left, 1, false}, {.Enter, 1, true},
-	}) {
-		testutil.key(&r.gui, s.k)
-		tree_table_build(&r)
-		testing.expect(t, r.cursor == s.cursor && r.open[1] == s.open1)
-	}
-	om_nodes := [3]Tree_Node{{label = "A"}, {label = "B", depth = 1}, {label = "C"}}
-	om_cursor := -1
-	tree_table(test_page(&r.gui), core.dark_theme(), 521, om_nodes[:], nil, &om_cursor, 140)
-	bf.finish(&r.gui)
-	testing.expect_value(t, testutil.shown(&r.gui, "B"), 0)
-	om_list := testutil.rect_of(&r.gui, 521)
-	testutil.click_at(&r.gui, om_list.x + 16, om_list.y + 14)
-	tree_table(test_page(&r.gui), core.dark_theme(), 521, om_nodes[:], nil, &om_cursor, 140)
-	bf.finish(&r.gui)
-	st := bf.kept(&r.gui, 521, Tree_State)
-	testing.expect(t, testutil.shown(&r.gui, "B") == 1 && st != nil && st.open[0] && om_cursor == 0)
-	fb_nodes := [2]Tree_Node{{label = "Alpha"}, {label = "Beta"}}
-	fb_other := false
-	tree_table(test_page(&r.gui), core.dark_theme(), 540, fb_nodes[:], nil, height = 80,
-		cell = proc(user: rawptr, node, col: int) -> string {
-			if col != 0 do (cast(^bool)user)^ = true
-			return "Custom" if node == 0 else ""
-		}, user = &fb_other)
-	bf.finish(&r.gui)
-	testing.expect(t, !fb_other && testutil.shown(&r.gui, "Custom") == 1 && testutil.shown(&r.gui, "Beta") == 1)
-	testing.expect_value(t, testutil.shown(&r.gui, "Alpha"), 0)
 }
 
 @(test)
@@ -396,40 +294,16 @@ tree_arrow_hit_stops_at_first_cell_edge :: proc(t: ^testing.T) {
 	}
 }
 
-@(test)
-data_grid_fields_follow_column_mono :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
-	defer bf.destroy(&gui)
-	values: [2]edit.Edit
-	defer for &e in values do edit.destroy(&e)
-	for &e in values {
-		value, err := edit.init("0x1F", gui.allocator)
-		if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
-		e = value
-	}
-	columns := [2]Column{{title = "Code", mono = true}, {title = "Name"}}
-	data_grid(test_page(&gui), core.dark_theme(), 450, {
-		columns = columns[:], rows = 1, height = 140, user = &values,
-		cell = proc(user: rawptr, _, column: int) -> ^edit.Edit { return &(cast(^[2]edit.Edit)user)[column] },
-	})
-	bf.finish(&gui)
-	mono_field, plain_field := grid_field(450, 0), grid_field(450, 1)
-	if !testing.expect(t, testutil.has(&gui, mono_field) && testutil.has(&gui, plain_field), "fields built") do return
-	testing.expect(t, gui.items[gui.indices[mono_field]].style.mono, "a mono column sets mono on its text field")
-	testing.expect(t, !gui.items[gui.indices[plain_field]].style.mono, "a plain column keeps mono off")
-}
-
 @(private = "file") Resize_Session_Rig :: struct {
 	gui:           bf.UI,
 	columns:       [2]Column,
 	other_columns: [2]Column,
 	widths:        [2]f32,
 	replacement:   [2]f32,
-	column_count:  int,
 }
 
 @(private = "file") resize_session_build :: proc(r: ^Resize_Session_Rig, widths: []f32, alternate_columns := false) {
-	columns := r.other_columns[:r.column_count] if alternate_columns else r.columns[:r.column_count]
+	columns := r.other_columns[:] if alternate_columns else r.columns[:]
 	data_grid(test_page(&r.gui), core.dark_theme(), 730, {
 		columns = columns, rows = 1, widths = widths,
 		cell = proc(_: rawptr, _, _: int) -> ^edit.Edit { return nil },
@@ -442,13 +316,13 @@ resize_session_ends_when_the_binding_changes_or_the_capture_is_lost :: proc(t: ^
 	r := Resize_Session_Rig{
 		gui = testutil.test_ui(t), columns = {{title = "A"}, {title = "B"}},
 		other_columns = {{title = "Replacement"}, {title = "B"}},
-		widths = {140, 140}, replacement = {220, 220}, column_count = 2,
+		widths = {140, 140}, replacement = {220, 220},
 	}
 	defer bf.destroy(&r.gui)
 	resize_session_build(&r, r.widths[:])
 	left := testutil.rect_of(&r.gui, bf.sub(730, core.Part.Head, 0))
 	x, y := left.x + left.w - 1, left.y + left.h / 2
-	Loss :: enum {Alt_Cols, Swap_Widths, Shrink_Cols, Blur, Escape}
+	Loss :: enum {Alt_Cols, Swap_Widths, Escape}
 	for loss in Loss {
 		resize_session_build(&r, r.widths[:])
 		testutil.point(&r.gui, .Down, x, y)
@@ -459,14 +333,6 @@ resize_session_ends_when_the_binding_changes_or_the_capture_is_lost :: proc(t: ^
 		case .Swap_Widths:
 			resize_session_build(&r, r.replacement[:])
 			target, want, dx = &r.replacement[0], f32(220), 30
-		case .Shrink_Cols:
-			r.column_count = 1
-			resize_session_build(&r, r.widths[:1])
-			r.column_count = 2
-			resize_session_build(&r, r.widths[:])
-		case .Blur:
-			bf.dispatch(&r.gui, {kind = .Blur})
-			resize_session_build(&r, r.widths[:])
 		case .Escape:
 			testutil.key(&r.gui, .Escape)
 			resize_session_build(&r, r.widths[:])

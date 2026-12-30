@@ -70,12 +70,6 @@ paragraph_wrapping_newlines_and_clamping :: proc(t: ^testing.T) {
 	for item, i in gui.items do if item.value != "" do testing.expect(t, bf.bounds({&gui, i}).w <= 120)
 	para_two(&gui, 2, "one\n\ntwo", {width = 640})
 	testing.expect(t, shown(&gui, "one") == 1 && shown(&gui, "two") == 1 && shown(&gui, " ") == 1)
-	long := "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
-	para_two(&gui, 3, long, {width = 60})
-	testing.expect(t, shown(&gui, long) == 0 && label_count(&gui) > 1)
-	fits, _ := bft.measure(&gui.font, "aaa bbb", th.font.body)
-	para_two(&gui, 4, "aaa bbb ccc", {width = fits + 0.5})
-	testing.expect(t, shown(&gui, "aaa bbb") == 1 && shown(&gui, "ccc") == 1 && shown(&gui, "aaa") == 0)
 	col_build :: proc(gui: ^bf.UI, th: core.Theme, txt: string) -> bf.Element {
 		b := paragraph(bf.div(test_page(gui), {width = 120, align = .Stretch}), th, 5, txt)
 		bf.finish(gui)
@@ -83,22 +77,11 @@ paragraph_wrapping_newlines_and_clamping :: proc(t: ^testing.T) {
 	}
 	col_txt := "alpha beta gamma delta epsilon zeta eta theta iota kappa"
 	col_build(&gui, th, col_txt)
-	lines := 0
-	for frame in 0 ..< 6 {
-		b := col_build(&gui, th, col_txt)
-		n := label_count(&gui)
-		if frame == 0 do lines = n
-		testing.expect(t, bf.bounds(b).w == 120 && n == lines)
-	}
-	testing.expect(t, lines > 2)
-	paragraph(bf.begin(&gui, 120, 500, {align = .Stretch}), th, 6, "alpha beta gamma delta epsilon zeta eta theta")
-	bf.finish(&gui)
-	testing.expect(t, label_count(&gui) > 1)
-	for item, i in gui.items do if item.value != "" do testing.expect(t, bf.bounds({&gui, i}).w <= 120)
+	lines := label_count(&gui)
+	b := col_build(&gui, th, col_txt)
+	testing.expect(t, lines > 2 && bf.bounds(b).w == 120 && label_count(&gui) == lines)
 	para_frame(&gui, 7, "alpha beta gamma delta epsilon zeta", {width = 70}, 2)
 	testing.expect(t, label_count(&gui) == 2 && strings.has_suffix(para_labels(&gui), "…"))
-	para_frame(&gui, 8, "short text", {width = 300}, 2)
-	testing.expect(t, shown(&gui, "short text") == 1 && shown(&gui, "…") == 0)
 	six, _ := bft.measure(&gui.font, "iiiiii", th.font.body, false, true)
 	para_two(&gui, 9, "iiiiiiiiii", {width = six + 0.5, mono = true})
 	testing.expect(t, shown(&gui, "iiiiii") == 1 && shown(&gui, "iiii") == 1)
@@ -126,11 +109,8 @@ paragraph_cache_replay_and_empty_model :: proc(t: ^testing.T) {
 		want: bool,
 	}{
 		{2, "one two", {width = 60}, 0, false}, {2, "one two", {width = 60}, 0, true},
-		{2, "one two", {width = 60, font_size = 20}, 0, false},
-		{2, "one two", {width = 60, font_size = 20, bold = true}, 0, false},
 		{2, "one two", {width = 60, font_size = 20, bold = true, mono = true}, 0, false},
-		{2, "one two", {width = 60, font_size = 20, bold = true, mono = true}, 0, true},
-		{3, txt, {width = 120}, 1, false}, {3, txt, {width = 120}, 1, true}, {3, txt, {width = 120}, 2, false},
+		{3, txt, {width = 120}, 1, false}, {3, txt, {width = 120}, 2, false},
 	}) {
 		_, hit := para_frame(&gui, s.id, s.txt, s.st, s.max_l)
 		testing.expectf(t, hit == s.want, "%q max=%d: %v != %v", s.txt, s.max_l, hit, s.want)

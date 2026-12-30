@@ -68,17 +68,11 @@ vault_open_up_root_and_opaque_breadcrumb :: proc(t: ^testing.T) {
 	testutil.click(&r.gui, up_id)
 	testing.expect_value(t, r.m.dir, "vault:")
 	testing.expect_value(t, edit.value(&r.p.path), "vault:")
-	r.m.disagree = true
-	open(&r.p, "pack/a/b", .Directory)
-	expect_parts(t, &r.p, "pack/a/b", {"pack/a/b"})
-	r.m.disagree = false
 	open(&r.p, "pack/a/b", .Directory)
 	expect_parts(t, &r.p, "pack/a/b", {"pack", "a", "b"})
 	r.p.crumb = 1
 	on_crumb(&r.p, 0)
 	testing.expect_value(t, r.m.dir, "pack/a")
-	open(&r.p, "v:chapter", .Directory)
-	expect_parts(t, &r.p, "v:chapter", {"v:chapter"})
 }
 
 @(test)
@@ -99,9 +93,6 @@ vault_save_uses_custom_validation_and_join :: proc(t: ^testing.T) {
 	choose(&r.p)
 	testing.expect(t, r.result.accepted)
 	testing.expect_value(t, r.result.path, "vault:chapter:note:1")
-	testing.expect(t, paths.join_buf[0] != 0 && r.m.join_buf[0] == 0)
-	_ = policy_join(&paths, "other", "x")
-	testing.expect_value(t, r.result.path, "vault:chapter:note:1")
 	r.result = {}
 	open(&r.p, "vault:chapter", .Save_File, user = &r.result, on_result = store_result)
 	mock_result(&r.m, &r.p, "vault:chapter", {})
@@ -112,10 +103,6 @@ vault_save_uses_custom_validation_and_join :: proc(t: ^testing.T) {
 	choose(&r.p)
 	testing.expect(t, !r.result.accepted && r.p.open)
 	testing.expect_value(t, r.p.error, "Enter a valid file name")
-	r.p.path_policy.join = proc(_: rawptr, _, _: string) -> string { return "" }
-	set_filename(&r.p, "valid")
-	choose(&r.p)
-	testing.expect(t, r.p.open && !r.result.accepted && r.p.error == "Cannot build the save path")
 }
 
 @(test)

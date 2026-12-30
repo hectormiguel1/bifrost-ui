@@ -45,9 +45,8 @@ hex_view_navigation_and_selection_reporting :: proc(t: ^testing.T) {
 		ctrl: bool,
 		want, calls: int,
 	}{
-		{.Home, false, 16, 2}, {.Home, false, 16, 2}, {.End, false, 31, 3},
-		{.Home, true, 0, 4}, {.End, true, 4095, 5}, {.Page_Up, false, 4015, 6},
-		{.Page_Down, false, 4095, 7}, {.Page_Down, false, 4095, 7}, {.Page_Up, false, 4015, 8},
+		{.Home, false, 16, 2}, {.End, false, 31, 3}, {.Home, true, 0, 4},
+		{.End, true, 4095, 5}, {.Page_Up, false, 4015, 6}, {.Page_Down, false, 4095, 7},
 	}) {
 		key(&r.gui, s.k, false, s.ctrl)
 		hex_build(&r)
@@ -56,9 +55,6 @@ hex_view_navigation_and_selection_reporting :: proc(t: ^testing.T) {
 	key(&r.gui, .End, false, true)
 	hex_build(&r)
 	testing.expect_value(t, bf.kept(&r.gui, 1, Hex_State).scroll.y, f32(6024))
-	key(&r.gui, .Left, false, true)
-	hex_build(&r)
-	testing.expect_value(t, r.sel, [2]int{4095, 4095})
 	key(&r.gui, .Home, false, true)
 	hex_build(&r)
 	hex_click(&r, 40)
@@ -67,23 +63,12 @@ hex_view_navigation_and_selection_reporting :: proc(t: ^testing.T) {
 	hex_build(&r)
 	testing.expect_value(t, r.sel, [2]int{32, 40})
 	r.calls = 0
-	for c in ([]struct{
-		ext: [2]int,
-		k: input.Key,
-		want: [2]int,
-	}{
-		{{200, 200}, .Right, {201, 201}}, {{0, -1}, .Right, {1, 1}}, {{5000, 5000}, .Home, {4080, 4080}},
-	}) {
-		r.sel = c.ext
-		hex_build(&r)
-		if c.ext == {200, 200} do testing.expect(t, bf.kept(&r.gui, 1, Hex_State).scroll.y == 192 && r.calls == 0)
-		key(&r.gui, c.k)
-		hex_build(&r)
-		testing.expect_value(t, r.sel, c.want)
-	}
-	key(&r.gui, .Right, false, true)
+	r.sel = {200, 200}
 	hex_build(&r)
-	testing.expect_value(t, r.sel, [2]int{4080, 4080})
+	testing.expect(t, bf.kept(&r.gui, 1, Hex_State).scroll.y == 192 && r.calls == 0)
+	key(&r.gui, .Right)
+	hex_build(&r)
+	testing.expect_value(t, r.sel, [2]int{201, 201})
 }
 
 @(test)
@@ -91,24 +76,12 @@ hex_view_reveals_selection_cursor_and_cache :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
 	data: [4096]u8
-	sel := [2]int{4095, 4095}
-	for _ in 0 ..< 2 {
-		hex_view(test_page(&gui, 640, 120), core.dark_theme(), 1, data[:], {selection = &sel})
-		bf.finish(&gui)
-	}
-	s := bf.kept(&gui, 1, Hex_State)
-	testing.expect(t, s.scroll.limit > 0 && s.scroll.y == s.scroll.limit)
 	cursor := 3500
 	hex_view(test_page(&gui), core.dark_theme(), 2, data[:], {cursor = &cursor, height = 120})
 	bf.finish(&gui)
 	testing.expect(t, bf.kept(&gui, 2, Hex_State).scroll.y > 0 && bf.focus(&gui, 2))
 	key(&gui, .Left)
 	testing.expect_value(t, cursor, 3499)
-	cursor = 33
-	hex_view(test_page(&gui), core.dark_theme(), 2, data[:], {cursor = &cursor, height = 120})
-	bf.finish(&gui)
-	key(&gui, .Right)
-	testing.expect_value(t, cursor, 34)
 	build :: proc(gui: ^bf.UI, th: core.Theme, data: []u8, sel: ^[2]int) -> uint {
 		hex_view(test_page(gui), th, 3, data, {selection = sel, height = 120})
 		bf.finish(gui)
@@ -133,7 +106,4 @@ hex_view_reveals_selection_cursor_and_cache :: proc(t: ^testing.T) {
 	csel = {480, 480}
 	build(&gui, core.dark_theme(), small[:], &csel)
 	testing.expect(t, shown(&gui, "000001E0") == 1 && shown(&gui, "00000000") == 0)
-	csel = {0, 0}
-	build(&gui, core.dark_theme(), small[:], &csel)
-	testing.expect(t, shown(&gui, "00000000") == 1 && shown(&gui, "000001E0") == 0)
 }

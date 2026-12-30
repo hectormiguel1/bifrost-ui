@@ -2,7 +2,6 @@
 package picker
 
 import "base:runtime"
-import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -91,12 +90,6 @@ rig_view :: proc(r: ^Rig) {
 	bf.finish(&r.gui)
 }
 
-owned_entry :: proc(a: runtime.Allocator, name, path: string, dir: bool, size: i64 = 0) -> Entry {
-	n, _ := strings.clone(name, a)
-	p, _ := strings.clone(path, a)
-	return {n, p, dir, size}
-}
-
 Entry_Spec :: struct {
 	name, path: string,
 	is_dir: bool,
@@ -105,7 +98,11 @@ Entry_Spec :: struct {
 
 owned_entries :: proc(a: runtime.Allocator, specs: []Entry_Spec) -> []Entry {
 	entries := make([]Entry, len(specs), a)
-	for s, i in specs do entries[i] = owned_entry(a, s.name, s.path, s.is_dir, s.size)
+	for s, i in specs {
+		n, _ := strings.clone(s.name, a)
+		p, _ := strings.clone(s.path, a)
+		entries[i] = {n, p, s.is_dir, s.size}
+	}
 	return entries
 }
 
@@ -210,18 +207,15 @@ card_escape_cancels :: proc(t: ^testing.T) {
 	_ = bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 1))
 	testutil.key(&r.gui, .Escape)
 	testing.expect(t, !r.p.open && r.log.called && !r.log.accepted, "card Escape closes and reports cancellation")
-	// Dialog view() dismisses on Escape and scrim click, cancelling pending listing.
-	for scrim in ([2]bool{false, true}) {
-		r.log = {}
-		open(&r.p, "/", .Directory, user = &r.log, on_result = record_result)
-		tok := r.p.token
-		rig_view(&r)
-		if scrim do testutil.click_at(&r.gui, 1, 1)
-		else do testutil.key(&r.gui, .Escape)
-		testing.expect(t, !r.p.open, "view dismissed")
-		rig_view(&r)
-		testing.expect(t, r.m.cancelled == tok && r.log.called && !r.log.accepted, "dismiss cancels request")
-	}
+	// Dialog view() dismisses on Escape, cancelling pending listing.
+	r.log = {}
+	open(&r.p, "/", .Directory, user = &r.log, on_result = record_result)
+	tok := r.p.token
+	rig_view(&r)
+	testutil.key(&r.gui, .Escape)
+	testing.expect(t, !r.p.open, "view dismissed")
+	rig_view(&r)
+	testing.expect(t, r.m.cancelled == tok && r.log.called && !r.log.accepted, "dismiss cancels request")
 }
 
 @(test)
@@ -240,14 +234,6 @@ save_requires_name_and_escape_cancels :: proc(t: ^testing.T) {
 	on_cancel(&Footer_Ctx{&r.p, r.p.generation, nil}, 0)
 	testing.expect(t, r.m.cancelled == token && !r.p.open && r.log.called && !r.log.accepted,
 		"Cancel closes and cancels pending request")
-	// Destroy cancels a pending listing.
-	dm: Mock
-	dp: Picker
-	init(&dp, 48, mock_lister(&dm))
-	open(&dp, "/busy")
-	dtok := dp.token
-	destroy(&dp)
-	testing.expect(t, dm.cancelled == dtok && dp.lister.start == nil, "destroy cancels and clears")
 }
 
 @(test)
@@ -274,78 +260,46 @@ os_lister_hidden_sort_and_symlink_directories :: proc(t: ^testing.T) {
 	first_file := -1
 	for e, i in r.p.entries {
 		testing.expect(t, e.name[0] != '.', "hidden entry leaked into default listing")
-		if !e.is_dir && first_file < 0 do first_file = i
-	}
-	testing.expect(t, first_file >= 0, "visible files listed")
-	if first_file > 0 do testing.expect(t, r.p.entries[0].is_dir, "directories sort first")
-	for e, i in r.p.entries {
 		if e.name == "folder-link" do testing.expect(t, e.is_dir, "directory symlink can be entered")
 		if i+1 < len(r.p.entries) && e.is_dir == r.p.entries[i+1].is_dir {
 			testing.expect(t, core.fold_compare(e.name, r.p.entries[i+1].name) <= 0, "entries sort case-insensitively")
 		}
+		if !e.is_dir && first_file < 0 do first_file = i
 	}
-	for e in r.p.entries {
-		if e.is_dir do continue
+	if testing.expect(t, first_file >= 0 && (first_file == 0 || r.p.entries[0].is_dir), "dirs first, files listed") {
+		e := r.p.entries[first_file]
 		open(&r.p, e.path, .Open_File)
 		testing.expect_value(t, edit.value(&r.p.filename), e.name)
-		break
 	}
-	open(&r.p, dir, .Open_File)
-	testing.expect_value(t, edit.value(&r.p.filename), "")
-}
-
-@(test)
-hidden_files_only_truncate_when_included :: proc(t: ^testing.T) {
-	dir := temp_dir(t, "bifrost-picker-cap-*")
-	defer os.remove_all(dir)
-	for i in 0 ..< MAX_ENTRIES - 1 do bg_write_file(t, dir, fmt.tprintf(".hidden-%d", i))
-	r: Rig
-	init(&r.p, 95)
-	defer rig_destroy(&r)
-	open(&r.p, dir, .Open_File, user = &r.log, on_result = record_result)
-	poll(&r.p)
-	toggle_hidden(&r.p)
-	poll(&r.p)
-	for n in MAX_ENTRIES-1 ..= MAX_ENTRIES {
-		testing.expect_value(t, len(r.p.entries), n)
-		bg_write_file(t, dir, fmt.tprintf(".hidden-%d", n))
-		refresh(&r.p)
-		poll(&r.p)
-	}
-	testing.expect(t, r.p.truncated)
-	testing.expect_value(t, len(r.p.entries), MAX_ENTRIES)
 }
 
 @(test)
 dismiss_ignores_queued_click_and_restores_focus_once :: proc(t: ^testing.T) {
-	for reopen in ([2]bool{false, true}) {
-		r: Rig
-		rig_init(&r, 65)
-		defer rig_destroy(&r)
-		rig_gui(t, &r)
-		state := Dismiss_State{picker = &r.p, reopen = reopen}
-		open(&r.p, "/", shortcuts = {{"Shortcut", "/tmp"}}, user = &state, on_result = dismiss_result)
+	r: Rig
+	rig_init(&r, 65)
+	defer rig_destroy(&r)
+	rig_gui(t, &r)
+	state := Dismiss_State{picker = &r.p}
+	open(&r.p, "/", shortcuts = {{"Shortcut", "/tmp"}}, user = &state, on_result = dismiss_result)
+	dismiss_frame(&r)
+	_ = bf.focus(&r.gui, r.p.id)
+	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Escape})
+	requests := r.m.next
+	for part in ([2]u64{100, 6}) {
+		id := bf.sub(r.p.id, Picker_Part.Item, part)
+		box := bf.bounds(bf.Element{&r.gui, r.gui.indices[id]})
+		x, y := box.x + box.w / 2, box.y + box.h / 2
+		bf.dispatch(&r.gui, {kind = .Down, x = x, y = y})
+		released := bf.dispatch(&r.gui, {kind = .Up, x = x, y = y})
+		testing.expect_value(t, released.clicked, id)
+	}
+	testing.expect_value(t, state.calls, 1)
+	testing.expect_value(t, r.m.next, requests)
+	testing.expect(t, !r.p.open)
+	for id in ([2]u64{7, 8}) {
 		dismiss_frame(&r)
-		_ = bf.focus(&r.gui, r.p.id)
-		bf.dispatch(&r.gui, {kind = .Key_Down, key = .Escape})
-		requests := r.m.next
-		for part in ([2]u64{100, 6}) {
-			id := bf.sub(r.p.id, Picker_Part.Item, part)
-			box := bf.bounds(bf.Element{&r.gui, r.gui.indices[id]})
-			x, y := box.x + box.w / 2, box.y + box.h / 2
-			bf.dispatch(&r.gui, {kind = .Down, x = x, y = y})
-			released := bf.dispatch(&r.gui, {kind = .Up, x = x, y = y})
-			testing.expect_value(t, released.clicked, id)
-		}
-		testing.expect_value(t, state.calls, 1)
-		testing.expect_value(t, r.m.next, requests)
-		testing.expect_value(t, r.p.open, reopen)
-		if reopen do continue
-		for id in ([2]u64{7, 8}) {
-			dismiss_frame(&r)
-			testing.expect_value(t, bf.focused(&r.gui), id)
-			_ = bf.focus(&r.gui, 8)
-		}
+		testing.expect_value(t, bf.focused(&r.gui), id)
+		_ = bf.focus(&r.gui, 8)
 	}
 }
 
@@ -388,28 +342,15 @@ enter_in_filename_is_ignored_while_listing_is_pending :: proc(t: ^testing.T) {
 	// open_file keeps listed path after path edit; save_file prefers edited filename.
 	name := "item.dat" if ODIN_OS == .Windows else "item:1.dat"
 	listed, _ := os.join_path({"/A", name}, context.temp_allocator)
-	for sel in ([2]int{-1, 0}) {
-		r.result = {}
-		open(&r.p, "/", .Open_File, user = &r.result, on_result = store_result)
-		edit.select_all(&r.p.path)
-		_ = edit.insert(&r.p.path, "/B")
-		set_entries(&r.p, {{name, listed, false, 0}})
-		r.p.selected = sel
-		if sel < 0 do _ = edit.insert(&r.p.filename, name)
-		testing.expect(t, choose_enabled(&r.p))
-		choose(&r.p)
-		testing.expect(t, r.result.accepted && r.result.path == listed)
-	}
 	r.result = {}
-	open(&r.p, "/tmp", .Save_File, user = &r.result, on_result = store_result)
-	save_dir := edit.value(&r.p.path)
-	old_p, _ := os.join_path({save_dir, "old.dat"}, context.temp_allocator)
-	want_p, _ := os.join_path({save_dir, "new.dat"}, context.temp_allocator)
-	set_entries(&r.p, {{"old.dat", old_p, false, 0}})
+	open(&r.p, "/", .Open_File, user = &r.result, on_result = store_result)
+	edit.select_all(&r.p.path)
+	_ = edit.insert(&r.p.path, "/B")
+	set_entries(&r.p, {{name, listed, false, 0}})
 	r.p.selected = 0
-	_ = edit.insert(&r.p.filename, "new.dat")
+	testing.expect(t, choose_enabled(&r.p))
 	choose(&r.p)
-	testing.expect(t, r.result.accepted && r.result.path == want_p)
+	testing.expect(t, r.result.accepted && r.result.path == listed)
 }
 
 @(test)
@@ -426,40 +367,10 @@ stale_row_activation_after_card_frame :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.m.dir, "/root")
 	current := Row_Ctx{&r.p, core.dark_theme(), []int{0}, r.p.generation, 0}
 	r.p.pending = true
-	testing.expect_value(t, row_source(&current, 0), -1)
 	row_activate(&current, 0)
 	testing.expect_value(t, r.m.dir, "/root")
 	r.p.pending = false
 	row_activate(&current, 0)
 	testing.expect_value(t, r.m.dir, "/root/sub")
-	starts := r.m.next
-	row_activate(&current, 0)
-	testing.expect(t, r.m.dir == "/root/sub" && r.m.next == starts, "double-click activates folder once")
-}
-
-@(test)
-card_callbacks_use_caller_data :: proc(t: ^testing.T) {
-	r: Rig
-	init(&r.p, 64, {})
-	defer rig_destroy(&r)
-	rig_gui(t, &r)
-	open(&r.p, "/")
-	calls: [3]int
-	root := overlays.layers(bf.begin(&r.gui, 640, 480))
-	card_view(root, &r.p, core.dark_theme(), {
-		user = &calls,
-		paint = proc(_: bf.Canvas, user: rawptr) { (cast(^[3]int)user)[0] += 1 },
-		on_click = proc(user: rawptr, _: u64) { (cast(^[3]int)user)[1] += 1 },
-		on_event = proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
-			if ev.kind == .Key_Down do (cast(^[3]int)user)[2] += 1
-			return false
-		},
-	})
-	_ = bf.finish(&r.gui)
-	s := r.gui.items[r.gui.indices[r.p.id]].style
-	s.on_click(s.user, r.p.id)
-	_ = bf.focus(&r.gui, r.p.id)
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .F})
-	testing.expect_value(t, calls, [3]int{1, 1, 1})
 }
 

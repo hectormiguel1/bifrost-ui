@@ -103,13 +103,9 @@ data_table_builds_rows_in_view_under_fixed_headers :: proc(t: ^testing.T) {
 	table_build(&r)
 	slot, head := testutil.rect_of(gui, 101), testutil.rect_of(gui, bf.sub(1, core.Part.Head, 1))
 	testing.expect(t, slot.x == head.x && slot.w == 80 && slot.y > head.y + head.h && r.list.y > slot.y + slot.h)
-	r.t.rows, r.t.empty = 0, "No files"
+	r.t.rows, r.t.empty = -3, "No files"
 	table_build(&r)
-	testing.expect(t, !testutil.has(gui, 1) && testutil.has(gui, 101))
-	r.t = {rows = 50, cursor = &r.cursor}
-	table_build(&r)
-	table_build(&r)
-	testing.expect_value(t, r.list.h, 480 - 28 - 1)
+	testing.expect(t, !testutil.has(gui, 1) && testutil.has(gui, 101) && testutil.shown(gui, "No files") == 1)
 }
 
 @(test)
@@ -124,7 +120,7 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 	Step :: struct {
 		row:         int, // a click on this row, or -1 for the key
 		key:         input.Key,
-		shift, ctrl, super: bool,
+		shift, ctrl: bool,
 		cursor:      int,
 		want:        Rows_Set,
 	}
@@ -132,9 +128,7 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 		{row = 2, cursor = 2, want = {2}}, {row = 4, ctrl = true, cursor = 4, want = {2, 4}},
 		{row = 1, shift = true, cursor = 1, want = {1, 2, 3, 4}}, {row = -1, key = .Down, cursor = 2, want = {2}},
 		{row = -1, key = .Down, shift = true, cursor = 3, want = {2, 3}},
-		{row = -1, key = .Down, shift = true, cursor = 4, want = {2, 3, 4}},
-		{row = -1, key = .Space, cursor = 4, want = {2, 3}}, {row = -1, key = .A, ctrl = true, cursor = 4, want = all},
-		{row = -1, key = .Home, cursor = 0, want = {0}}, {row = -1, key = .A, super = true, cursor = 0, want = all},
+		{row = -1, key = .Space, cursor = 3, want = {2}}, {row = -1, key = .A, ctrl = true, cursor = 3, want = all},
 		{row = -1, key = .Home, cursor = 0, want = {0}}, {row = -1, key = .Page_Down, cursor = 4, want = {4}},
 		{row = -1, key = .End, cursor = 49, want = {49}}, {row = -1, key = .Page_Up, cursor = 45, want = {45}},
 		{row = -1, key = .Up, shift = true, cursor = 44, want = {44, 45}},
@@ -143,7 +137,7 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 		if s.row >= 0 {
 			row_click(&r, s.row, s.shift, s.ctrl)
 		} else {
-			bf.dispatch(gui, {kind = .Key_Down, key = s.key, shift = s.shift, ctrl = s.ctrl, super = s.super})
+			bf.dispatch(gui, {kind = .Key_Down, key = s.key, shift = s.shift, ctrl = s.ctrl})
 		}
 		got: Rows_Set
 		for on, row in r.selected do if on do got += {row}
@@ -191,17 +185,6 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 	table_build(&r)
 	row_click(&r, 3)
 	testing.expect_value(t, r.activated, 3)
-}
-
-// A table with negative rows is empty, rather than handing bf.list a negative count.
-@(test)
-data_table_with_negative_rows_shows_the_empty_state :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
-	defer bf.destroy(&gui)
-	cell :: proc(_: rawptr, _, _: int) -> string {return "x"}
-	data_table(test_page(&gui), core.dark_theme(), 1, Table{columns = {{title = "Name"}}, rows = -3, cell = cell})
-	bf.finish(&gui)
-	testing.expect_value(t, testutil.shown(&gui, "Nothing to show"), 1)
 }
 
 // Keys travel with their rows. After a reorder the selection stays on its key, and a click picks

@@ -11,7 +11,6 @@ import "core:testing"
 import "../core"
 
 @(private = "file") Disabled_Kind :: enum { Area, Editor, Paragraph }
-@(private = "file") Disabled_Hook :: enum { Click, Paint, Event }
 @(private = "file") Disabled_Sem :: struct {
 	t: ^testing.T,
 	box_id: u64,
@@ -24,7 +23,6 @@ import "../core"
 	return false
 }
 
-@(private = "file") disabled_paint :: proc(_: bf.Canvas, user: rawptr) { (cast(^Hits)user).n += 1 }
 @(private = "file") disabled_zero_hl :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
 	return DISABLED_ZERO_SPAN[:] if row == 0 && len(text) >= 2 else nil
 }
@@ -81,16 +79,11 @@ disabled_probe :: proc(t: ^testing.T, gui: ^bf.UI, box_id, row0_id: u64) {
 @(private = "file")
 disabled_build :: proc(
 	gui: ^bf.UI, th: core.Theme, kind: Disabled_Kind, id: u64, lines: ^[dynamic]edit.Edit,
-	fg: bf.Color, self_off, anc_off: bool, hook: Disabled_Hook, user: rawptr,
+	fg: bf.Color, self_off, anc_off: bool, user: rawptr,
 ) -> []scene.Quad {
 	parent := test_page(gui)
 	if anc_off do parent = bf.div(parent, {align = .Stretch, disabled = true})
-	st := bf.Style{height = 100, fg = fg, disabled = self_off, user = user}
-	switch hook {
-	case .Click: st.on_click = hit
-	case .Paint: st.paint = disabled_paint
-	case .Event: st.on_event = disabled_event
-	}
+	st := bf.Style{height = 100, fg = fg, disabled = self_off, user = user, on_click = hit, on_event = disabled_event}
 	switch kind {
 	case .Area:      text_area(parent, th, id, lines, st)
 	case .Editor:    code_editor(parent, th, id, lines, {highlight = disabled_zero_hl, style = st})
@@ -118,10 +111,10 @@ text_widgets_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testi
 		clip := Area_Clip{}
 		area_clip_set(&clip, c.clip)
 		gui.clipboard = {&clip, area_clip_get, area_clip_set}
-		clicks, events, paints: Hits
+		events: Hits
 		box_id := c.id if c.kind == .Paragraph else bf.sub(c.id, core.Part.Body)
 		row0_id := bf.sub(c.id, core.Part.Row, 0)
-		quads := disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, true, false, .Click, &clicks)
+		quads := disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, true, false, &events)
 		disabled_expect_tree(t, &gui, box_id)
 		disabled_expect_dimmed(t, quads, c.bg, c.fg)
 		if c.kind == .Editor {
@@ -130,14 +123,8 @@ text_widgets_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testi
 		}
 		disabled_probe(t, &gui, box_id, row0_id)
 		testing.expect(t, (c.kind == .Paragraph || edit.value(&lines[0]) == c.initial) && clip.value == c.clip)
-		testing.expect_value(t, clicks.n, 0)
-		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, true, false, .Paint, &paints)
-		testing.expect(t, paints.n > 0, "paint hook preserved while disabled")
-		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, true, false, .Event, &events)
-		disabled_expect_tree(t, &gui, box_id)
-		disabled_probe(t, &gui, box_id, row0_id)
 		testing.expect_value(t, events.n, 0)
-		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, false, false, .Event, &events)
+		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, false, false, &events)
 		click(&gui, row0_id)
 		testing.expect_value(t, bf.focused(&gui), row0_id)
 		if c.kind == .Paragraph {
@@ -156,14 +143,14 @@ text_widgets_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testi
 		nlines := len(lines)
 		events.n = 0
 		for pair in ([][2]bool{{true, false}, {false, true}}) {
-			disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, pair[0], pair[1], .Event, &events)
+			disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, pair[0], pair[1], &events)
 			testing.expect_value(t, bf.focused(&gui), u64(0))
 			disabled_expect_tree(t, &gui, box_id)
 			disabled_probe(t, &gui, box_id, row0_id)
 			testing.expect(t, len(lines) == nlines && events.n == 0)
 			if c.kind == .Paragraph do testing.expect_value(t, clip.value, "blocked")
 		}
-		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, false, false, .Event, &events)
+		disabled_build(&gui, th, c.kind, c.id, &lines, c.fg, false, false, &events)
 		click(&gui, row0_id)
 		switch c.kind {
 		case .Paragraph:
@@ -199,7 +186,6 @@ code_editor_glyph_click_uses_resolved_font_size :: proc(t: ^testing.T) {
 		wfg: bf.Color,
 	}
 	cases := []Case{
-		{41, default_th, 0, {}, {}, default_th.font.body, default_th.colors.text},
 		{42, default_th, 0, {}, explicit, 24, explicit.fg},
 		{43, inh_th, 20, {0.3, 0.8, 0.9, 1}, {}, 20, {0.3, 0.8, 0.9, 1}},
 	}

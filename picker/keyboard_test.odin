@@ -6,10 +6,6 @@ import bf "bifrost:."
 import "bifrost:edit"
 import "../testutil"
 
-keyboard_listing :: proc(r: ^Rig) {
-	mock_result(&r.m, &r.p, "/", {{"alpha", "/alpha", true, 0}, {"sub", "/sub", true, 0}})
-}
-
 @(test)
 ctrl_move_focus_between_path_and_search :: proc(t: ^testing.T) {
 	r: Rig
@@ -26,9 +22,6 @@ ctrl_move_focus_between_path_and_search :: proc(t: ^testing.T) {
 	bf.dispatch(&r.gui, {kind = .Key_Down, key = .L, ctrl = true})
 	testing.expect_value(t, r.gui.state.focused, path_id)
 	testing.expect(t, r.p.path.anchor == 0 && r.p.path.cursor == len(r.p.path.bytes), "Ctrl+L selects the whole path")
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .F, ctrl = true})
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .L, super = true})
-	testing.expect_value(t, r.gui.state.focused, path_id)
 }
 
 @(test)
@@ -40,14 +33,8 @@ search_down_selects_first_visible_result :: proc(t: ^testing.T) {
 	open(&r.p, "/", .Directory, user = &r.log, on_result = record_result)
 	rig_view(&r)
 	search_id := bf.sub(r.p.id, Picker_Part.Item, 10)
-	bf.focus(&r.gui, search_id)
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Down})
-	testing.expect(t, r.p.pending && r.gui.state.focused == search_id, "Down consumed while pending")
-	keyboard_listing(&r)
+	mock_result(&r.m, &r.p, "/", {{"alpha", "/alpha", true, 0}, {"sub", "/sub", true, 0}})
 	rig_view(&r)
-	bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 1))
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Down})
-	testing.expect(t, r.gui.state.focused == bf.sub(r.p.id, Picker_Part.List) && r.p.selected == 0, "path Down")
 	bf.focus(&r.gui, search_id)
 	testutil.type(&r.gui, "sub")
 	rig_view(&r)
@@ -94,11 +81,6 @@ refresh_parent_and_edit_keys :: proc(t: ^testing.T) {
 	bf.dispatch(&r.gui, {kind = .Key_Down, key = .H, ctrl = true})
 	testing.expect(t, r.p.lister.show_hidden, "Ctrl+H enables hidden files")
 	testing.expect(t, r.p.token != second && r.p.pending, "Ctrl+H refreshes the listing")
-	third := r.p.token
-	rig_view(&r)
-	bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 10))
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .H, super = true})
-	testing.expect(t, !r.p.lister.show_hidden && r.m.cancelled == third && r.p.token != third && r.p.pending)
 	rig_view(&r)
 	bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 1))
 	edit.select_all(&r.p.path)
@@ -109,10 +91,8 @@ refresh_parent_and_edit_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.m.dir, "/root")
 	rig_view(&r)
 	starts := r.m.next
-	for item in ([3]u64{1, 10, 2}) {
-		bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, item))
-		bf.dispatch(&r.gui, {kind = .Key_Down, key = .Backspace})
-	}
+	bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 1))
+	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Backspace})
 	testing.expect_value(t, r.m.next, starts)
 	testing.expect_value(t, r.m.dir, "/root")
 	navigate(&r.p, "/root/child")

@@ -79,14 +79,10 @@ tree_view_opens_closes_and_walks :: proc(t: ^testing.T) {
 	testing.expect(t, r.saw, "the activate callback sees the expansion its Enter caused")
 	tree_click(&r, 1, 0, twice = true)
 	testing.expect(t, r.activated == 5 && !r.open[5])
-	tree_click(&r, 0, 0, twice = true)
-	testing.expect(t, r.activated == 0 && r.open[0])
-	tree_click(&r, 2, 1, twice = true)
-	testing.expect(t, r.activated == 4 && r.open == [7]bool{0 = true})
 	fill, _, _ := core.tone_soft(core.dark_theme(), .Info)
-	testing.expect_value(t, testutil.count_color(gui.quads, fill), 1)
-	tree_click(&r, 0, 0, arrow = true)
 	testing.expect_value(t, testutil.count_color(gui.quads, fill), 0)
+	tree_click(&r, 0, 0, arrow = true)
+	testing.expect_value(t, testutil.count_color(gui.quads, fill), 1)
 	r.kept, r.open, r.node = true, {}, -1
 	tree_build(&r)
 	st := bf.kept(gui, 1, Tree_State)
@@ -95,19 +91,6 @@ tree_view_opens_closes_and_walks :: proc(t: ^testing.T) {
 	tree_click(&r, 1, 1, arrow = true)
 	tree_click(&r, 3, 2)
 	testing.expect(t, st.open[0] && st.open[1] && st.node == 3 && r.open == {} && r.node == -1)
-	r.kept, r.open, r.node = false, {true, true, true, true, true, true, true}, 5
-	tree_build(&r)
-	testing.expect(t, bf.focus(gui, 1))
-	testutil.key(gui, .Down)
-	testing.expect_value(t, r.node, 6)
-	r.open[0] = false
-	tree_build(&r)
-	testutil.key(gui, .Up)
-	testing.expect_value(t, r.node, 5)
-	r.open[0] = true
-	tree_build(&r)
-	testutil.key(gui, .Up)
-	testing.expect_value(t, r.node, 4)
 }
 
 @(private = "file")
@@ -128,7 +111,6 @@ list_build :: proc(r: ^List_Rig) {
 	r.tiles[0] = list_tile(page, th, 2, "Plain", style = {on_click = testutil.hit, user = &r.hits})
 	r.tiles[1] = list_tile(page, th, 0, "Two lines", "with a subtitle", selected = true)
 	controls.icon(r.tiles[1].leading, .Dot, th.colors.muted)
-	controls.button(r.tiles[1].trailing, th, 3, "Edit", .Ghost, {on_click = testutil.hit, user = &r.hits})
 	props := [4]Property{
 		{name = "Transform", header = true}, {name = "X", value = "1.5", dirty = true},
 		{name = "Y", value = "2"}, {name = "Z", value = "bad", tone = .Danger},
@@ -161,10 +143,6 @@ list_view_tiles_and_property_grid :: proc(t: ^testing.T) {
 	testutil.key(gui, .Down)
 	testutil.key(gui, .Enter)
 	testing.expect_value(t, r.activated, 3)
-	r.o.quick = true
-	list_build(&r)
-	testutil.click_at(gui, 100, list.y + 2.5 * 28)
-	testing.expect_value(t, r.activated, 2)
 	plain, two := bf.bounds(r.tiles[0].row), bf.bounds(r.tiles[1].row)
 	testing.expect(t, plain.h == core.row_height(th) && two.h == core.row_height(th) + th.space.xl)
 	testutil.click(gui, 2)

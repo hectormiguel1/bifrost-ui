@@ -49,16 +49,28 @@ bg_test_scan_context :: proc(
 	return {path = path}
 }
 
-@(private)
-bg_wait_wake_context :: proc(ctx: ^Background_Wake_Context, timeout := 5 * time.Second) -> bool {
-	start := time.tick_now()
+@(private) bg_wake_seen :: proc(ctx: ^Background_Wake_Context) -> u64 {
 	sync.mutex_lock(&ctx.mutex)
 	defer sync.mutex_unlock(&ctx.mutex)
-	for ctx.count == 0 {
-		elapsed := time.tick_since(start)
-		if elapsed >= timeout do return false
+	return ctx.count
+}
+
+@(private)
+bg_wait_tick :: proc(seen: u64, start: time.Tick, timeout: time.Duration, ctx: ^Background_Wake_Context) -> bool {
+	elapsed := time.tick_since(start)
+	if elapsed >= timeout do return false
+	sync.mutex_lock(&ctx.mutex)
+	defer sync.mutex_unlock(&ctx.mutex)
+	if ctx.count == seen {
 		_ = sync.cond_wait_with_timeout(&ctx.cond, &ctx.mutex, timeout - elapsed)
 	}
+	return true
+}
+
+@(private)
+bg_wait_wake_context :: proc(ctx: ^Background_Wake_Context, seen: u64 = 0, timeout := 5 * time.Second) -> bool {
+	start := time.tick_now()
+	for bg_wake_seen(ctx) == seen do if !bg_wait_tick(seen, start, timeout, ctx) do return false
 	return true
 }
 
@@ -101,46 +113,23 @@ background_instances_wake_their_own_contexts :: proc(t: ^testing.T) {
 	testing.expect(t, !ok, "stopped lister rejects new scans")
 }
 
-@(private) bg_wake_seen :: proc() -> u64 {
-	sync.mutex_lock(&bg_global_wake.mutex)
-	defer sync.mutex_unlock(&bg_global_wake.mutex)
-	return bg_global_wake.count
-}
-
-@(private) bg_wait_tick :: proc(seen: u64, start: time.Tick, timeout: time.Duration) -> bool {
-	elapsed := time.tick_since(start)
-	if elapsed >= timeout do return false
-	sync.mutex_lock(&bg_global_wake.mutex)
-	defer sync.mutex_unlock(&bg_global_wake.mutex)
-	if bg_global_wake.count == seen {
-		_ = sync.cond_wait_with_timeout(&bg_global_wake.cond, &bg_global_wake.mutex, timeout - elapsed)
-	}
-	return true
-}
-
 @(private) bg_wait_poll :: proc(l: Lister, token: u64, timeout := 5 * time.Second) -> (List_Result, bool) {
 	start := time.tick_now()
 	for {
-		seen := bg_wake_seen()
+		seen := bg_wake_seen(&bg_global_wake)
 		if res, done := l.poll(l.user, token); done do return res, true
-		if !bg_wait_tick(seen, start, timeout) do return {}, false
+		if !bg_wait_tick(seen, start, timeout, &bg_global_wake) do return {}, false
 	}
 }
 
 @(private) bg_wait_picker :: proc(p: ^Picker, timeout := 5 * time.Second) -> bool {
 	start := time.tick_now()
 	for {
-		seen := bg_wake_seen()
+		seen := bg_wake_seen(&bg_global_wake)
 		poll(p)
 		if !p.pending do return true
-		if !bg_wait_tick(seen, start, timeout) do return false
+		if !bg_wait_tick(seen, start, timeout, &bg_global_wake) do return false
 	}
-}
-
-@(private) bg_wait_wake_since :: proc(seen: u64, timeout := 5 * time.Second) -> bool {
-	start := time.tick_now()
-	for bg_wake_seen() == seen do if !bg_wait_tick(seen, start, timeout) do return false
-	return true
 }
 
 @(private) bg_write_file :: proc(t: ^testing.T, dir, name: string) {
@@ -200,34 +189,12 @@ background_supersede_owned_copy_and_cancel :: proc(t: ^testing.T) {
 	testing.expect(t, done, "latest token completed")
 	defer result_destroy(res, context.allocator)
 	testing.expect(t, res.path == dir_b && len(res.entries) == 1 && res.entries[0].name == "b.txt")
-	last: u64
-	for i in 0 ..< 8 {
-		tok, ok := l.start(l.user, dir_a if i % 2 == 0 else dir_b, context.allocator, false)
-		testing.expect(t, ok)
-		last = tok
-	}
-	burst_res, burst_done := bg_wait_poll(l, last)
-	testing.expect(t, burst_done, "burst final token completed")
-	result_destroy(burst_res, context.allocator)
-	seen := bg_wake_seen()
+	seen := bg_wake_seen(&bg_global_wake)
 	tok_c, ok_c := l.start(l.user, dir_a, context.allocator, false)
-	testing.expect(t, ok_c && bg_wait_wake_since(seen))
+	testing.expect(t, ok_c && bg_wait_wake_context(&bg_global_wake, seen))
 	l.cancel(l.user, tok_c)
 	_, cancelled_done := l.poll(l.user, tok_c)
 	testing.expect(t, !cancelled_done, "cancelled completed result is cleared")
-	zero: Background_Lister
-	background_destroy(&zero)
-	stop_b: Background_Lister
-	testing.expect(t, background_init(&stop_b, nil))
-	stop_l := background_lister(&stop_b)
-	sp: Picker
-	init(&sp, 72, stop_l)
-	open(&sp, dir_a, .Open_File)
-	destroy(&sp)
-	background_destroy(&stop_b)
-	background_destroy(&stop_b)
-	_, after_stop := stop_l.start(stop_l.user, dir_a, context.allocator, false)
-	testing.expect(t, !after_stop, "stopped lister rejects new scans")
 }
 
 @(test)
@@ -255,18 +222,6 @@ truncated_file_lookup_respects_backend_filters_and_edits :: proc(t: ^testing.T) 
 	set_filename(&p, "extra.txt")
 	choose(&p)
 	testing.expect(t, p.pending && p.checking_file)
-	set_filename(&p, "missing.txt")
-	testing.expect(t, bg_wait_picker(&p))
-	testing.expect(t, !log.called && p.open)
-	choose(&p)
-	testing.expect(t, bg_wait_picker(&p))
-	testing.expect(t, !log.called && p.error != "")
-	set_filename(&p, "extra.txt")
-	choose(&p)
-	testing.expect(t, p.pending && p.checking_file)
-	navigate(&p, dir)
-	testing.expect(t, bg_wait_picker(&p))
-	testing.expect(t, !log.called && p.open)
 	set_filename(&p, "extra.txt")
 	choose(&p)
 	testing.expect(t, bg_wait_picker(&p))

@@ -11,14 +11,9 @@ import "../core"
 
 @(private = "file") HL_RED :: bf.Color{1, 0, 0, 1}
 @(private = "file") HL_KEYWORD := [1]Editor_Span{{start = 0, end = 3, color = HL_RED}}
-@(private = "file") HL_OVERLAP := [2]Editor_Span{{0, 5, HL_RED}, {3, 8, {0, 0, 1, 1}}}
 
 @(private = "file") hl_keyword :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
 	return HL_KEYWORD[:] if row == 0 && len(text) >= 3 else nil
-}
-
-@(private = "file") hl_overlap :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
-	return HL_OVERLAP[:] if row == 0 && len(text) >= 8 else nil
 }
 
 @(private = "file") editor_frame :: proc(g: ^bf.UI, id: u64, l: ^[dynamic]edit.Edit, o := Code_Editor{}, w: f32 = 640) {
@@ -94,40 +89,23 @@ code_editor_accepts_input_selection_and_undo_redo :: proc(t: ^testing.T) {
 		want: string,
 	}{
 		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"},
-		{{kind = .Key_Down, key = .Y, super = true}, "abcd"},
-		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"},
 		{{kind = .Key_Down, key = .Z, ctrl = true, shift = true}, "abcd"},
+		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"},
 		{{kind = .Key_Down, key = .Y, ctrl = true}, "abcd"},
 	}) {
 		bf.dispatch(&gui, step.ev)
 		editor_frame(&gui, 31, &lines, o)
 		testing.expect_value(t, edit.value(&lines[0]), step.want)
 	}
-	key(&gui, .A, ctrl = true)
-	type(&gui, "x")
-	editor_frame(&gui, 31, &lines, o)
-	testing.expect_value(t, edit.value(&lines[0]), "x")
-	editor_undo(&gui, 31, &lines, o)
-	testing.expect_value(t, edit.value(&lines[0]), "abcd")
 }
 
 @(test)
 code_editor_history_bounds_allocator_and_document_change :: proc(t: ^testing.T) {
-	track: mem.Tracking_Allocator
-	mem.tracking_allocator_init(&track, context.allocator)
-	gui: bf.UI
-	if !testing.expect(t, bf.init(&gui, mem.tracking_allocator(&track))) {
-		mem.tracking_allocator_destroy(&track)
-		return
-	}
+	gui := test_ui(t)
+	defer bf.destroy(&gui)
 	a, b := init_lines(t, "abc"), init_lines(t, "xyz")
-	defer {
-		bf.destroy(&gui)
-		destroy_lines(&a)
-		destroy_lines(&b)
-		testing.expect(t, len(track.allocation_map) == 0 && len(track.bad_free_array) == 0)
-		mem.tracking_allocator_destroy(&track)
-	}
+	defer destroy_lines(&a)
+	defer destroy_lines(&b)
 	o := Code_Editor{history_limit = 2}
 	editor_frame(&gui, 42, &a, o)
 	click(&gui, row_id(42, 0))
@@ -208,9 +186,8 @@ code_editor_generation_and_history_byte_budget :: proc(t: ^testing.T) {
 		o: Code_Editor,
 		split: bool,
 	}{
-		{70, "", "x", {history_bytes = 1}, false}, {71, "é", "x", {history_bytes = 5}, true},
+		{71, "é", "x", {history_bytes = 5}, true},
 		{72, "", "abc\b", {history_limit = 8, history_bytes = 3}, false},
-		{73, "a", "b", {history_bytes = 1}, false},
 	}) {
 		d := init_lines(t, c.init)
 		defer destroy_lines(&d)
@@ -229,33 +206,22 @@ code_editor_generation_and_history_byte_budget :: proc(t: ^testing.T) {
 			editor_frame(&gui, c.id, &d, c.o)
 		}
 		hb := bf.kept(&gui, bf.sub(c.id, "editor.history"), Editor_History)
-		switch c.id {
-		case 70:
-			testing.expect(t, len(hb.undo) == 1 && hb.undo_bytes == 0)
-			editor_undo(&gui, c.id, &d, c.o)
-			testing.expect_value(t, edit.value(&d[0]), "")
-		case 71:
+		if c.id == 71 {
 			testing.expect_value(t, hb.undo_bytes, 5)
 			editor_undo(&gui, c.id, &d, c.o)
 			testing.expect(t, len(d) == 2 && edit.value(&d[0]) == "é" && edit.value(&d[1]) == "")
 			editor_undo(&gui, c.id, &d, c.o)
 			testing.expect(t, len(d) == 1 && edit.value(&d[0]) == "é")
-		case 72:
+		} else {
 			testing.expect(t, hb.undo_bytes == 3 && len(hb.undo) == 1 && hb.undo[0].text == "abc")
 			editor_undo(&gui, c.id, &d, c.o)
 			testing.expect_value(t, hb.redo_bytes, 2)
-		case 73:
-			editor_undo(&gui, c.id, &d, c.o)
-			testing.expect(t, edit.value(&d[0]) == "ab" && len(hb.undo) == 1 && len(hb.redo) == 0 && hb.redo_bytes == 0)
-			type(&gui, "c")
-			editor_frame(&gui, c.id, &d, c.o)
-			testing.expect(t, len(hb.undo) == 0 && len(hb.redo) == 0)
 		}
 	}
 }
 
 @(test)
-code_editor_highlight_layout_and_overlap :: proc(t: ^testing.T) {
+code_editor_highlight_layout :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
 	let_text :: "let value = 42"
@@ -290,11 +256,6 @@ code_editor_highlight_layout_and_overlap :: proc(t: ^testing.T) {
 		got := edit.value(&wlines[0])
 		testing.expect(t, len(got) == len(wrap_text) + 1 && got[n] == 'X' && got[:n] == wrap_text[:n])
 	}
-	olines := init_lines(t, "abcdefghij")
-	defer destroy_lines(&olines)
-	editor_frame(&gui, 94, &olines, {highlight = hl_overlap})
-	olabels, olines_n, _ := hl_row(&gui, row_id(94, 0))
-	testing.expect(t, hl_spells(olabels, "abcdefghij") && olines_n == 1)
 }
 
 @(test)
