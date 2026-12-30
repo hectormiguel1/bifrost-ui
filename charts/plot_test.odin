@@ -160,22 +160,36 @@ node_editor_needs_the_capture_to_drag_or_pan :: proc(t: ^testing.T) {
 	view := bf.kept(&gui, 93, Node_View)
 	drag_seq(&gui, 30, 30, 50, 45)
 	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "child press no drag")
+	// Capture loss ends a node drag.
 	testutil.point(&gui, .Move, 70, 50)
 	testutil.point(&gui, .Down, 70, 50)
+	testing.expect(t, view.dragging >= 0, "node press starts drag")
 	bf.invalidate(&gui)
 	build(&gui, nodes[:])
 	testutil.point(&gui, .Move, 90, 65)
+	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "drag ends with capture")
+
+	// Escape ends a node drag.
+	testutil.point(&gui, .Move, 70, 50)
+	testutil.point(&gui, .Down, 70, 50)
+	testing.expect(t, view.dragging >= 0, "node press starts drag")
 	testutil.key(&gui, .Escape)
 	testutil.point(&gui, .Move, 100, 75)
-	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "drag ends with capture")
+	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "Escape ends drag")
+
+	// Capture loss ends a canvas pan.
 	testutil.point(&gui, .Move, 250, 150)
 	testutil.point(&gui, .Down, 250, 150)
+	testing.expect(t, view.panning, "canvas press starts pan")
 	bf.invalidate(&gui)
 	build(&gui, nodes[:])
 	testutil.point(&gui, .Move, 260, 160)
 	testing.expect(t, view.pan_x == 0 && view.pan_y == 0, "pan ends with capture")
+
+	// Escape ends a middle pan.
 	testutil.point(&gui, .Move, 250, 150, .Middle)
 	testutil.point(&gui, .Down, 250, 150, .Middle)
+	testing.expect(t, view.panning, "middle press starts pan")
 	testutil.key(&gui, .Escape)
 	testutil.point(&gui, .Move, 260, 160, .Middle)
 	testing.expect(t, view.pan_x == 0 && view.pan_y == 0, "Escape ends middle pan")

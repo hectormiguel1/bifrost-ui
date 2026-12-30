@@ -333,7 +333,7 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 			x.view.pan_y += dy
 			return true
 		}
-		if x.view.dragging >= 0 && x.view.dragging < len(x.nodes) {
+		if x.view.dragging >= 0 && x.view.dragging < len(x.nodes) && bf.captured(ui, id) {
 			x.nodes[x.view.dragging].x += dx
 			x.nodes[x.view.dragging].y += dy
 			return true
