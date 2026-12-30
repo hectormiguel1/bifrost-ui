@@ -465,6 +465,16 @@ limit_resolve :: proc "system" (instance: vk.Instance, name: cstring) -> vk.Proc
 	return limit_real_resolve(instance, name)
 }
 
+limit_real_create_image: vk.ProcCreateImage
+limit_create_images: int
+
+limit_count_create_image :: proc "system" (
+	d: vk.Device, info: ^vk.ImageCreateInfo, alloc: ^vk.AllocationCallbacks, img: ^vk.Image,
+) -> vk.Result {
+	limit_create_images += 1
+	return limit_real_create_image(d, info, alloc, img)
+}
+
 @(test)
 device_limits_bound_images_and_targets :: proc(t: ^testing.T) {
 	if !live_enabled() do return
@@ -490,13 +500,20 @@ device_limits_bound_images_and_targets :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.max_image, u32(4096))
 	testing.expect_value(t, c.max_target, [2]u32{4096, 2048})
 
-	// Over-limit extents are refused; the in-limit extent succeeds.
+	// Count CreateImage calls on a copy of the device table: over-limit extents are refused before Vulkan is called.
+	counted: vk.Device_VTable
+	orig_api := test_install_device_table(&c, &counted)
+	defer {c.h.api = orig_api}
+	limit_real_create_image = orig_api.CreateImage
+	counted.CreateImage = limit_count_create_image
 	usage := vk.ImageUsageFlags{.SAMPLED, .TRANSFER_DST}
 	img: Image
 	defer destroy_image(&c, &img)
 	testing.expect_value(t, create_image(&c, &img, .R8G8B8A8_UNORM, {4097, 4}, 1, usage, {.COLOR}), fail)
 	testing.expect_value(t, create_image(&c, &img, .R8G8B8A8_UNORM, {4, 4097}, 1, usage, {.COLOR}), fail)
+	testing.expect_value(t, limit_create_images, 0)
 	testing.expect_value(t, create_image(&c, &img, .R8G8B8A8_UNORM, {4096, 4}, 1, usage, {.COLOR}), vk.Result.SUCCESS)
+	testing.expect_value(t, limit_create_images, 1)
 }
 
 // One interposition harness for every fault-injection test: each wrapper records what it sees, each test asserts
@@ -680,6 +697,44 @@ submit_fault_matrix :: proc(t: ^testing.T) {
 	}) {
 		test_mesh_submit(t, c.wait, c.idle, c.wait_len, c.idle_len, c.result, c.fences, c.idles, c.confirmed, c.reports)
 	}
+}
+
+// The image upload path shares the submit: the original error returns after confirmation, and retry works.
+@(test)
+upload_image_path_confirms_before_return :: proc(t: ^testing.T) {
+	g: Test_GPU
+	if !test_open(t, &g) do return
+	defer test_close(&g)
+	test_state := test_log_state{outer = context.logger}
+	context.logger = log.Logger{
+		procedure = test_count_errors, data = &test_state, lowest_level = context.logger.lowest_level,
+	}
+
+	img: Image
+	defer destroy_image(&g.c, &img)
+	usage := vk.ImageUsageFlags{.SAMPLED, .TRANSFER_DST, .TRANSFER_SRC}
+	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {4, 4}, 1, usage, {.COLOR}), vk.Result.SUCCESS)
+	pixels := make([]u8, 4 * 4 * 4)
+	defer delete(pixels)
+	test_pattern(pixels, 3)
+	levels := [1]Level{{width = 4, height = 4, data = pixels}}
+
+	fault: vk.Device_VTable
+	orig := test_fault_begin(&g.c, &fault, []vk.Result{TEST_OOM}, []vk.Result{TEST_OOM})
+	res := upload_image(&g.c, img, levels[:])
+	test_fault_end(&g.c, orig)
+	testing.expect_value(t, res, TEST_OOM)
+	testing.expect(t, test_fault.confirmed)
+	testing.expect_value(t, test_fault.violations, 0)
+	testing.expect(t, test_fault.depth == 0)
+	testing.expect_value(t, test_state.count, 1)
+
+	// The context is usable afterwards: the same upload completes and reads back.
+	testing.expect_value(t, upload_image(&g.c, img, levels[:]), vk.Result.SUCCESS)
+	out := make([]u8, len(pixels))
+	defer delete(out)
+	testing.expect_value(t, download_image(&g.c, img, out), vk.Result.SUCCESS)
+	testing.expect(t, slice.equal(out, pixels))
 }
 
 // The unified harness tracks lock depth, so this test needs no probe of its own.

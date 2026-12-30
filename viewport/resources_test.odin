@@ -115,6 +115,23 @@ upload_rgba_readback :: proc(t: ^testing.T) {
 }
 
 @(test)
+upload_rgba_submit_fault_leaves_zero :: proc(t: ^testing.T) {
+	g: Test_GPU
+	if !test_open(t, &g) do return
+	defer test_close(&g)
+	px := make([]u8, 4 * 4 * 4)
+	defer delete(px)
+	fault: vk.Device_VTable
+	orig := test_install_device_table(&g.c, &fault)
+	fault.QueueSubmit = test_fail_queue_submit
+	tgt: Texture
+	res, _ := upload_rgba(&g.c, &tgt, 4, 4, px)
+	g.c.h.api = orig
+	testing.expect_value(t, res, vk.Result.ERROR_DEVICE_LOST)
+	testing.expect(t, tgt == Texture{})
+}
+
+@(test)
 batch_bytes_match_loop :: proc(t: ^testing.T) {
 	g: Test_GPU
 	if !test_open(t, &g) do return
@@ -180,6 +197,9 @@ batch_rejects_bad_shapes :: proc(t: ^testing.T) {
 		meshes := []Mesh{{}, {}}
 		testing.expect_value(t, upload_meshes(&g.c, meshes, []Mesh_Slice{srcs[0], bad}), fail)
 		testing.expect(t, meshes[0] == Mesh{} && meshes[1] == Mesh{})
+		single: Mesh
+		testing.expect_value(t, upload_mesh(&g.c, &single, bad.vertices, bad.indices), fail)
+		testing.expect(t, single == Mesh{})
 	}
 }
 
@@ -223,6 +243,9 @@ batch_failure_leaves_nothing :: proc(t: ^testing.T) {
 	meshes := make([]Mesh, 3)
 	defer delete(meshes)
 	testing.expect_value(t, upload_meshes(&g.c, meshes, srcs[:]), vk.Result.ERROR_DEVICE_LOST)
+	single: Mesh
+	testing.expect_value(t, upload_mesh(&g.c, &single, srcs[0].vertices, srcs[0].indices), vk.Result.ERROR_DEVICE_LOST)
+	testing.expect(t, single == Mesh{})
 	g.c.h.api = orig
 	testing.expect(t, meshes[0] == Mesh{} && meshes[1] == Mesh{} && meshes[2] == Mesh{})
 	test_alloc_inner, test_alloc_budget = orig.AllocateMemory, 2
