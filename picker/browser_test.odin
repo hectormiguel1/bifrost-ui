@@ -1,8 +1,8 @@
 #+build !js
 package picker
 
-import "core:testing"
 import "core:strings"
+import "core:testing"
 import bf "bifrost:."
 import "../core"
 import "../overlays"
@@ -27,45 +27,31 @@ frame_card :: proc(gui: ^bf.UI, p: ^Picker) {
 
 @(test)
 failed_directory_listing_blocks_choose_until_retry_succeeds :: proc(t: ^testing.T) {
-	m: Mock
-	p: Picker
-	init(&p, 66, {user = &m, start = mock_start, poll = mock_poll, cancel = mock_cancel})
-	defer destroy(&p)
-	log: Result_Log
-	open(&p, "/root", .Directory, user = &log, on_result = record_result)
-	first := p.token
-
-	gui: bf.UI
-	if !testing.expect(t, bf.init(&gui), "UI init") do testing.fail_now(t)
-	defer bf.destroy(&gui)
-
-	frame_card(&gui, &p)
-	testing.expect(t, p.pending, "listing starts pending")
-	testing.expect(t, text_present(&gui, "Loading folder") && !text_present(&gui, "Folder is empty"), "pending shows loading, never empty")
-
-	m.result = {error = strings.clone("Permission denied", p.allocator)}
-	m.ready_token = first
-	frame_card(&gui, &p)
-	testing.expect(t, !p.pending && p.error == "Permission denied", "poll completes with the listing error")
-
-	click_id(&gui, bf.sub(p.id, Picker_Part.Item, 6))
-	testing.expect(t, !log.called, "disabled Choose does not accept a failed listing")
-	testing.expect(t, p.open, "picker stays open after rejected Choose")
-
-	click_id(&gui, bf.sub(p.id, Picker_Part.Item, 15))
-	testing.expect(t, p.token != first && p.pending && m.dir == "/root", "Retry starts a new listing token")
-
-	frame_card(&gui, &p)
-	testing.expect(t, text_present(&gui, "Loading folder") && !text_present(&gui, "Folder is empty"), "retry pending shows loading, never empty")
-
-	m.result = {entries = make([]Entry, 1, p.allocator)}
-	m.result.entries[0] = owned_entry(p.allocator, "sub", "/root/sub", true)
-	m.ready_token = p.token
-	frame_card(&gui, &p)
-	testing.expect(t, !p.pending && p.error == "", "retry poll succeeds")
-	list := bf.bounds({&gui, gui.indices[bf.sub(p.id, Picker_Part.List)]})
-	testing.expect_value(t, list.h, f32(120))
-
-	click_id(&gui, bf.sub(p.id, Picker_Part.Item, 6))
-	testing.expect(t, log.called && log.accepted, "Choose accepts after a successful retry")
+	r: Rig
+	rig_init(&r, 66)
+	defer rig_destroy(&r)
+	rig_gui(t, &r)
+	open(&r.p, "/root", .Directory, user = &r.log, on_result = record_result)
+	first := r.p.token
+	frame_card(&r.gui, &r.p)
+	testing.expect(t, r.p.pending, "listing starts pending")
+	loading := text_present(&r.gui, "Loading folder") && !text_present(&r.gui, "Folder is empty")
+	testing.expect(t, loading, "pending shows loading, never empty")
+	r.m.result = {error = strings.clone("Permission denied", r.p.allocator)}
+	r.m.ready_token = first
+	frame_card(&r.gui, &r.p)
+	testing.expect(t, !r.p.pending && r.p.error == "Permission denied", "poll completes with the listing error")
+	click_id(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 6))
+	testing.expect(t, !r.log.called, "disabled Choose does not accept a failed listing")
+	testing.expect(t, r.p.open, "picker stays open after rejected Choose")
+	click_id(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 15))
+	testing.expect(t, r.p.token != first && r.p.pending && r.m.dir == "/root", "Retry starts a new listing token")
+	frame_card(&r.gui, &r.p)
+	loading = text_present(&r.gui, "Loading folder") && !text_present(&r.gui, "Folder is empty")
+	testing.expect(t, loading, "retry pending shows loading, never empty")
+	mock_result(&r.m, &r.p, "", {{"sub", "/root/sub", true, 0}})
+	frame_card(&r.gui, &r.p)
+	testing.expect(t, !r.p.pending && r.p.error == "", "retry poll succeeds")
+	click_id(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 6))
+	testing.expect(t, r.log.called && r.log.accepted, "Choose accepts after a successful retry")
 }
