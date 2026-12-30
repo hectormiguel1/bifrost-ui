@@ -1,6 +1,7 @@
 #+build !js
 package ui
 import bf "bifrost:."
+import "bifrost:edit"
 import "core:testing"
 import "core"
 import "overlays"
@@ -88,6 +89,17 @@ dialog_traps_focus_dismisses_and_restores :: proc(t: ^testing.T) {
 		testing.expectf(t, !has(gui, 2) && !has(gui, 3), "%v: gone after rebuild", how)
 	}
 	testing.expect_value(t, r.hits.n, 0) // the scrim clicks landed on the page button
+	r.open = true
+	dialog_build(&r)
+	testing.expect(t, bf.focus(gui, 4))
+	for want in ([]u64{2, 3, 4, 2}) {
+		key(gui, .Tab)
+		testing.expectf(t, bf.focused(gui) == want, "Tab: focus %v, want %v", bf.focused(gui), want)
+	}
+	for want in ([]u64{4, 3, 2, 4}) {
+		key(gui, .Tab, shift = true)
+		testing.expectf(t, bf.focused(gui) == want, "Shift+Tab: focus %v, want %v", bf.focused(gui), want)
+	}
 	// A sticky dialog stays through Escape and a click outside, and keeps the focus.
 	r.open, r.o = true, {sticky = true}
 	dialog_build(&r)
@@ -176,6 +188,18 @@ toast_snackbar_and_tooltip_float_over_a_live_page :: proc(t: ^testing.T) {
 	testing.expect(t, bottom.y + bottom.h == 464 && near(bottom.x + bottom.w / 2, 320), "a snackbar sits along the bottom")
 	testing.expect(t, count_color(gui.quads, th.colors.success) == 1 && count_color(gui.quads, th.colors.warning) == 1)
 	r.tip = true
+	point(gui, .Move, 100, 100)
+	toast_build(&r)
+	tip_at :: proc(gui: ^bf.UI, th: Theme, x, y: f32) -> bool {
+		for q in gui.quads {
+			if q.color == th.colors.raised && q.bounds.x == x && q.bounds.y == y do return true
+		}
+		return false
+	}
+	testing.expect(t, tip_at(gui, th, 100, 120))
+	point(gui, .Move, 100, 300)
+	toast_build(&r)
+	testing.expect(t, !tip_at(gui, th, 100, 320))
 	point(gui, .Move, 636, 100)
 	toast_build(&r)
 	found := false
@@ -342,4 +366,82 @@ popup_menu_opens_from_a_callback_and_modal_card_fits_its_box :: proc(t: ^testing
 	key(gui, .Escape)
 	menu_build(&r)
 	testing.expect(t, !r.open && r.picked == 1)
+}
+
+@(private = "file") Disabled_Rig :: struct {
+	gui: bf.UI,
+	open, live, fold: bool,
+	text: edit.Edit,
+	hits: Hits,
+	color: bf.Color,
+	keys: [1]Curve_Key,
+	row: int,
+}
+
+@(private = "file")
+disabled_build :: proc(r: ^Disabled_Rig) {
+	th, off := dark_theme(), !r.live
+	page := test_page(&r.gui, 640, 1400)
+	button(page, th, 1, "Open", style = {on_click = hit, user = &r.hits})
+	body, _, visible := dialog(&r.gui, th, 2, &r.open, "Title")
+	if visible {
+		button(body, th, 5, "On", style = {on_click = hit, user = &r.hits})
+		button(body, th, 6, "Off", style = {disabled = off, on_click = hit, user = &r.hits})
+		_ = text_field(body, th, 7, &r.text, {style = {disabled = off}})
+		_ = password_field(body, th, 14, &r.text, {style = {disabled = off}})
+		color_swatch(body, th, 8, {0, 1, 0, 1}, {disabled = off, on_click = hit, user = &r.hits})
+		color_picker(body, th, 12, &r.color, {style = {disabled = off}})
+		_ = list_tile(body, th, 9, "Row", style = {disabled = off, on_click = hit, user = &r.hits})
+		expansion_tile(body, th, 10, "More", &r.fold, {disabled = off})
+		curve_plot(body, th, 11, r.keys[:], {range_t = {0, 10}, range_v = {0, 10}, style = {disabled = off}})
+		cols := [1]Column{{title = "Item", width = 120}}
+		cell :: proc(_: rawptr, _, _: int) -> string { return "Row" }
+		data_table(body, th, 13, {
+			columns = cols[:], rows = 2, cell = cell, cursor = &r.row, height = 60, style = {disabled = off},
+		})
+	}
+	bf.finish(&r.gui)
+}
+
+@(test)
+disabled_and_live_dialog_controls :: proc(t: ^testing.T) {
+	r := Disabled_Rig{gui = test_ui(t)}
+	defer bf.destroy(&r.gui)
+	defer edit.destroy(&r.text)
+	gui := &r.gui
+	edit.insert(&r.text, "fixed")
+	press_drag :: proc(gui: ^bf.UI, id: u64) {
+		b := rect_of(gui, id)
+		x, y := b.x + b.w / 2, b.y + b.h / 2
+		point(gui, .Move, x, y)
+		point(gui, .Down, x, y)
+		point(gui, .Move, x + 6, y)
+		point(gui, .Up, x + 6, y)
+	}
+	plane, hue := bf.sub(12, core.Part.Plane), bf.sub(12, core.Part.Hue)
+	for live in ([2]bool{false, true}) {
+		r.live = live
+		for target in ([?]u64{6, 7, 14, 8, plane, hue, 9, 10, 11, 13}) {
+			if live && (target == 7 || target == 14) do continue
+			r.open, r.color, r.fold, r.keys, r.row, r.hits = true, {1, 0, 0, 1}, false, {{5, 5, 0}}, -1, {}
+			disabled_build(&r)
+			press_drag(gui, target)
+			if live {
+				changed := r.hits.n > 0 || r.color != {1, 0, 0, 1} || r.fold || r.keys[0] != {5, 5, 0} || r.row != -1
+				testing.expectf(t, changed, "%v: live answered", target)
+				continue
+			}
+			type(gui, "x")
+			testing.expectf(t, bf.focused(gui) == 2 && edit.value(&r.text) == "fixed", "%v: focus/text", target)
+			unchanged := r.color == {1, 0, 0, 1} && !r.fold && r.keys[0] == {5, 5, 0} && r.row == -1
+			testing.expectf(t, unchanged && r.hits == Hits{}, "%v: disabled ignored", target)
+			for _ in 0 ..< 3 {
+				key(gui, .Tab)
+				testing.expectf(t, bf.focused(gui) == 2 || bf.focused(gui) == 5, "%v: Tab trapped", target)
+			}
+			key(gui, .Escape)
+			disabled_build(&r)
+			testing.expectf(t, !r.open, "%v: Escape closes", target)
+		}
+	}
 }

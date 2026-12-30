@@ -165,10 +165,20 @@ async_navigation_filter_and_stale_result :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(r.p.retired), 2)
 	retire_release(&r.p)
 	testing.expect_value(t, len(r.p.retired), 0)
+	// Stale-generation poll result is discarded.
+	navigate(&r.p, "/root/child")
+	r.p.active_generation -= 1
+	mock_result(&r.m, &r.p, "/root/child", {{"stale", "/root/child/stale", false, 0}})
+	land_listing(&r.m, &r.p)
+	testing.expect_value(t, len(r.p.entries), 0)
 }
 
 @(test)
 roots_and_breadcrumb_click_navigation :: proc(t: ^testing.T) {
+	parts := path_parts("/home/alice", context.temp_allocator)
+	win := path_parts("C:\\Users\\name", context.temp_allocator)
+	unc := path_parts("\\\\server\\share\\dir", context.temp_allocator)
+	testing.expect(t, len(parts) == 3 && parts[0] == "/" && win[0] == "C:\\" && unc[0] == "\\\\server\\share\\")
 	root := temp_dir(t, "bifrost-picker-crumb-*")
 	defer os.remove_all(root)
 	mid, _ := os.join_path({root, "alpha"}, context.temp_allocator)
@@ -179,10 +189,14 @@ roots_and_breadcrumb_click_navigation :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	rig_gui(t, &r)
 	open(&r.p, leaf, .Directory)
+	set_error(&r.p, "stale error")
 	rig_card(&r, 1000, 600)
 	target, _ := styled_bounds_of_value(&r.gui, "alpha")
 	testutil.click_at(&r.gui, target.x + target.w / 2, target.y + target.h / 2)
 	testing.expect_value(t, r.m.dir, mid)
+	testing.expect_value(t, len(r.p.retired_errors), 1)
+	retire_release(&r.p)
+	testing.expect_value(t, len(r.p.retired_errors), 0)
 }
 
 @(test)
@@ -196,6 +210,18 @@ card_escape_cancels :: proc(t: ^testing.T) {
 	_ = bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 1))
 	testutil.key(&r.gui, .Escape)
 	testing.expect(t, !r.p.open && r.log.called && !r.log.accepted, "card Escape closes and reports cancellation")
+	// Dialog view() dismisses on Escape and scrim click, cancelling pending listing.
+	for scrim in ([2]bool{false, true}) {
+		r.log = {}
+		open(&r.p, "/", .Directory, user = &r.log, on_result = record_result)
+		tok := r.p.token
+		rig_view(&r)
+		if scrim do testutil.click_at(&r.gui, 1, 1)
+		else do testutil.key(&r.gui, .Escape)
+		testing.expect(t, !r.p.open, "view dismissed")
+		rig_view(&r)
+		testing.expect(t, r.m.cancelled == tok && r.log.called && !r.log.accepted, "dismiss cancels request")
+	}
 }
 
 @(test)
@@ -214,6 +240,14 @@ save_requires_name_and_escape_cancels :: proc(t: ^testing.T) {
 	on_cancel(&Footer_Ctx{&r.p, r.p.generation, nil}, 0)
 	testing.expect(t, r.m.cancelled == token && !r.p.open && r.log.called && !r.log.accepted,
 		"Cancel closes and cancels pending request")
+	// Destroy cancels a pending listing.
+	dm: Mock
+	dp: Picker
+	init(&dp, 48, mock_lister(&dm))
+	open(&dp, "/busy")
+	dtok := dp.token
+	destroy(&dp)
+	testing.expect(t, dm.cancelled == dtok && dp.lister.start == nil, "destroy cancels and clears")
 }
 
 @(test)
@@ -351,6 +385,31 @@ enter_in_filename_is_ignored_while_listing_is_pending :: proc(t: ^testing.T) {
 	testutil.key(&r.gui, .Enter)
 	testing.expect(t, r.result.accepted)
 	testing.expect_value(t, r.result.path, "/root/b")
+	// open_file keeps listed path after path edit; save_file prefers edited filename.
+	name := "item.dat" if ODIN_OS == .Windows else "item:1.dat"
+	listed, _ := os.join_path({"/A", name}, context.temp_allocator)
+	for sel in ([2]int{-1, 0}) {
+		r.result = {}
+		open(&r.p, "/", .Open_File, user = &r.result, on_result = store_result)
+		edit.select_all(&r.p.path)
+		_ = edit.insert(&r.p.path, "/B")
+		set_entries(&r.p, {{name, listed, false, 0}})
+		r.p.selected = sel
+		if sel < 0 do _ = edit.insert(&r.p.filename, name)
+		testing.expect(t, choose_enabled(&r.p))
+		choose(&r.p)
+		testing.expect(t, r.result.accepted && r.result.path == listed)
+	}
+	r.result = {}
+	open(&r.p, "/tmp", .Save_File, user = &r.result, on_result = store_result)
+	save_dir := edit.value(&r.p.path)
+	old_p, _ := os.join_path({save_dir, "old.dat"}, context.temp_allocator)
+	want_p, _ := os.join_path({save_dir, "new.dat"}, context.temp_allocator)
+	set_entries(&r.p, {{"old.dat", old_p, false, 0}})
+	r.p.selected = 0
+	_ = edit.insert(&r.p.filename, "new.dat")
+	choose(&r.p)
+	testing.expect(t, r.result.accepted && r.result.path == want_p)
 }
 
 @(test)
@@ -373,6 +432,9 @@ stale_row_activation_after_card_frame :: proc(t: ^testing.T) {
 	r.p.pending = false
 	row_activate(&current, 0)
 	testing.expect_value(t, r.m.dir, "/root/sub")
+	starts := r.m.next
+	row_activate(&current, 0)
+	testing.expect(t, r.m.dir == "/root/sub" && r.m.next == starts, "double-click activates folder once")
 }
 
 @(test)

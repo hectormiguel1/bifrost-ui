@@ -29,6 +29,7 @@ tab_keys_move_focus_and_selection :: proc(t: ^testing.T) {
 	}) {
 		build(&gui, th, &selected, c.vertical)
 		key(&gui, c.k, ctrl = c.ctrl)
-		testing.expectf(t, selected == c.want, "%v: %v, want %v", c.k, selected, c.want)
+		want_focus := bf.sub(10, core.Part.Item, u64(c.want))
+		testing.expectf(t, selected == c.want && bf.focused(&gui) == want_focus, "%v: %v vs %v", c.k, selected, c.want)
 	}
 }

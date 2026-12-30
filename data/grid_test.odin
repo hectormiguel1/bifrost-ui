@@ -59,6 +59,14 @@ data_grid_resize_keeps_drag_state_across_frames :: proc(t: ^testing.T) {
 	testutil.point(&r.gui, .Move, left.x - 500, y)
 	testutil.point(&r.gui, .Up, left.x - 500, y)
 	testing.expect_value(t, r.widths[0], f32(32))
+	first := grid_field(400, 0)
+	testutil.click(&r.gui, first)
+	testutil.key(&r.gui, .Escape)
+	testing.expect_value(t, bf.focused(&r.gui), u64(0))
+	testutil.key(&r.gui, .Tab)
+	testing.expect(t, bf.focused(&r.gui) == 400 && r.selection == Grid_Cell{0, 0})
+	testutil.key(&r.gui, .Tab)
+	testing.expect(t, bf.focused(&r.gui) == first && r.selection == Grid_Cell{0, 0})
 }
 
 @(test)
@@ -274,6 +282,17 @@ data_grid_projection_replacement_cancels_stale_focus_and_armed_row :: proc(t: ^t
 	testing.expect_value(t, rows_state.armed, -1)
 	testutil.type(&r.gui, "z")
 	testing.expect_value(t, edit.value(&r.edits[99][0]), "")
+	r.keyed, r.projection, r.rows = false, 0, 3
+	grid_proj_build(&r, id)
+	pos_field := grid_field(id, 0)
+	testutil.click(&r.gui, pos_field)
+	testutil.type(&r.gui, "p")
+	testing.expect_value(t, edit.value(&r.edits[0][0]), "p")
+	r.projection = 2
+	grid_proj_build(&r, id)
+	testing.expect(t, bf.focused(&r.gui) != pos_field)
+	testutil.type(&r.gui, "wrong")
+	testing.expect_value(t, edit.value(&r.edits[0][0]), "p")
 }
 
 @(private = "file") Tree_Table_Rig :: struct {
@@ -319,6 +338,38 @@ tree_table_builds_visible_hierarchy_in_columns_and_expands :: proc(t: ^testing.T
 	testing.expect(t, r.seen[1] > 0 && r.seen[3] > 0, "open children build")
 	testing.expect(t, r.seen[2] == 0, "a collapsed grandchild stays hidden")
 	testing.expect_value(t, testutil.shown(&r.gui, "Grand"), 0)
+	for s in ([]struct {
+		k: input.Key,
+		cursor: int,
+		open1: bool,
+	}{
+		{.Down, 1, false}, {.Right, 1, true}, {.Right, 2, true}, {.Left, 1, true}, {.Left, 1, false}, {.Enter, 1, true},
+	}) {
+		testutil.key(&r.gui, s.k)
+		tree_table_build(&r)
+		testing.expect(t, r.cursor == s.cursor && r.open[1] == s.open1)
+	}
+	om_nodes := [3]Tree_Node{{label = "A"}, {label = "B", depth = 1}, {label = "C"}}
+	om_cursor := -1
+	tree_table(test_page(&r.gui), core.dark_theme(), 521, om_nodes[:], nil, &om_cursor, 140)
+	bf.finish(&r.gui)
+	testing.expect_value(t, testutil.shown(&r.gui, "B"), 0)
+	om_list := testutil.rect_of(&r.gui, 521)
+	testutil.click_at(&r.gui, om_list.x + 16, om_list.y + 14)
+	tree_table(test_page(&r.gui), core.dark_theme(), 521, om_nodes[:], nil, &om_cursor, 140)
+	bf.finish(&r.gui)
+	st := bf.kept(&r.gui, 521, Tree_State)
+	testing.expect(t, testutil.shown(&r.gui, "B") == 1 && st != nil && st.open[0] && om_cursor == 0)
+	fb_nodes := [2]Tree_Node{{label = "Alpha"}, {label = "Beta"}}
+	fb_other := false
+	tree_table(test_page(&r.gui), core.dark_theme(), 540, fb_nodes[:], nil, height = 80,
+		cell = proc(user: rawptr, node, col: int) -> string {
+			if col != 0 do (cast(^bool)user)^ = true
+			return "Custom" if node == 0 else ""
+		}, user = &fb_other)
+	bf.finish(&r.gui)
+	testing.expect(t, !fb_other && testutil.shown(&r.gui, "Custom") == 1 && testutil.shown(&r.gui, "Beta") == 1)
+	testing.expect_value(t, testutil.shown(&r.gui, "Alpha"), 0)
 }
 
 @(test)

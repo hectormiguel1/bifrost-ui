@@ -5,6 +5,7 @@ import "bifrost:input"
 import "core:math"
 import "core:testing"
 import "controls"
+import "core"
 
 // One slider 200 wide at the top left, so x / 200 is the value, and a range slider under it.
 @(private = "file")
@@ -263,6 +264,31 @@ drag_cancel_that_invalidates_cannot_eat_a_valid_release :: proc(t: ^testing.T) {
 	gui.state.pressed = 0
 	point(gui, .Up, 160, 10)
 	testing.expect(t, r.commits == 1 && r.cancels == 1 && r.v == 0.5)
+	Tr_Rig :: struct {
+		gui: bf.UI,
+		actions: int,
+		last: Transport_Action,
+	}
+	tr := Tr_Rig{gui = test_ui(t)}
+	defer bf.destroy(&tr.gui)
+	track := bf.sub(2, core.Part.Item, u64(Transport_Part.Track))
+	for k in ([]input.Key{.Space, .Right}) {
+		tr.actions = 0
+		transport_track(test_page(&tr.gui, 400, 300), dark_theme(), 2, {user = &tr, on = proc(user: rawptr,
+			action: Transport_Action, _: f64) {
+			x := cast(^Tr_Rig)user
+			x.actions += 1
+			x.last = action
+		}}, {width = 200})
+		bf.finish(&tr.gui)
+		y := rect_of(&tr.gui, track).y + 10
+		point(&tr.gui, .Move, 100, y)
+		point(&tr.gui, .Down, 100, y)
+		tr.gui.state.pressed = 0
+		key(&tr.gui, k)
+		testing.expectf(t, tr.actions == 2 && tr.last == .Seek_Cancel, "%v: %v, %v", k, tr.actions, tr.last)
+		point(&tr.gui, .Up, 300, 250)
+	}
 }
 
 @(test)

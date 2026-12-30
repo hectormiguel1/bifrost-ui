@@ -48,34 +48,21 @@ binding_two_stages_route_to_own_indices :: proc(t: ^testing.T) {
 @(test)
 binding_stale_lease_rejected :: proc(t: ^testing.T) {
 	host_images := [2]vk.DescriptorImageInfo{binding_image(31, 32), binding_image(33, 34)}
-	r: desktop.Render
-	r.images = host_images[:]
+	r := desktop.Render{images = host_images[:]}
 	before := host_images
-
-	current: u64 = 5
-	s: Stage
-	s.bind_view, s.bind_preview = 1, 2
-	s.bind_generation, s.bind_current = current, &current
-
-	fresh := binding_image(35, 36)
+	current := u64(5)
+	s := Stage{bind_view = 1, bind_preview = 2, bind_generation = current, bind_current = &current}
+	fresh, stale := binding_image(35, 36), binding_image(37, 38)
 	testing.expect_value(t, publish(&s, &r, .View, fresh), vk.Result.SUCCESS)
 	testing.expect_value(t, r.images[0], fresh)
-
 	current = 6 // host reassigned the generation; the stage lease is stale
-	testing.expect_value(
-		t,
-		render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA),
-		vk.Result.ERROR_INITIALIZATION_FAILED,
-	)
-	stale := binding_image(37, 38)
-	testing.expect_value(t, publish(&s, &r, .View, stale), vk.Result.ERROR_INITIALIZATION_FAILED)
-	testing.expect_value(t, publish(&s, &r, .Preview, stale), vk.Result.ERROR_INITIALIZATION_FAILED)
-	testing.expect_value(t, r.images[0], fresh)
-	testing.expect_value(t, r.images[1], before[1])
-
-	s.bind_generation = 0 // a zero lease never publishes, even when it matches
-	current = 0
-	testing.expect_value(t, publish(&s, &r, .View, stale), vk.Result.ERROR_INITIALIZATION_FAILED)
+	fail := vk.Result.ERROR_INITIALIZATION_FAILED
+	testing.expect_value(t, render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA), fail)
+	testing.expect_value(t, publish(&s, &r, .View, stale), fail)
+	testing.expect_value(t, publish(&s, &r, .Preview, stale), fail)
+	testing.expect(t, r.images[0] == fresh && r.images[1] == before[1])
+	s.bind_generation, current = 0, 0
+	testing.expect_value(t, publish(&s, &r, .View, stale), fail)
 	testing.expect_value(t, r.images[0], fresh)
 }
 
@@ -83,14 +70,10 @@ binding_stale_lease_rejected :: proc(t: ^testing.T) {
 @(test)
 binding_invalid_indices_rejected :: proc(t: ^testing.T) {
 	host_images := [2]vk.DescriptorImageInfo{binding_image(41, 42), binding_image(43, 44)}
-	r: desktop.Render
-	r.images = host_images[:]
-	next := binding_image(45, 46)
-
-	current: u64 = 1
-	s: Stage
-	s.bind_generation, s.bind_current = current, &current
-
+	r := desktop.Render{images = host_images[:]}
+	next, current := binding_image(45, 46), u64(1)
+	s := Stage{bind_generation = current, bind_current = &current}
+	fail := vk.Result.ERROR_INITIALIZATION_FAILED
 	for c in ([]struct {
 		indices:    [2]u32,
 		slot:       Slot,
@@ -100,19 +83,10 @@ binding_invalid_indices_rejected :: proc(t: ^testing.T) {
 		{{1, 1}, .Preview, false}, {{1, 9}, .Preview, true},
 	}) {
 		s.bind_view, s.bind_preview = c.indices[0], c.indices[1]
-		if c.render_bad {
-			testing.expect_value(
-				t,
-				render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA),
-				vk.Result.ERROR_INITIALIZATION_FAILED,
-			)
-		}
-		testing.expect_value(t, publish(&s, &r, c.slot, next), vk.Result.ERROR_INITIALIZATION_FAILED)
+		if c.render_bad do testing.expect_value(t, render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA), fail)
+		testing.expect_value(t, publish(&s, &r, c.slot, next), fail)
 	}
-
-	testing.expect_value(t, len(r.images), 2)
-	testing.expect_value(t, r.images[0], host_images[0])
-	testing.expect_value(t, r.images[1], host_images[1])
+	testing.expect(t, len(r.images) == 2 && r.images[0] == host_images[0] && r.images[1] == host_images[1])
 }
 
 // Closing a bound stage leaves the host slice in place. The host retires both
@@ -120,18 +94,10 @@ binding_invalid_indices_rejected :: proc(t: ^testing.T) {
 @(test)
 binding_close_preserves_host_slice :: proc(t: ^testing.T) {
 	host_images := [2]vk.DescriptorImageInfo{binding_image(51, 52), binding_image(53, 54)}
-	r: desktop.Render
-	r.images = host_images[:]
-
-	current: u64 = 3
-	s: Stage
-	s.bind_view, s.bind_preview = 1, 2
-	s.bind_generation, s.bind_current = current, &current
-
+	r := desktop.Render{images = host_images[:]}
+	current := u64(3)
+	s := Stage{bind_view = 1, bind_preview = 2, bind_generation = current, bind_current = &current}
 	close(&r, &s)
-	testing.expect_value(t, len(r.images), 2)
-	testing.expect_value(t, r.images[0], host_images[0])
-	testing.expect_value(t, r.images[1], host_images[1])
-	testing.expect(t, s.bind_current == &current)
-	testing.expect_value(t, s.bind_generation, u64(3))
+	testing.expect(t, len(r.images) == 2 && r.images[0] == host_images[0] && r.images[1] == host_images[1])
+	testing.expect(t, s.bind_current == &current && s.bind_generation == 3)
 }

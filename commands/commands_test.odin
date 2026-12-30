@@ -129,18 +129,19 @@ commands_match_scopes_and_lookup_by_id :: proc(t: ^testing.T) {
 }
 
 @(test)
-commands_invoke_respects_enabled_and_checked :: proc(t: ^testing.T) {
+commands_invoke_and_option :: proc(t: ^testing.T) {
 	state := Test_State{}
 	bold := bold_action(&state)
-	testing.expect(t, !commands_invoke(&bold), "invoke should return false when disabled")
-	testing.expect(t, state.calls == 0, "action should not be invoked when disabled")
-	testing.expect(t, !bold.checked(bold.user), "bold should start unchecked")
+	bold.description, bold.category = "Make text bold", "Edit"
+	testing.expect(t, !commands_invoke(&bold) && state.calls == 0 && !bold.checked(bold.user))
 	state.selection = true
-	testing.expect(t, commands_invoke(&bold), "invoke should return true when enabled")
-	testing.expect(t, state.calls == 1 && state.invoked[0] == "edit.bold", "correct action invoked")
-	testing.expect(t, bold.checked(bold.user), "bold should be checked after invoke")
+	testing.expect(t, commands_invoke(&bold) && state.calls == 1 && state.invoked[0] == "edit.bold")
+	testing.expect(t, bold.checked(bold.user))
+	opt := action_to_option(&bold, nil)
+	testing.expect(t, opt.label == "Bold" && opt.description == "Make text bold" && opt.category == "Edit")
+	testing.expect(t, opt.checked && !opt.disabled)
 	commands_invoke(&bold)
-	testing.expect(t, !bold.checked(bold.user), "bold should toggle back unchecked")
+	testing.expect(t, !bold.checked(bold.user))
 }
 
 @(test)
@@ -166,21 +167,6 @@ commands_shortcut_text_and_record :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, shortcut_record(.S, MOD_CTRL | MOD_SHIFT), Shortcut{.S, MOD_CTRL | MOD_SHIFT})
 	testing.expect_value(t, shortcut_record(.Escape, MOD_NONE), Shortcut{})
-}
-
-@(test)
-commands_action_to_option :: proc(t: ^testing.T) {
-	state := Test_State{is_bold = true, selection = true}
-	bold := Action{
-		id = "edit.bold", label = "Bold", description = "Make text bold", category = "Edit",
-		enabled = test_bold_enabled, checked = test_bold_checked, user = &state,
-	}
-	opt := action_to_option(&bold, nil)
-	testing.expect(t, opt.label == "Bold", "option label should match action")
-	testing.expect(t, opt.description == "Make text bold", "option description should match")
-	testing.expect(t, opt.category == "Edit", "option category should match")
-	testing.expect(t, opt.checked, "option checked should reflect state")
-	testing.expect(t, !opt.disabled, "option should be enabled")
 }
 
 @(test)
@@ -253,31 +239,23 @@ commands_menu_bar_draws_labels_opens_and_dispatches :: proc(t: ^testing.T) {
 	for _ in 0 ..< 4 do testing.expect(t, menu_frame(&gui, th, &save, &bold, &ping) > 0, "menu_bar should draw quads")
 	for lbl in ([]string{"File", "Edit", "Other"}) do testing.expect_value(t, testutil.shown(&gui, lbl), 1)
 	testing.expect(t, !testutil.has(&gui, bf.sub(edit_popup, core.Part.Panel)), "edit popup should start closed")
-	testutil.click(&gui, edit_id)
-	testing.expect(t, menu_frame(&gui, th, &save, &bold, &ping) > 0, "open menu_bar should draw quads")
-	testing.expect(t, testutil.has(&gui, bf.sub(edit_popup, core.Part.Panel)), "edit popup should open on click")
-	testing.expect_value(t, testutil.shown(&gui, "Bold"), 1)
-	testing.expect_value(t, testutil.shown(&gui, "Ctrl+B"), 1)
+	open_menu :: proc(t: ^testing.T, gui: ^bf.UI, th: core.Theme, s, b, p: ^Action, btn, popup: u64, lbl, sc: string) {
+		testutil.click(gui, btn)
+		testing.expect(t, menu_frame(gui, th, s, b, p) > 0)
+		testing.expect(t, testutil.has(gui, bf.sub(popup, core.Part.Panel)) && testutil.shown(gui, lbl) == 1)
+		if sc != "" do testing.expect_value(t, testutil.shown(gui, sc), 1)
+	}
+	open_menu(t, &gui, th, &save, &bold, &ping, edit_id, edit_popup, "Bold", "Ctrl+B")
 	click_first_row(&gui, th, edit_popup)
-	testing.expect(t, state.is_bold, "clicking menu item should invoke bold")
-	testing.expect(t, state.calls == 1 && state.invoked[0] == "edit.bold", "bold invoked once")
+	testing.expect(t, state.is_bold && state.calls == 1 && state.invoked[0] == "edit.bold")
 	menu_frame(&gui, th, &save, &bold, &ping)
-	testing.expect(t, !testutil.has(&gui, bf.sub(edit_popup, core.Part.Panel)), "edit popup should close after pick")
-	testing.expect_value(t, testutil.shown(&gui, "Edit"), 1)
-	testutil.click(&gui, other_id)
-	menu_frame(&gui, th, &save, &bold, &ping)
-	testing.expect(t, testutil.has(&gui, bf.sub(other_popup, core.Part.Panel)), "other popup should open on click")
-	testing.expect_value(t, testutil.shown(&gui, "Ping"), 1)
+	testing.expect(t, !testutil.has(&gui, bf.sub(edit_popup, core.Part.Panel)) && testutil.shown(&gui, "Edit") == 1)
+	open_menu(t, &gui, th, &save, &bold, &ping, other_id, other_popup, "Ping", "")
 	click_first_row(&gui, th, other_popup)
-	testing.expect_value(t, state.value, i32(1))
-	testing.expect(t, state.calls == 2 && state.invoked[1] == "value.increment", "ping invoked second")
+	testing.expect(t, state.value == 1 && state.calls == 2 && state.invoked[1] == "value.increment")
 	menu_frame(&gui, th, &save, &bold, &ping)
 	testing.expect_value(t, testutil.shown(&gui, "File"), 1)
-	testutil.click(&gui, file_id)
-	menu_frame(&gui, th, &save, &bold, &ping)
-	testing.expect(t, testutil.has(&gui, bf.sub(bf.sub(file_id, core.Part.Menu), core.Part.Panel)), "file popup")
-	testing.expect_value(t, testutil.shown(&gui, "Save"), 1)
-	testing.expect_value(t, testutil.shown(&gui, "Ctrl+S"), 1)
+	open_menu(t, &gui, th, &save, &bold, &ping, file_id, bf.sub(file_id, core.Part.Menu), "Save", "Ctrl+S")
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Escape})
 	menu_frame(&gui, th, &save, &bold, &ping)
 	testutil.click(&gui, edit_id)
@@ -314,13 +292,14 @@ commands_shortcut_recorder_ignores_unknown_and_handles_tab :: proc(t: ^testing.T
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	th, sc, log, bubbled := core.dark_theme(), Shortcut{.B, MOD_CTRL}, Test_State{}, 0
-	recorder_frame(&gui, th, &sc, &log, &bubbled)
-	testutil.click(&gui, REC_ID)
-	recorder_frame(&gui, th, &sc, &log, &bubbled)
+	arm :: proc(gui: ^bf.UI, th: core.Theme, sc: ^Shortcut, log: ^Test_State, bubbled: ^int) {
+		recorder_frame(gui, th, sc, log, bubbled)
+		testutil.click(gui, REC_ID)
+		recorder_frame(gui, th, sc, log, bubbled)
+	}
+	arm(&gui, th, &sc, &log, &bubbled)
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Unknown, ctrl = true})
-	testing.expect_value(t, bubbled, 0)
-	testing.expect_value(t, sc, Shortcut{.B, MOD_CTRL})
-	testing.expect_value(t, log.records, 0)
+	testing.expect(t, bubbled == 0 && sc == {.B, MOD_CTRL} && log.records == 0)
 	recorder_frame(&gui, th, &sc, &log, &bubbled)
 	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 1)
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
@@ -328,24 +307,17 @@ commands_shortcut_recorder_ignores_unknown_and_handles_tab :: proc(t: ^testing.T
 	testing.expect_value(t, gui.state.focused, REC_ID)
 	recorder_frame(&gui, th, &sc, &log, &bubbled)
 	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
-	testing.expect_value(t, gui.state.focused, REC_OTHER_ID)
-	testing.expect_value(t, log.records, 1)
-	testutil.click(&gui, REC_ID)
-	recorder_frame(&gui, th, &sc, &log, &bubbled)
-	testutil.click(&gui, REC_OTHER_ID)
-	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
-	testing.expect_value(t, gui.state.focused, REC_ID)
-	testing.expect_value(t, sc, Shortcut{.Tab, MOD_NONE})
-	testing.expect_value(t, log.records, 1)
-	testutil.click(&gui, REC_ID)
-	recorder_frame(&gui, th, &sc, &log, &bubbled)
-	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 1)
-	testutil.click(&gui, REC_OTHER_ID)
-	recorder_frame(&gui, th, &sc, &log, &bubbled)
-	testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 0)
-	bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
-	testing.expect_value(t, gui.state.focused, REC_ID)
-	testing.expect_value(t, log.records, 1)
+	testing.expect(t, gui.state.focused == REC_OTHER_ID && log.records == 1)
+	for rebuild in ([2]bool{false, true}) {
+		arm(&gui, th, &sc, &log, &bubbled)
+		testutil.click(&gui, REC_OTHER_ID)
+		if rebuild {
+			recorder_frame(&gui, th, &sc, &log, &bubbled)
+			testing.expect_value(t, testutil.shown(&gui, "Press a shortcut…"), 0)
+		}
+		bf.dispatch(&gui, {kind = .Key_Down, key = .Tab})
+		testing.expect(t, gui.state.focused == REC_ID && sc == {.Tab, MOD_NONE} && log.records == 1)
+	}
 }
 
 @(test)

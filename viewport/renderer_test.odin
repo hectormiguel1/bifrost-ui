@@ -451,7 +451,6 @@ renderer_rejections_and_faults :: proc(t: ^testing.T) {
 	for bc in bad_calls {
 		testing.expect_value(t, render(bc.c, bc.r, bc.t, ident, bc.d), vk.Result.ERROR_INITIALIZATION_FAILED)
 	}
-
 	verts, indices := test_quad(0.5, {255, 255, 255, 255})
 	quad, empty: Mesh
 	defer destroy_mesh(&g.c, &quad)
@@ -497,7 +496,6 @@ renderer_scene_cases :: proc(t: ^testing.T) {
 		for i in 0 ..< 16 * 16 do testing.expect_value(t, test_pixel(rig.out, 16, i % 16, i / 16), want)
 		testing.expect(t, slice.equal(rig.out, portrait_buf))
 	}
-
 	Scene_Kind :: enum {
 		Quadrant, Lit_Tri, Flip_Off, Flip_On, Depth_NF, Depth_FN, Close_NF, Close_FN, Frame_1, Frame_Tiny, Frame_Huge,
 		Resize, Clamp_Draw, Clamp_Nil, Alpha_Excl, Alpha_Incl, VAlpha_Test, VAlpha_Blend, Opaque_Occ,
@@ -719,15 +717,12 @@ renderer_portrait_and_specular :: proc(t: ^testing.T) {
 		lin := test_portrait_linear(q.eff, test_pixel_view(q.px, q.py), center, {1, 1, 1})
 		test_expect_portrait(t, test_pixel(rig.out, 64, q.px, q.py), lin, "quad")
 	}
-
-	// sRGB mid-grey texel round trip and camera orbit.
 	rig_clear_assets(&rig)
 	gtex, _ := rig_tex_solid(t, &rig, {128, 128, 128, 255})
 	km, _ := rig_plane(t, &rig, {-1, 1, -1, 1}, n = key)
 	if !rig_render(t, &rig, []Draw{{mesh = km, texture = gtex}}, vp = vp, look = .Portrait) do return
 	alb := linalg.vector3_srgb_to_linear([3]f32{128.0 / 255, 128.0 / 255, 128.0 / 255})
 	test_expect_portrait(t, test_pixel(rig.out, 64, 32, 32), test_portrait_linear(key, center, center, alb), "srgb")
-
 	for yaw in ([2]f32{0, math.PI / 2}) {
 		rig_clear_assets(&rig)
 		cam := DEFAULT_CAMERA
@@ -737,8 +732,6 @@ renderer_portrait_and_specular :: proc(t: ^testing.T) {
 		if !rig_render(t, &rig, []Draw{{mesh = om}}, vp = view_projection(cam, 1), look = .Portrait) do return
 		test_expect_portrait(t, test_pixel(rig.out, 64, 32, 32), test_portrait_linear(view, view, view, {1, 1, 1}), "orbit")
 	}
-
-	// Pitch limit has no horizontal lighting flip.
 	rig_clear_assets(&rig)
 	along, diag := linalg.normalize([3]f32{1, -1, 0}), linalg.normalize([3]f32{1, 1, 0})
 	pm, _ := rig_plane(t, &rig, {-4, 4, -4, 4}, rx = along, uy = center, n = diag)
@@ -749,8 +742,6 @@ renderer_portrait_and_specular :: proc(t: ^testing.T) {
 		a, b := test_pixel(rig.out, 64, x, 32), test_pixel(rig.out, 64, x + 1, 32)
 		for ch in 0 ..< 3 do testing.expectf(t, abs(int(a[ch]) - int(b[ch])) <= 6, "pitch jump at %d ch %d", x, ch)
 	}
-
-	// Zero normal on both windings: Portrait falls back to v (also with specular); Basic outputs ambient ~64.
 	v := test_pixel_view(32, 32)
 	for flip in ([2]bool{false, true}) {
 		rig_clear_assets(&rig)
@@ -766,8 +757,6 @@ renderer_portrait_and_specular :: proc(t: ^testing.T) {
 		bpx := test_pixel(rig.out, 64, 32, 32)
 		for ch in 0 ..< 3 do testing.expect(t, abs(int(bpx[ch]) - 64) <= 1)
 	}
-
-	// Specular off and Basic identity, plus specular on match against golden model.
 	rig_clear_assets(&rig)
 	h := linalg.normalize(key + v)
 	sm, _ := rig_plane(t, &rig, {-1, 1, -1, 1}, n = h)
@@ -790,8 +779,6 @@ renderer_portrait_and_specular :: proc(t: ^testing.T) {
 	defer delete(b0)
 	if !rig_render(t, &rig, []Draw{spec_d}, vp = vp, look = .Basic) do return
 	testing.expect(t, slice.equal(b0, rig.out))
-
-	// Colored albedo hue preservation and key-facing gate (-key normal has no lobe).
 	ctex, _ := rig_tex_solid(t, &rig, {200, 80, 40, 255})
 	if !rig_render(t, &rig, []Draw{{mesh = sm, texture = ctex}}, vp = vp, look = .Portrait) do return
 	c_off := test_pixel(rig.out, 64, 32, 32)
@@ -806,8 +793,6 @@ renderer_portrait_and_specular :: proc(t: ^testing.T) {
 	ad := Draw{mesh = away, specular = {1, 1, 1}, shininess = 4}
 	if !rig_render(t, &rig, []Draw{ad}, vp = vp, look = .Portrait) do return
 	testing.expect(t, slice.equal(away_off, rig.out))
-
-	// Shininess lobe width (4 vs 128) and per-draw specular tint in one multi-draw call.
 	rig_clear_assets(&rig)
 	v_l, v_r := test_pixel_view(16, 32), test_pixel_view(48, 32)
 	n_l, h_r := linalg.normalize(key + v_l), linalg.normalize(key + v_r)

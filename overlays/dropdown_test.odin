@@ -448,6 +448,23 @@ command_palette_fuzzy_ranks_maps_selection_and_restores_focus :: proc(t: ^testin
 	items[0].label = "Closed Data"
 	build_p(&gui, &open, items, &picked)
 	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 1 && p.ranked[0].index == 1)
+	items[0].description = "gma desc"
+	key_before = p.fuzzy_key
+	build_p(&gui, &open, items, &picked)
+	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 2)
+	items[0].category = "gma cat"
+	key_before = p.fuzzy_key
+	build_p(&gui, &open, items, &picked)
+	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 2)
+	items[0], items[1] = items[1], items[0]
+	first_before := p.ranked[0].index
+	key_before = p.fuzzy_key
+	build_p(&gui, &open, items, &picked)
+	testing.expect(t, p.fuzzy_key != key_before && p.ranked[0].index == 1 - first_before)
+	items[1].separator = true
+	key_before = p.fuzzy_key
+	build_p(&gui, &open, items, &picked)
+	testing.expect(t, p.fuzzy_key != key_before && len(p.ranked) == 1)
 }
 
 @(test)

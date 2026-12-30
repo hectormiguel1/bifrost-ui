@@ -103,6 +103,13 @@ data_table_builds_rows_in_view_under_fixed_headers :: proc(t: ^testing.T) {
 	table_build(&r)
 	slot, head := testutil.rect_of(gui, 101), testutil.rect_of(gui, bf.sub(1, core.Part.Head, 1))
 	testing.expect(t, slot.x == head.x && slot.w == 80 && slot.y > head.y + head.h && r.list.y > slot.y + slot.h)
+	r.t.rows, r.t.empty = 0, "No files"
+	table_build(&r)
+	testing.expect(t, !testutil.has(gui, 1) && testutil.has(gui, 101))
+	r.t = {rows = 50, cursor = &r.cursor}
+	table_build(&r)
+	table_build(&r)
+	testing.expect_value(t, r.list.h, 480 - 28 - 1)
 }
 
 @(test)

@@ -106,45 +106,39 @@ tag_enter :: proc(gui: ^bf.UI, th: core.Theme, log: ^Form_Log, word: string, tag
 }
 
 @(test)
-validated_field_shows_validation_messages :: proc(t: ^testing.T) {
+validated_field_shows_messages_and_danger_tone :: proc(t: ^testing.T) {
 	gui, th := form_open(t)
 	defer bf.destroy(&gui)
 	editor: edit.Edit
 	defer edit.destroy(&editor)
 	validator := Validator{check = required_min_valid}
 	v := frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, !v.valid && v.message == "Required", "empty value is required")
-	testing.expect(t, shown(&gui, "Required") == 1, "message is drawn as the hint")
+	testing.expect(t, !v.valid && v.message == "Required" && shown(&gui, "Required") == 1)
 	click(&gui, 1)
-	type(&gui, "ab")
-	v = frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, v.message == "Minimum 3 characters", "short value")
-	type(&gui, "c")
-	v = frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, v.message == "Must contain 'valid'", "missing word")
-	testing.expect(t, shown(&gui, "Must contain 'valid'") == 1, "the new message replaces the old")
-	key(&gui, .A, ctrl = true)
-	type(&gui, "valid")
-	v = frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, v.valid && v.message == "", "valid value clears the message")
-	testing.expect(t, shown(&gui, "Required") == 0, "no stale hint")
-}
-
-@(test)
-validated_field_uses_danger_tone_when_invalid :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-	editor: edit.Edit
-	defer edit.destroy(&editor)
+	for s in ([]struct {
+		all: bool,
+		txt, msg: string,
+		ok: bool,
+	}{
+		{false, "ab", "Minimum 3 characters", false},
+		{false, "c", "Must contain 'valid'", false},
+		{true, "valid", "", true},
+	}) {
+		if s.all do key(&gui, .A, ctrl = true)
+		type(&gui, s.txt)
+		v = frame_validated(&gui, th, &editor, validator)
+		testing.expect(t, v.valid == s.ok && v.message == s.msg)
+		if !s.ok do testing.expect(t, shown(&gui, s.msg) == 1)
+	}
+	testing.expect(t, shown(&gui, "Required") == 0)
 	failing := Validator{check = proc(_: string) -> Validation { return {valid = false, message = "Always fails"} }}
-	v := frame_validated(&gui, th, &editor, failing)
-	testing.expect(t, !v.valid, "validator fails")
-	testing.expect(t, shown(&gui, "Always fails") == 1, "failure hint is drawn")
-	testing.expect(t, frame_validated(&gui, th, &editor, Validator{}).valid, "nil check is valid")
+	v = frame_validated(&gui, th, &editor, failing)
+	testing.expect(t, !v.valid && shown(&gui, "Always fails") == 1)
+	testing.expect(t, frame_validated(&gui, th, &editor, Validator{}).valid)
 }
 
 @(test)
-autocomplete_field_filters_and_selects :: proc(t: ^testing.T) {
+autocomplete_field_filters_picks_and_escapes :: proc(t: ^testing.T) {
 	gui, th := form_open(t)
 	defer bf.destroy(&gui)
 	r := Ac_Rig{options = []string{"apple", "apricot", "banana", "blueberry"}}
@@ -153,49 +147,27 @@ autocomplete_field_filters_and_selects :: proc(t: ^testing.T) {
 	click(&gui, 1)
 	type(&gui, "ap")
 	ac_build(&gui, th, &r)
-	testing.expect(t, shown(&gui, "apple") == 1 && shown(&gui, "apricot") == 1, "matches are listed")
-	testing.expect(t, shown(&gui, "banana") == 0, "non-matches are filtered out")
+	testing.expect(t, shown(&gui, "apple") == 1 && shown(&gui, "apricot") == 1 && shown(&gui, "banana") == 0)
 	for k in ([]input.Key{.Down, .Enter}) {
 		key(&gui, k)
 		ac_build(&gui, th, &r)
 	}
-	testing.expect(t, r.picks.n == 1, "on_pick fires once for Enter")
-	testing.expect(t, r.picks.last == "apple" || r.picks.last == "apricot", "picked is a filtered option")
-	testing.expect(t, edit.value(&r.editor) == r.picks.last, "the pick is written into the field")
-	testing.expect(t, shown(&gui, "banana") == 0, "the list closes after a pick")
-}
-
-@(test)
-autocomplete_field_click_picks_option :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-	r := Ac_Rig{options = []string{"apple", "banana", "blueberry"}}
-	defer edit.destroy(&r.editor)
-	ac_build(&gui, th, &r)
-	click(&gui, 1)
+	picked := r.picks.last
+	testing.expect(t, r.picks.n == 1 && (picked == "apple" || picked == "apricot"))
+	testing.expect(t, edit.value(&r.editor) == picked && shown(&gui, "banana") == 0)
+	key(&gui, .A, ctrl = true)
 	type(&gui, "b")
 	ac_build(&gui, th, &r)
-	testing.expect(t, click_text(&gui, "blueberry"), "blueberry is listed")
+	testing.expect(t, click_text(&gui, "blueberry"))
 	ac_build(&gui, th, &r)
-	testing.expect(t, r.picks.n == 1 && r.picks.last == "blueberry", "click reports the option")
-	testing.expect(t, edit.value(&r.editor) == "blueberry", "click writes the option into the field")
-}
-
-@(test)
-autocomplete_field_closes_on_escape :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-	r := Ac_Rig{options = []string{"one", "two", "three"}}
-	defer edit.destroy(&r.editor)
+	testing.expect(t, r.picks.n == 2 && r.picks.last == "blueberry" && edit.value(&r.editor) == "blueberry")
+	key(&gui, .A, ctrl = true)
+	type(&gui, "a")
 	ac_build(&gui, th, &r)
-	click(&gui, 1)
-	type(&gui, "t")
-	ac_build(&gui, th, &r)
-	testing.expect(t, shown(&gui, "three") == 1, "list is open")
+	testing.expect(t, shown(&gui, "apple") == 1)
 	key(&gui, .Escape)
 	ac_build(&gui, th, &r)
-	testing.expect(t, shown(&gui, "three") == 0, "escape closes the list")
-	testing.expect(t, edit.value(&r.editor) == "t", "escape keeps the text")
+	testing.expect(t, shown(&gui, "apple") == 0 && edit.value(&r.editor) == "a")
 }
 
 @(test)
@@ -226,42 +198,28 @@ tag_input_field_adds_removes_and_closes_chips :: proc(t: ^testing.T) {
 }
 
 @(test)
-multi_select_field_keyboard_toggles :: proc(t: ^testing.T) {
+multi_select_field_keyboard_and_click_toggles :: proc(t: ^testing.T) {
 	gui, th := form_open(t)
 	defer bf.destroy(&gui)
 	picks: Form_Log
 	o := Multi_Select{options = []string{"First", "Second", "Third"}}
 	item := bf.sub(1, core.Part.Item, 0)
 	multi_select_build(&gui, th, &picks, o)
-	testing.expect(t, shown(&gui, "Select items") == 1, "nothing selected yet")
+	testing.expect(t, shown(&gui, "Select items") == 1)
 	multi_click(&gui, th, &picks, o, 1)
-	testing.expect(t, has(&gui, item), "list is open")
+	testing.expect(t, has(&gui, item))
 	multi_key(&gui, th, &picks, o, .Escape)
-	testing.expect(t, !has(&gui, item), "escape closes the list")
+	testing.expect(t, !has(&gui, item))
 	bf.focus(&gui, 1)
 	multi_key(&gui, th, &picks, o, .Space)
-	testing.expect(t, has(&gui, item), "space opens the list")
+	testing.expect(t, has(&gui, item))
 	key(&gui, .Down)
 	multi_key(&gui, th, &picks, o, .Space)
-	testing.expect(t, picks.n == 1 && picks.idx == 1, "space toggles the cursor's option")
-	testing.expect(t, shown(&gui, "1 selected") == 1, "trigger counts the selection")
-}
-
-@(test)
-multi_select_field_click_toggles_rows :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-	picks: Form_Log
-	o := Multi_Select{options = []string{"Alpha", "Beta", "Gamma"}}
-	multi_select_build(&gui, th, &picks, o)
-	for id in ([]u64{1, bf.sub(1, core.Part.Item, 0), bf.sub(1, core.Part.Item, 2)}) {
-		multi_click(&gui, th, &picks, o, id)
-	}
-	testing.expect(t, shown(&gui, "2 selected") == 1, "two rows selected")
-	testing.expect(t, picks.n == 2 && picks.idx == 2, "on_pick reports each toggle")
-	multi_click(&gui, th, &picks, o, bf.sub(1, core.Part.Item, 0))
-	testing.expect(t, shown(&gui, "1 selected") == 1, "a second click deselects")
-	testing.expect(t, has(&gui, bf.sub(1, core.Part.Item, 0)), "the list stays open")
+	testing.expect(t, picks.n == 1 && picks.idx == 1 && shown(&gui, "1 selected") == 1)
+	for id in ([]u64{item, bf.sub(1, core.Part.Item, 2)}) do multi_click(&gui, th, &picks, o, id)
+	testing.expect(t, picks.n == 3 && picks.idx == 2 && shown(&gui, "3 selected") == 1)
+	multi_click(&gui, th, &picks, o, item)
+	testing.expect(t, shown(&gui, "2 selected") == 1 && has(&gui, item))
 }
 
 @(test)

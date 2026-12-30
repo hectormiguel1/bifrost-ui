@@ -70,6 +70,14 @@ vault_open_up_root_and_opaque_breadcrumb :: proc(t: ^testing.T) {
 	r.m.disagree = true
 	open(&r.p, "pack/a/b", .Directory)
 	expect_parts(t, &r.p, "pack/a/b", {"pack/a/b"})
+	r.m.disagree = false
+	open(&r.p, "pack/a/b", .Directory)
+	expect_parts(t, &r.p, "pack/a/b", {"pack", "a", "b"})
+	r.p.crumb = 1
+	on_crumb(&r.p, 0)
+	testing.expect_value(t, r.m.dir, "pack/a")
+	open(&r.p, "v:chapter", .Directory)
+	expect_parts(t, &r.p, "v:chapter", {"v:chapter"})
 }
 
 @(test)

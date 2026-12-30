@@ -37,6 +37,17 @@ camera_view_projection_and_frame :: proc(t: ^testing.T) {
 		testing.expect_value(t, view_projection(bad, 1.5), want_fov)
 	}
 	testing.expect_value(t, view_projection(Camera{distance = c.distance}, 1.5), want_fov)
+	for rc in ([3]Camera{
+		c, {{-40, 12, 7}, 2.1, -0.7, 250, 0.5, .Perspective}, {{1e4, -1e4, 5e3}, -1, 1.2, 1e4, 1, .Perspective},
+	}) {
+		s := sanitize(rc)
+		cp, f := math.cos(s.pitch), 1 / math.tan(s.fov_y * 0.5)
+		off := s.distance * [3]f32{cp * math.sin(s.yaw), math.sin(s.pitch), cp * math.cos(s.yaw)}
+		view := linalg.matrix4_look_at_f32(off, {}, {0, 1, 0}) * linalg.matrix4_translate_f32(-s.target)
+		n, fr := s.distance * 0.01, s.distance * 100
+		proj := matrix[4, 4]f32{f / 1.5, 0, 0, 0, 0, -f, 0, 0, 0, 0, fr / (n - fr), n * fr / (n - fr), 0, 0, -1, 0}
+		testing.expect_value(t, transmute([16]u32)view_projection(rc, 1.5), transmute([16]u32)(proj * view))
+	}
 
 	bad := Camera{target = {nan, 1, inf}, yaw = inf, pitch = nan, distance = -1, fov_y = 0}
 	testing.expect_value(t, transmute([13]u32)camera_frame(bad), transmute([13]u32)camera_frame(sanitize(bad)))
@@ -306,7 +317,20 @@ camera_bounds_frame_and_valid_frame :: proc(t: ^testing.T) {
 			for dist in ([?]f32{1e-6, 1e-4, 0.5, 4, 1e7, 1e12}) {
 				for tg in ([?][3]f32{{0, 0, 0}, {0, 1, 100}, {0, 0, 1e12}, {1e12, -1e12, 1e12}}) {
 					for b in grid_b {
-						testing.expect(t, valid_frame(bounds_frame({tg, yaw, pitch, dist, 0.8, .Perspective}, b)))
+						cam := Camera{tg, yaw, pitch, dist, 0.8, .Perspective}
+						f := bounds_frame(cam, b)
+						testing.expect(t, valid_frame(f))
+						center, rad, ok := bounds_center_radius(b)
+						if ok && linalg.length(center - linalg.array_cast(tg, f64)) > rad do continue
+						s := sanitize(cam)
+						bef := camera_frame_from_sanitized(s, camera_offset(s))
+						if ok {
+							bef.far = f32(f64(s.distance) + 4 * rad)
+							bef.near = f32(max(f64(s.distance) - 2 * rad, 0.0001 * f64(bef.far)))
+						}
+						if valid_frame(bef) {
+							testing.expect_value(t, transmute([13]u32)f, transmute([13]u32)bef)
+						}
 					}
 				}
 			}

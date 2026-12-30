@@ -116,6 +116,10 @@ upload_rgba_readback :: proc(t: ^testing.T) {
 	testing.expect(t, slice.equal(out, src))
 	destroy_texture(&g.c, &tgt)
 	testing.expect(t, tgt == Texture{})
+	res, _ = upload_rgba(&g.c, &tgt, 3, 2, src)
+	testing.expect_value(t, res, vk.Result.SUCCESS)
+	testing.expect_value(t, download_image(&g.c, tgt.image, out), vk.Result.SUCCESS)
+	testing.expect(t, slice.equal(out, src))
 }
 
 @(test)

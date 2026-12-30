@@ -138,31 +138,31 @@ color_picker_hue_alpha_and_outside_changes :: proc(t: ^testing.T) {
 	testing.expect(t, hue.y >= 140 && alpha.y >= hue.y + hue.h && hue.w == 220 && alpha.w == 220)
 
 	// Two thirds along the hue strip is blue; the drag previews and a release outside commits.
+	drag_to :: proc(gui: ^bf.UI, x0, x1, y, up_y: f32) {
+		testutil.point(gui, .Move, x0, y)
+		testutil.point(gui, .Down, x0, y)
+		if x1 != x0 do testutil.point(gui, .Move, x1, y)
+		if up_y >= 0 {
+			testutil.point(gui, .Move, x1, up_y)
+			testutil.point(gui, .Up, x1, up_y)
+		}
+	}
 	y := hue.y + hue.h / 2
-	testutil.point(gui, .Move, 110, y)
-	testutil.point(gui, .Down, 110, y)
+	drag_to(gui, 110, 110, y, -1)
 	testing.expect(t, same(r.color, {0, 1, 1, 1}) && r.phases[r.n - 1] == .Preview)
 	testutil.point(gui, .Move, 220.0 * 2 / 3, y)
 	testutil.point(gui, .Move, 220.0 * 2 / 3, 390)
 	testutil.point(gui, .Up, 220.0 * 2 / 3, 390)
 	testing.expect(t, same(r.color, {0, 0, 1, 1}) && r.phases[r.n - 1] == .Commit)
-
-	// Escape on the hue strip restores the color too.
 	color_build(&r)
 	before := r.color
-	testutil.point(gui, .Move, 20, y)
-	testutil.point(gui, .Down, 20, y)
+	drag_to(gui, 20, 20, y, -1)
 	testing.expect(t, !same(r.color, before))
 	testutil.key(gui, .Escape)
 	testing.expect(t, same(r.color, before) && r.phases[r.n - 1] == .Cancel)
 	testutil.point(gui, .Up, 20, 390)
-
-	// Alpha moves on its own strip.
 	color_build(&r)
-	y = alpha.y + alpha.h / 2
-	testutil.point(gui, .Move, 55, y)
-	testutil.point(gui, .Down, 55, y)
-	testutil.point(gui, .Up, 55, 390)
+	drag_to(gui, 55, 55, alpha.y + alpha.h / 2, 390)
 	testing.expect(t, same(r.color, {0, 0, 1, 0.25}))
 
 	// A color set from outside replaces what the picker kept, and bad channels are cleaned.

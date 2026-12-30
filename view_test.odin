@@ -2,6 +2,7 @@
 package ui
 import bf "bifrost:."
 import bft "bifrost:text"
+import "core:math"
 import "core:testing"
 import "core"
 import ui_text "text"
@@ -76,6 +77,31 @@ hex_view_shows_rows_and_selects_bytes :: proc(t: ^testing.T) {
 	}
 	// Bytes 5..18 touch two rows, and each row marks its hex pairs and its text.
 	testing.expect_value(t, count_color(gui.quads, dark_theme().colors.selected), 4)
+	Move :: struct {
+		key: enum {Left, Right, Up, Down},
+		shift: bool,
+		want: [2]int,
+	}
+	click_at(gui, byte_at(&r, 18))
+	for m, i in ([]Move {
+		{.Right, false, {19, 19}}, {.Right, true, {19, 20}}, {.Down, true, {19, 36}}, {.Left, true, {19, 35}},
+		{.Down, false, {51, 51}}, {.Up, false, {35, 35}}, {.Up, false, {19, 19}}, {.Up, false, {3, 3}},
+		{.Up, false, {0, 0}}, {.Left, false, {0, 0}}, {.Up, true, {0, 0}},
+	}) {
+		switch m.key {
+		case .Left:  key(gui, .Left, m.shift)
+		case .Right: key(gui, .Right, m.shift)
+		case .Up:    key(gui, .Up, m.shift)
+		case .Down:  key(gui, .Down, m.shift)
+		}
+		testing.expectf(t, r.sel == m.want, "move %d %v: %v", i, m.key, r.sel)
+		hex_build(&r)
+	}
+	for _ in 0 ..< 6 do key(gui, .Down)
+	hex_build(&r)
+	testing.expect_value(t, r.sel, [2]int{96, 96})
+	testing.expect_value(t, bf.kept(gui, 1, ui_text.Hex_State).scroll.y, 48)
+	testing.expect_value(t, shown(gui, "00000060"), 1)
 	// Other columns and a base address change the rows; the last byte is as far as it goes.
 	r.count, r.o = 20, {columns = 8, base = 0x1000}
 	bf.kept(gui, 1, ui_text.Hex_State).scroll.y = 0
@@ -162,6 +188,16 @@ log_view_filters_and_follows :: proc(t: ^testing.T) {
 	log_view(test_page(gui), dark_theme(), 2, r.entries[:], {height = 96})
 	bf.finish(gui)
 	testing.expect(t, scroll(gui, 2) == 0 && shown(gui, "Loaded 3 files") == 1 && len(gui.items) < 60)
+	odd := []Log_Entry{{severity = Severity(9), text = "odd"}, {severity = .Error, text = "bad"}}
+	log_view(test_page(gui), dark_theme(), 3, odd, {show = {.Debug}, height = 100})
+	bf.finish(gui)
+	testing.expect(t, shown(gui, "DEBUG") == 1 && shown(gui, "ERROR") == 0)
+	spinner(test_page(gui), dark_theme(), math.nan_f32(), 0)
+	bf.finish(gui)
+	testing.expect(t, len(gui.items) > 0)
+	icon(test_page(gui), Icon(42), bf.Color{1, 1, 1, 1}, 16)
+	bf.finish(gui)
+	testing.expect(t, len(gui.items) > 0 && count_color(gui.quads, {1, 1, 1, 1}) == 0)
 }
 
 @(test)

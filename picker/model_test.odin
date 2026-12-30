@@ -61,6 +61,12 @@ history_back_forward_branch_and_reopen :: proc(t: ^testing.T) {
 	back(&r.p)
 	land_listing(&r.m, &r.p)
 	testing.expect_value(t, r.m.dir, "/history-a")
+	open(&r.p, "/", .Directory)
+	testing.expect(t, !can_back(&r.p) && !can_forward(&r.p), "reopen resets history")
+	hdir := r.m.dir
+	back(&r.p)
+	forward(&r.p)
+	testing.expect_value(t, r.m.dir, hdir)
 }
 
 @(test)
@@ -85,6 +91,12 @@ search_matches_case_insensitively_and_combines_with_suffix :: proc(t: ^testing.T
 		set_search(&r.p, c.search)
 		expect_names(t, &r.p, c.want)
 	}
+	// Unfiltered rows are nil identity; out-of-range source_index returns -1.
+	set_search(&r.p, "")
+	vis, cnt := visible_rows(&r.p)
+	testing.expect(t, vis == nil && cnt == 3)
+	for v in 0 ..< 3 do testing.expect_value(t, source_index(&r.p, v), v)
+	for v in ([3]int{-1, 3, 99}) do testing.expect_value(t, source_index(&r.p, v), -1)
 	r.p.filter = make([]string, 1, r.p.allocator)
 	r.p.filter[0], _ = strings.clone(".dat", r.p.allocator)
 	set_search(&r.p, "beta")
