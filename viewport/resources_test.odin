@@ -34,19 +34,23 @@ mesh_round_trip :: proc(t: ^testing.T) {
 	g: Test_GPU
 	if !test_open(t, &g, 64 * 1024) do return
 	defer test_close(&g)
-	VERTS :: 8
+	// 86 KB of data: two staging chunks on a 64 KiB staging buffer.
+	VERTS :: 2000
+	INDICES :: 3000
 	verts := make([]Vertex, VERTS)
 	defer delete(verts)
 	for &v, i in verts do v.position = {f32(i), -f32(i), f32(i % 7)}
-	indices := [6]u16{0, 7, 6, 5, 4, 3}
+	indices := make([]u16, INDICES)
+	defer delete(indices)
+	for &x, i in indices do x = u16((i * 7) % VERTS)
 	m: Mesh
 	defer destroy_mesh(&g.c, &m)
-	testing.expect_value(t, upload_mesh(&g.c, &m, verts, indices[:]), vk.Result.SUCCESS)
+	testing.expect_value(t, upload_mesh(&g.c, &m, verts, indices), vk.Result.SUCCESS)
 	testing.expect_value(t, m.vertex_bytes, vk.DeviceSize(VERTS * size_of(Vertex)))
-	testing.expect_value(t, m.index_count, u32(6))
+	testing.expect_value(t, m.index_count, u32(INDICES))
 	testing.expect_value(t, m.bounds.min, [3]f32{0, -(VERTS - 1), 0})
 	testing.expect_value(t, m.bounds.max, [3]f32{VERTS - 1, 0, 6})
-	expect_mesh_bytes(t, &g.c, m.buffer, {verts, indices[:]})
+	expect_mesh_bytes(t, &g.c, m.buffer, {verts, indices})
 }
 
 @(test)
