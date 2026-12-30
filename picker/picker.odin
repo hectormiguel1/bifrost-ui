@@ -8,8 +8,16 @@ import "../core"
 import "../overlays"
 import "core:strings"
 
-Entry :: struct { name, path: string, is_dir: bool, size: i64 }
-List_Result :: struct { path, error: string, entries: []Entry, truncated: bool }
+Entry :: struct {
+	name, path: string,
+	is_dir:     bool,
+	size:       i64,
+}
+List_Result :: struct {
+	path, error: string,
+	entries:     []Entry,
+	truncated:   bool,
+}
 Lister :: struct {
 	user: rawptr,
 	show_hidden: bool,
@@ -21,9 +29,14 @@ Lister :: struct {
 Mode :: enum {Directory, Open_File, Save_File}
 MAX_ENTRIES :: 4096
 Picker_Part :: enum {Item = 64, List, Row, Breadcrumb}
-Shortcut :: struct { label, path: string }
+Shortcut :: struct {
+	label, path: string,
+}
 // Result.path is temp-allocated. Clone it inside the callback to retain it.
-Result :: struct { path: string, accepted: bool }
+Result :: struct {
+	path:     string,
+	accepted: bool,
+}
 
 // Path_Policy configures path rules for a custom Lister. Set user when the lister and policy need different state.
 // Strings returned by parent and join may be borrowed for the call or allocated in context.temp_allocator.
@@ -69,10 +82,7 @@ Picker :: struct {
 	current_dir: string,
 	history: [dynamic]string,
 	history_index: int,
-	view_bufs: [2][dynamic]int,
-	view_slot: u8,
-	view_built_slot: u8,
-	view_built: bool,
+	view_rows: [dynamic]int, // entry indices in display order; unused while the order is the entries' own
 	view_dirty: bool,
 	view_generation: u64,
 	view_mode: Mode,
@@ -110,7 +120,10 @@ Picker :: struct {
 @(private) owned_options_destroy :: proc(p: ^Picker) {
 	for value in p.filter do delete(value, p.allocator)
 	delete(p.filter, p.allocator)
-	for value in p.shortcuts { delete(value.label, p.allocator); delete(value.path, p.allocator) }
+	for value in p.shortcuts {
+		delete(value.label, p.allocator)
+		delete(value.path, p.allocator)
+	}
 	delete(p.shortcuts, p.allocator)
 	p.filter, p.shortcuts = nil, nil
 }
@@ -244,14 +257,20 @@ poll :: proc(p: ^Picker) {
 	r, done := p.lister.poll(p.lister.user, p.token)
 	if !done do return
 	p.pending = false
-	if !p.open || p.active_generation != p.generation { result_destroy(r, p.allocator); return }
+	if !p.open || p.active_generation != p.generation {
+		result_destroy(r, p.allocator)
+		return
+	}
 	if p.checking_file {
 		p.checking_file = false
 		a := p.allocator
 		defer result_destroy(r, a)
 		name := edit.value(&p.filename)
 		if !can_check_file(p, name) || r.path != picker_path_join(p, p.current_dir, name, context.temp_allocator) do return
-		if r.error != "" { set_error(p, r.error); return }
+		if r.error != "" {
+			set_error(p, r.error)
+			return
+		}
 		accept_path(p, r.path)
 		return
 	}
@@ -278,10 +297,21 @@ request :: proc(p: ^Picker) {
 	p.view_dirty = true
 	retire(&p.retired_errors, p.allocator, &p.error)
 	retire(&p.retired, p.allocator, &p.entries)
-	if p.lister.start == nil { p.listing_error = true; set_error(p, "No directory lister"); return }
+	if p.lister.start == nil {
+		listing_failed(p, "No directory lister")
+		return
+	}
 	token, ok := p.lister.start(p.lister.user, current_path(p), p.allocator, p.lister.show_hidden)
-	if !ok { p.listing_error = true; set_error(p, "Could not list directory"); return }
+	if !ok {
+		listing_failed(p, "Could not list directory")
+		return
+	}
 	p.token, p.active_generation, p.pending = token, p.generation, true
+}
+
+@(private) listing_failed :: proc(p: ^Picker, message: string) {
+	p.listing_error = true
+	set_error(p, message)
 }
 
 @(private) set_error :: proc(p: ^Picker, message: string) {
@@ -290,7 +320,10 @@ request :: proc(p: ^Picker) {
 }
 
 @(private) entries_destroy :: proc(entries: []Entry, allocator: runtime.Allocator) {
-	for e in entries { delete(e.name, allocator); delete(e.path, allocator) }
+	for e in entries {
+		delete(e.name, allocator)
+		delete(e.path, allocator)
+	}
 	delete(entries, allocator)
 }
 
@@ -324,6 +357,18 @@ filtered :: proc(p: ^Picker, e: Entry) -> bool {
 	return false
 }
 
+// Reports why a typed name cannot be used.
+@(private) name_usable :: proc(p: ^Picker, name: string) -> bool {
+	if name == "" {
+		set_error(p, "Enter a file name")
+	} else if !picker_valid_filename(p, name) {
+		set_error(p, "Enter a valid file name")
+	} else {
+		return true
+	}
+	return false
+}
+
 choose :: proc(p: ^Picker) {
 	path := edit.value(&p.path)
 	if p.mode != .Directory {
@@ -337,10 +382,12 @@ choose :: proc(p: ^Picker) {
 		if p.mode == .Open_File {
 			if entry == nil do entry = open_match(p, name)
 			if entry == nil {
-				if name == "" { set_error(p, "Enter a file name"); return }
-				if !picker_valid_filename(p, name) { set_error(p, "Enter a valid file name"); return }
+				if !name_usable(p, name) do return
 				when ODIN_OS != .JS {
-					if can_check_file(p, name) { check_file(p, path, name); return }
+					if can_check_file(p, name) {
+						check_file(p, path, name)
+						return
+					}
 				}
 				set_error(p, "Choose an existing file")
 				return
@@ -349,12 +396,20 @@ choose :: proc(p: ^Picker) {
 		} else if entry != nil && (name == "" || name == entry.name) {
 			path = entry.path
 		} else {
-			if name == "" { set_error(p, "Enter a file name"); return }
-			if !picker_valid_filename(p, name) { set_error(p, "Enter a valid file name"); return }
-			if has_folder_collision(p, name) { set_error(p, "A folder with that name already exists"); return }
+			if !name_usable(p, name) do return
+			if has_folder_collision(p, name) {
+				set_error(p, "A folder with that name already exists")
+				return
+			}
 			joined := picker_path_join(p, path, name, context.temp_allocator)
-			if joined == "" { set_error(p, "Cannot build the save path"); return }
-			if p.lister.start == os_lister.start && is_dir(joined) { set_error(p, "A folder with that name already exists"); return }
+			if joined == "" {
+				set_error(p, "Cannot build the save path")
+				return
+			}
+			if p.lister.start == os_lister.start && is_dir(joined) {
+				set_error(p, "A folder with that name already exists")
+				return
+			}
 			path = joined
 		}
 	}
@@ -376,15 +431,13 @@ choose :: proc(p: ^Picker) {
 	if visual < 0 do return -1
 	if identity_rows(p) do return visual if visual < len(p.entries) else -1
 	sync_view(p, false)
-	buf := p.view_bufs[p.view_slot][:]
-	if visual >= len(buf) do return -1
-	return buf[visual]
+	return p.view_rows[visual] if visual < len(p.view_rows) else -1
 }
 
 @(private) filtered_count :: proc(p: ^Picker) -> int {
 	if identity_rows(p) do return len(p.entries)
 	sync_view(p, false)
-	return len(p.view_bufs[p.view_slot])
+	return len(p.view_rows)
 }
 
 @(private) retire_release :: proc(p: ^Picker) {
@@ -406,7 +459,10 @@ choose :: proc(p: ^Picker) {
 @(private) begin_view :: proc(parent: bf.Element, p: ^Picker, return_focus: u64) -> bool {
 	retire_release(p)
 	if !p.open {
-		if p.return_focus != 0 { parent.ui.state.focused = p.return_focus; p.return_focus = 0 }
+		if p.return_focus != 0 {
+			parent.ui.state.focused = p.return_focus
+			p.return_focus = 0
+		}
 		return false
 	}
 	if return_focus != 0 do p.return_focus = return_focus
@@ -419,14 +475,18 @@ on_event :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
 	p := cast(^Picker)user
 	if !p.open || ev.kind != .Key_Down do return false
 	#partial switch ev.key {
-	case .Escape: cancel_and_report(p); return true
+	case .Escape:
+		cancel_and_report(p)
 	case .Enter:
 		if !p.pending do navigate(p, edit.value(&p.path))
-		return true
-	case .Up: if p.selected > 0 do p.selected -= 1; return true
-	case .Down: p.selected = min(p.selected + 1, filtered_count(p)-1); return true
+	case .Up:
+		if p.selected > 0 do p.selected -= 1
+	case .Down:
+		p.selected = min(p.selected + 1, filtered_count(p) - 1)
+	case:
+		return false
 	}
-	return false
+	return true
 }
 
 view :: proc(parent: bf.Element, p: ^Picker, th: core.Theme, style := bf.Style{}, return_focus: u64 = 0, title := "Choose a location", list_height: f32 = 260) {
@@ -476,7 +536,10 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: core.Theme, style := bf.St
 	return on_event(p, id, ev)
 }
 
-@(private) Card_Ctx :: struct { picker: ^Picker, ui: ^bf.UI }
+@(private) Card_Ctx :: struct {
+	picker: ^Picker,
+	ui:     ^bf.UI,
+}
 
 @(private) card_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
 	c := cast(^Card_Ctx)user
@@ -564,11 +627,24 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: core.Theme, style := bf.St
 	return parts[:1]
 }
 
-@(private) Nav_Ctx :: struct { picker: ^Picker, index: int }
 // generation guards queued activations and renders that outlive the listing they were built from.
-@(private) Row_Ctx :: struct { picker: ^Picker, theme: core.Theme, visible: []int, generation: u64 }
-@(private) Footer_Ctx :: struct { picker: ^Picker, generation: u64, ui: ^bf.UI }
-@(private) Shortcut_Ctx :: struct { using nav: Nav_Ctx, generation: u64 }
+@(private) Row_Ctx :: struct {
+	picker:     ^Picker,
+	theme:      core.Theme,
+	visible:    []int, // a frame copy of visible_rows
+	generation: u64,
+	theme_key:  u64, // of every theme field a row draws with
+}
+@(private) Footer_Ctx :: struct {
+	picker:     ^Picker,
+	generation: u64,
+	ui:         ^bf.UI,
+}
+@(private) Shortcut_Ctx :: struct {
+	picker:     ^Picker,
+	index:      int,
+	generation: u64,
+}
 
 @(private) on_up :: proc(user: rawptr, _: u64) {
 	p := cast(^Picker)user
@@ -625,10 +701,7 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: core.Theme, style := bf.St
 	source := row_source(ctx, index)
 	if source < 0 do return 0
 	e := ctx.picker.entries[source]
-	th := &ctx.theme
-	// core.row_theme_key hashes the whole palette, so a theme switch re-renders cached rows.
-	return bf.hash_values(ctx.generation, source, e.name, e.is_dir, e.size, core.row_theme_key(th^),
-		th.density, th.space.sm, th.space.xs, th.radii.small, th.font.body)
+	return bf.hash_values(ctx.generation, source, e.name, e.is_dir, e.size, ctx.theme_key)
 }
 
 @(private) row_render :: proc(row: bf.Element, index: int, user: rawptr) {

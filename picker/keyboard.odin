@@ -8,19 +8,29 @@ import "bifrost:edit"
 	if !p.open || ev.kind != .Key_Down do return false
 	if ev.ctrl || ev.super {
 		#partial switch ev.key {
-		case .L: focus_text(gui, p, 1, &p.path); return true
-		case .F: focus_text(gui, p, 10, &p.search); return true
-		case .H: toggle_hidden(p); return true
+		case .L:
+			focus_text(gui, p, 1, &p.path)
+		case .F:
+			focus_text(gui, p, 10, &p.search)
+		case .H:
+			toggle_hidden(p)
+		case:
+			return false
 		}
-		return false
+		return true
 	}
 	if ev.alt {
 		#partial switch ev.key {
-		case .Left: back(p); return true
-		case .Right: forward(p); return true
-		case .Up: on_up(p, 0); return true
+		case .Left:
+			back(p)
+		case .Right:
+			forward(p)
+		case .Up:
+			on_up(p, 0)
+		case:
+			return false
 		}
-		return false
+		return true
 	}
 	if ev.key == .F5 {
 		refresh(p)

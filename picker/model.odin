@@ -58,16 +58,14 @@ set_sort :: proc(p: ^Picker, sort: Sort) {
 	sync_view(p, false)
 }
 
+// The entry indices to show, valid until the view next changes. nil means the entries in their own order.
 visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 	if p.view_generation != p.generation || p.view_entries_ptr != raw_data(p.entries) || p.view_entries_len != len(p.entries) {
 		clear_selection_tracking(p)
 	}
 	sync_view(p, true)
-	p.view_built = true
-	p.view_built_slot = p.view_slot
 	if identity_rows(p) do return nil, len(p.entries)
-	buf := p.view_bufs[p.view_slot][:]
-	return buf, len(buf)
+	return p.view_rows[:], len(p.view_rows)
 }
 
 @(private) current_path :: proc(p: ^Picker) -> string {
@@ -149,12 +147,9 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 }
 
 @(private) view_destroy :: proc(p: ^Picker) {
-	delete(p.view_bufs[0])
-	delete(p.view_bufs[1])
+	delete(p.view_rows)
 	delete(p.view_query)
-	p.view_bufs = {}
-	p.view_query = nil
-	p.view_slot, p.view_built_slot, p.view_built = 0, 0, false
+	p.view_rows, p.view_query = nil, nil
 	p.view_dirty = false
 }
 
@@ -202,15 +197,13 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 	if p.view_mode != .Directory && p.view_filter_sig == bf.hash_values(0) && len(p.view_query) == 0 && p.view_sort == .Default {
 		return visual if visual < len(p.entries) else -1
 	}
-	buf := p.view_bufs[p.view_slot][:]
-	if visual >= len(buf) do return -1
-	return buf[visual]
+	return p.view_rows[visual] if visual < len(p.view_rows) else -1
 }
 
 @(private) find_in_view :: proc(p: ^Picker, source: int) -> int {
 	if source < 0 || source >= len(p.entries) do return -1
 	if identity_rows(p) do return source
-	for s, i in p.view_bufs[p.view_slot] {
+	for s, i in p.view_rows {
 		if s == source do return i
 	}
 	return -1
@@ -223,10 +216,7 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 		return
 	}
 	src := p.selected if identity_rows(p) else -1
-	if !identity_rows(p) {
-		buf := p.view_bufs[p.view_slot][:]
-		if p.selected < len(buf) do src = buf[p.selected]
-	}
+	if !identity_rows(p) && p.selected < len(p.view_rows) do src = p.view_rows[p.selected]
 	if src < 0 || src >= len(p.entries) || p.entries[src].is_dir || src == p.last_filled_source do return
 	set_filename(p, p.entries[src].name)
 	p.last_filled_source = src
@@ -256,25 +246,16 @@ visible_rows :: proc(p: ^Picker) -> (visible: []int, count: int) {
 		return
 	}
 
-	// Write to the alternate buffer when a built Row_Ctx may still reference view_built_slot.
-	next_slot := p.view_slot
-	if p.view_built && next_slot == p.view_built_slot {
-		next_slot = 1 - p.view_built_slot
-	}
 	if !identity_rows(p) {
-		buf := &p.view_bufs[next_slot]
-		if buf.allocator.procedure == nil do buf.allocator = p.allocator
-		clear(buf)
+		if p.view_rows.allocator.procedure == nil do p.view_rows.allocator = p.allocator
+		clear(&p.view_rows)
 		f: core.Fold_Needle
 		core.fold_set(&f, query)
 		for e, i in p.entries {
-			if filtered(p, e) && (len(query) == 0 || core.fold_contains(e.name, &f)) do append(buf, i)
+			if filtered(p, e) && (len(query) == 0 || core.fold_contains(e.name, &f)) do append(&p.view_rows, i)
 		}
-		if p.sort != .Default {
-			slice.sort_by_with_data(buf[:], compare_entry_index, p)
-		}
+		if p.sort != .Default do slice.sort_by_with_data(p.view_rows[:], compare_entry_index, p)
 	}
-	p.view_slot = next_slot
 	p.view_generation = p.generation
 	p.view_mode = p.mode
 	p.view_sort = p.sort

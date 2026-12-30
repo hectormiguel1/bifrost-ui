@@ -711,10 +711,10 @@ card_title_list_height_and_stale_row_activation :: proc(t: ^testing.T) {
 
 	// A queued activation from a superseded listing must not navigate.
 	poll(&p)
-	stale := Row_Ctx{&p, core.dark_theme(), []int{0}, p.generation - 1}
+	stale := Row_Ctx{&p, core.dark_theme(), []int{0}, p.generation - 1, 0}
 	row_activate(&stale, 0)
 	testing.expect_value(t, m.dir, "/root")
-	current := Row_Ctx{&p, core.dark_theme(), []int{0}, p.generation}
+	current := Row_Ctx{&p, core.dark_theme(), []int{0}, p.generation, 0}
 	p.pending = true
 	testing.expect_value(t, row_source(&current, 0), -1)
 	row_activate(&current, 0)
