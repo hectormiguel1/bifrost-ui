@@ -29,7 +29,10 @@ password_field_masks_enabled_and_disabled_input :: proc(t: ^testing.T) {
 	testing.expect(t, active.field.index >= 0 && off.field.index >= 0)
 	testing.expect_value(t, gui.items[active.field.index].value, "*******")
 	testing.expect_value(t, gui.items[off.field.index].value, "*******")
-	testing.expect(t, !gui.items[active.field.index].style.disabled && gui.items[off.field.index].style.disabled, "disabled state is applied to masked field")
+	testing.expect(t,
+		!gui.items[active.field.index].style.disabled && gui.items[off.field.index].style.disabled,
+		"disabled state is applied to masked field",
+	)
 
 	testutil.click(&gui, 71)
 	testutil.type(&gui, "x")

@@ -56,7 +56,10 @@ file_icon_siblings_are_eighteen_pixels_and_draw_themed_fills :: proc(t: ^testing
 	}
 	testing.expect_value(t, count, len(samples))
 
-	for want in ([]bf.Color{c.surface, c.info, c.success, c.warning, c.danger, c.accent, c.text, core.mix(c.surface, c.muted, 0.45)}) {
+	for want in ([]bf.Color{
+		c.surface, c.info, c.success, c.warning, c.danger, c.accent, c.text,
+		core.mix(c.surface, c.muted, 0.45),
+	}) {
 		testing.expectf(t, testutil.count_color(gui.quads, want) > 0, "expected fill %v to be drawn", want)
 	}
 }
@@ -102,7 +105,10 @@ file_icon_folders_open_and_closed_are_tabbed_amber_and_themed :: proc(t: ^testin
 		}
 		testing.expect_value(t, closed_tab.x, closed_back.x)
 		testing.expect(t, closed_tab.w < closed_back.w, "tab is narrower than folder body")
-		testing.expect(t, closed_front.y > closed_back.y && closed_front.y < closed_back.y + closed_back.h, "front overlaps back")
+		testing.expect(t,
+			closed_front.y > closed_back.y && closed_front.y < closed_back.y + closed_back.h,
+			"front overlaps back",
+		)
 		bf.destroy(&gui)
 	}
 }

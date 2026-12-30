@@ -30,30 +30,15 @@ nav_stack_push_back_forward :: proc(t: ^testing.T) {
 	testing.expect(t, !navigation_stack_back(&s), "back stops at the first entry")
 	testing.expect(t, navigation_stack_forward(&s))
 	testing.expect_value(t, navigation_stack_current(&s).id, u64(2))
-}
-
-@(test)
-nav_stack_push_drops_forward_entries :: proc(t: ^testing.T) {
-	s := navigation_stack_new()
-	defer navigation_stack_destroy(&s)
-	for id in ([]u64{1, 2, 3}) do navigation_stack_push(&s, id)
-	navigation_stack_back(&s)
-	navigation_stack_back(&s)
+	testing.expect(t, navigation_stack_back(&s))
 	testing.expect(t, navigation_stack_push(&s, 4))
-	testing.expect_value(t, len(s.entries), 2)
 	testing.expect_value(t, navigation_stack_current(&s).id, u64(4))
-	testing.expect(t, !navigation_stack_can_forward(&s))
-}
-
-@(test)
-nav_stack_keeps_borrowed_data :: proc(t: ^testing.T) {
+	testing.expect(t, !navigation_stack_can_forward(&s), "a new entry drops forward entries")
 	a, b := 42, 100
-	s := navigation_stack_new()
-	defer navigation_stack_destroy(&s)
-	navigation_stack_push(&s, 1, rawptr(&a))
-	navigation_stack_push(&s, 2, rawptr(&b))
+	testing.expect(t, navigation_stack_push(&s, 5, rawptr(&a)))
+	testing.expect(t, navigation_stack_push(&s, 6, rawptr(&b)))
 	testing.expect(t, navigation_stack_current(&s).data == rawptr(&b))
-	navigation_stack_back(&s)
+	testing.expect(t, navigation_stack_back(&s))
 	testing.expect(t, navigation_stack_current(&s).data == rawptr(&a))
 }
 

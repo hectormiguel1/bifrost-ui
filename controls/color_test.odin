@@ -60,7 +60,10 @@ hsv_and_rgb_convert_both_ways :: proc(t: ^testing.T) {
 		r, g, b := hsv_to_rgb(c.h, c.s, c.v)
 		testing.expectf(t, same({r, g, b, 1}, c.rgb), "hsv %v %v %v: got %v %v %v", c.h, c.s, c.v, r, g, b)
 		h, s, v := rgb_to_hsv(c.rgb)
-		testing.expectf(t, abs(h - c.h) < 1e-6 && abs(s - c.s) < 1e-6 && abs(v - c.v) < 1e-6, "rgb %v: got %v %v %v", c.rgb, h, s, v)
+		testing.expectf(t,
+			abs(h - c.h) < 1e-6 && abs(s - c.s) < 1e-6 && abs(v - c.v) < 1e-6,
+			"rgb %v: got %v %v %v", c.rgb, h, s, v,
+		)
 	}
 	// A hue of one full turn is red again.
 	r, g, b := hsv_to_rgb(1, 1, 1)
@@ -75,7 +78,10 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 	color_build(&r)
 	plane := testutil.rect_of(gui, bf.sub(1, core.Part.Plane))
 	testing.expect_value(t, plane, bf.Rect{0, 0, 220, 140})
-	testing.expect(t, !testutil.has(gui, bf.sub(1, core.Part.Alpha)) && r.color.a == 1, "without an alpha slider the color is opaque")
+	testing.expect(t,
+		!testutil.has(gui, bf.sub(1, core.Part.Alpha)) && r.color.a == 1,
+		"without an alpha slider the color is opaque",
+	)
 
 	// Half saturation and half value of green, then down to black, released outside.
 	testutil.point(gui, .Move, 110, 70)

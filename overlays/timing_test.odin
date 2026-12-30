@@ -39,31 +39,21 @@ timed_toast_closes_after_its_duration_and_rearms_on_reopen :: proc(t: ^testing.T
 	testing.expect(t, toast_frame(&gui, &open, at(3 * time.Second)), "a reopened toast shows")
 	testing.expect(t, toast_frame(&gui, &open, at(4999 * time.Millisecond)), "a rearmed toast runs its full duration")
 	testing.expect(t, !toast_frame(&gui, &open, at(5 * time.Second)), "and closes after it")
-}
-
-@(test)
-timed_toast_close_button_stops_the_wait :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
-	open := true
-	testing.expect(t, toast_frame(&gui, &open, at(0)))
-	open = false // what the close button does between frames
-	testing.expect(t, !toast_frame(&gui, &open, at(time.Second)))
 	open = true
-	testing.expect(t, toast_frame(&gui, &open, at(2500 * time.Millisecond)), "reopening after a close starts a new wait")
+	testing.expect(t, toast_frame(&gui, &open, at(6 * time.Second)))
+	open = false
+	testing.expect(t, !toast_frame(&gui, &open, at(7 * time.Second)))
+	open = true
+	testing.expect(t, toast_frame(&gui, &open, at(8 * time.Second)), "a caller close rearms the wait")
 }
 
 @(test)
-spin_phase_turns_once_per_period :: proc(t: ^testing.T) {
+spin_phase_repeats_and_clock_spinner_asks_for_frames :: proc(t: ^testing.T) {
 	period := time.Second
 	testing.expect(t, near(spin_phase(at(0), period), 0), "phase starts at zero")
-	testing.expect(t, near(spin_phase(at(250 * time.Millisecond), period), 0.25), "a quarter period is a quarter turn")
-	testing.expect(t, near(spin_phase(at(1250 * time.Millisecond), period), 0.25), "the phase repeats each period")
+	testing.expect(t, near(spin_phase(at(250 * time.Millisecond), period), 0.25), "quarter period")
+	testing.expect(t, near(spin_phase(at(1250 * time.Millisecond), period), 0.25), "phase repeats")
 	testing.expect_value(t, spin_phase(at(time.Second), 0), f32(0))
-}
-
-@(test)
-clock_spinner_asks_for_frames :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
 	clock_spinner(test_page(&gui), core.dark_theme())
@@ -108,12 +98,6 @@ hover_tooltip_waits_for_its_delay_and_rearms_on_return :: proc(t: ^testing.T) {
 	testing.expect_value(t, shown(&gui, "Hint"), 0)
 	hover_frame(&gui, at(1200 * time.Millisecond))
 	testing.expect_value(t, shown(&gui, "Hint"), 1)
-}
-
-@(test)
-tooltip_follows_interactive_children :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
 	for i in 0 ..< 2 {
 		box := bf.div(test_page(&gui), {id = 1, height = 50, align = .Stretch})
 		bf.button(box, 2, "child", {height = 40})
