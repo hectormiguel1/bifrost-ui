@@ -173,7 +173,7 @@ toast_build :: proc(r: ^Toast_Rig) {
 	if actions, visible := toast(&r.gui, th, 2, &r.top, "Saved", .Success); visible {
 		button(actions, th, 3, "Undo", .Ghost, {on_click = hit, user = &r.hits})
 	}
-	snackbar(&r.gui, th, 4, &r.bottom, "Offline", .Warning)
+	toast(&r.gui, th, 4, &r.bottom, "Offline", .Warning, .Bottom)
 	if r.tip do tooltip(&r.gui, th, 1, "Hint")
 	bf.finish(&r.gui)
 }
@@ -350,12 +350,12 @@ menu_build :: proc(r: ^Menu_Rig) {
 	th := dark_theme()
 	page := test_page(&r.gui, 400, 300)
 	row := bf.div(page, {direction = .Row, gap = 4})
-	filled_button(row, th, 1, "More", {user = r, on_click = proc(user: rawptr, id: u64) {
+	button(row, th, 1, "More", .Filled, {user = r, on_click = proc(user: rawptr, id: u64) {
 		r := cast(^Menu_Rig)user
 		menu_open(&r.gui, 5, rect_of(&r.gui, id))
 	}})
-	tonal_button(row, th, 2, "Tonal")
-	outlined_button(row, th, 3, "Outlined")
+	button(row, th, 2, "Tonal", .Tonal)
+	button(row, th, 3, "Outlined", .Outlined)
 	r.body, r.footer = modal_card(bf.div(page, {width = 200, height = 150, align = .Stretch}), th, 4, "Rename")
 	for _ in 0 ..< 10 do bf.label(r.body, "line", {height = 30})
 	button(r.footer, th, 6, "OK")

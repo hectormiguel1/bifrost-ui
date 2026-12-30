@@ -230,10 +230,3 @@ toast :: proc(
 	controls.button_from(side_slot, bf.sub(id, core.Part.Close), "", close, .Close)
 	return actions, true
 }
-
-// A toast along the bottom edge.
-snackbar :: proc(
-	ui: ^bf.UI, th: core.Theme, id: u64, open: ^bool, message: string, tone := core.Tone.Neutral, style := bf.Style{},
-) -> (actions: bf.Element, visible: bool) {
-	return toast(ui, th, id, open, message, tone, .Bottom, style)
-}

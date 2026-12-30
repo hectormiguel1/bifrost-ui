@@ -109,7 +109,7 @@ toggles_segments_chips_and_icons_bind_values :: proc(t: ^testing.T) {
 		chip(page, th, 5, "Action", .Action, style = {on_click = hit, user = &s.hits})
 		icon_button(page, th, 6, .Plus, style = {on_click = hit, user = &s.hits})
 		row := toolbar(page, th)
-		flat_button(action_row(row, th), th, 7, "Flat", {on_click = hit, user = &s.hits})
+		button(action_row(row, th), th, 7, "Flat", .Flat, {on_click = hit, user = &s.hits})
 		bf.finish(gui)
 	}
 	s: State

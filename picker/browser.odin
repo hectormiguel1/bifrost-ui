@@ -11,9 +11,9 @@ import "core:fmt"
 import "core:strings"
 
 // Icon slot in each row. The header's name inset is built from it so headings line up with names.
-ROW_ICON_SLOT :: f32(18)
+@(private) ROW_ICON_SLOT :: f32(18)
 // Size column width, shared by the header and the rows so their right edges line up.
-SIZE_COLUMN :: f32(64)
+@(private) SIZE_COLUMN :: f32(64)
 
 @(private) browser_contents :: proc(body, footer: bf.Element, p: ^Picker, th: core.Theme, list_height: f32) {
 	visible, count := visible_rows(p)

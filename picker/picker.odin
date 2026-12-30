@@ -576,9 +576,9 @@ card_view :: proc(parent: bf.Element, p: ^Picker, th: core.Theme, style := bf.St
 	return parts[:1]
 }
 
-Nav_Ctx :: struct { picker: ^Picker, index: int }
+@(private) Nav_Ctx :: struct { picker: ^Picker, index: int }
 // generation guards queued activations and renders that outlive the listing they were built from.
-Row_Ctx :: struct { picker: ^Picker, theme: core.Theme, visible: []int, generation: u64 }
+@(private) Row_Ctx :: struct { picker: ^Picker, theme: core.Theme, visible: []int, generation: u64 }
 @(private) Footer_Ctx :: struct { picker: ^Picker, generation: u64, ui: ^bf.UI }
 @(private) Shortcut_Ctx :: struct { using nav: Nav_Ctx, generation: u64 }
 

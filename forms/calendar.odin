@@ -16,11 +16,11 @@ Calendar_Options :: struct {
 	user: rawptr,
 }
 
-Calendar_Part :: enum {Previous, Next, Day = 16}
+@(private) Calendar_Part :: enum {Previous, Next, Day = 16}
 
 @(private) Calendar_Nav :: struct {ctx: ^Calendar_Ctx, delta: int}
-Calendar_Ctx :: struct {value: ^Date, month: Date, id: u64, o: Calendar_Options}
-Calendar_Day :: struct {ctx: ^Calendar_Ctx, date: Date}
+@(private) Calendar_Ctx :: struct {value: ^Date, month: Date, id: u64, o: Calendar_Options}
+@(private) Calendar_Day :: struct {ctx: ^Calendar_Ctx, date: Date}
 
 // A 24-hour wall-clock time. Invalid input values are clamped when passed to time_field.
 Time :: struct {hour, minute: int}
@@ -31,7 +31,7 @@ Time_Options :: struct {
 	user: rawptr,
 }
 
-Time_Part :: enum {Hour, Minute}
+@(private) Time_Part :: enum {Hour, Minute}
 
 @(private) Time_Ctx :: struct {
 	value: ^Time,

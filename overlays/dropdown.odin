@@ -630,8 +630,6 @@ dropdown :: proc(parent: bf.Element, th: core.Theme, id: u64, items: []Option, s
 	return a.el
 }
 
-select_menu :: dropdown
-
 // A text field with a list of matching options under it. Typing filters, Down opens, Enter takes the
 // highlighted option into the text, Escape closes.
 combobox :: proc(

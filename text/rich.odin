@@ -16,7 +16,7 @@ Span :: struct {
 }
 
 // A single wrapped line of spans.
-Line :: struct {
+@(private) Line :: struct {
 	spans: []Span,
 	width: f32,
 }

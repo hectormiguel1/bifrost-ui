@@ -49,10 +49,6 @@ icon :: controls.icon
 file_icon :: controls.file_icon
 button_style :: controls.button_style
 button :: controls.button
-flat_button :: controls.flat_button
-filled_button :: controls.filled_button
-tonal_button :: controls.tonal_button
-outlined_button :: controls.outlined_button
 icon_button :: controls.icon_button
 toggle_button :: controls.toggle_button
 segmented_button :: controls.segmented_button
@@ -97,7 +93,6 @@ anchor_place :: overlays.anchor_place
 popup_menu :: overlays.popup_menu
 context_menu :: overlays.context_menu
 dropdown :: overlays.dropdown
-select_menu :: overlays.select_menu
 combobox :: overlays.combobox
 command_palette :: overlays.command_palette
 LAYERS_ID :: overlays.LAYERS_ID
@@ -109,7 +104,6 @@ sheet :: overlays.sheet
 modal_card :: overlays.modal_card
 dialog :: overlays.dialog
 toast :: overlays.toast
-snackbar :: overlays.snackbar
 surface :: overlays.surface
 card :: overlays.card
 glass :: overlays.glass
@@ -131,12 +125,8 @@ hover_tooltip :: overlays.hover_tooltip
 // forms
 Date :: forms.Date
 Calendar_Options :: forms.Calendar_Options
-Calendar_Part :: forms.Calendar_Part
-Calendar_Ctx :: forms.Calendar_Ctx
-Calendar_Day :: forms.Calendar_Day
 Time :: forms.Time
 Time_Options :: forms.Time_Options
-Time_Part :: forms.Time_Part
 calendar :: forms.calendar
 time_field :: forms.time_field
 Validation :: forms.Validation
@@ -270,7 +260,6 @@ log_view :: text.log_view
 paragraph :: text.paragraph
 paragraph_clamped :: text.paragraph_clamped
 Span :: text.Span
-Line :: text.Line
 Diff_Kind :: text.Diff_Kind
 Diff_Line :: text.Diff_Line
 Diff :: text.Diff
