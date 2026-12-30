@@ -103,19 +103,27 @@ binding_invalid_indices_rejected :: proc(t: ^testing.T) {
 	s: Stage
 	s.bind_generation, s.bind_current = current, &current
 
-	s.bind_view, s.bind_preview = 0, 2
-	testing.expect_value(t, publish(&s, &r, .View, next), vk.Result.ERROR_INITIALIZATION_FAILED)
-
-	s.bind_view, s.bind_preview = 1, 0
-	testing.expect_value(t, publish(&s, &r, .Preview, next), vk.Result.ERROR_INITIALIZATION_FAILED)
-
-	s.bind_view, s.bind_preview = 1, 1
-	testing.expect_value(t, publish(&s, &r, .View, next), vk.Result.ERROR_INITIALIZATION_FAILED)
-	testing.expect_value(t, publish(&s, &r, .Preview, next), vk.Result.ERROR_INITIALIZATION_FAILED)
-
-	s.bind_view, s.bind_preview = 1, 9 // an invalid preview also blocks drawing to the paired view
-	testing.expect_value(t, render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA), vk.Result.ERROR_INITIALIZATION_FAILED)
-	testing.expect_value(t, publish(&s, &r, .Preview, next), vk.Result.ERROR_INITIALIZATION_FAILED)
+	for c in ([]struct {
+		indices: [2]u32,
+		slot: Slot,
+		render_bad: bool,
+	}{
+		{{0, 2}, .View, false},
+		{{1, 0}, .Preview, false},
+		{{1, 1}, .View, false},
+		{{1, 1}, .Preview, false},
+		{{1, 9}, .Preview, true},
+	}) {
+		s.bind_view, s.bind_preview = c.indices[0], c.indices[1]
+		if c.render_bad {
+			testing.expect_value(
+				t,
+				render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA),
+				vk.Result.ERROR_INITIALIZATION_FAILED,
+			)
+		}
+		testing.expect_value(t, publish(&s, &r, c.slot, next), vk.Result.ERROR_INITIALIZATION_FAILED)
+	}
 
 	testing.expect_value(t, len(r.images), 2)
 	testing.expect_value(t, r.images[0], host_images[0])
