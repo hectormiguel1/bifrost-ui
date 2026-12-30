@@ -245,3 +245,48 @@ multi_select_field_disabled_closes_open_list :: proc(t: ^testing.T) {
 	testing.expect_value(t, clicks, 1)
 	testing.expect(t, has(&gui, item))
 }
+
+@(test)
+tag_input_field_adds_removes_and_closes_chips :: proc(t: ^testing.T) {
+	gui, th, log := test_ui(t), core.dark_theme(), Form_Log{}
+	defer bf.destroy(&gui)
+	tag_input_build(&gui, th, &log)
+	click(&gui, 1)
+	tag_enter(&gui, th, &log, "rust")
+	testing.expect(t, log.n == 1 && log.idx == 1 && shown(&gui, "rust") == 1)
+	tag_enter(&gui, th, &log, "systems")
+	tag_enter(&gui, th, &log, "   ")
+	testing.expect(t, log.n == 2 && log.idx == 2)
+	key(&gui, .Backspace)
+	tag_input_build(&gui, th, &log)
+	testing.expect(t, log.n == 3 && log.idx == 1 && shown(&gui, "systems") == 0 && shown(&gui, "rust") == 1)
+	for word in ([]string{"alpha", "beta", "gamma"}) do tag_enter(&gui, th, &log, word)
+	testing.expect_value(t, log.idx, 4)
+	click(&gui, bf.sub(1, core.Part.Item, 2))
+	tag_input_build(&gui, th, &log)
+	testing.expect(t, log.idx == 3 && shown(&gui, "beta") == 0 && shown(&gui, "alpha") == 1 && shown(&gui, "gamma") == 1)
+}
+
+@(test)
+multi_select_field_keyboard_and_click_toggles :: proc(t: ^testing.T) {
+	gui, th, picks := test_ui(t), core.dark_theme(), Form_Log{}
+	defer bf.destroy(&gui)
+	o := Multi_Select{options = []string{"First", "Second", "Third"}}
+	item := bf.sub(1, core.Part.Item, 0)
+	multi_select_build(&gui, th, &picks, o)
+	testing.expect_value(t, shown(&gui, "Select items"), 1)
+	multi_click(&gui, th, &picks, o, 1)
+	testing.expect(t, has(&gui, item))
+	multi_key(&gui, th, &picks, o, .Escape)
+	testing.expect(t, !has(&gui, item))
+	bf.focus(&gui, 1)
+	multi_key(&gui, th, &picks, o, .Space)
+	testing.expect(t, has(&gui, item))
+	key(&gui, .Down)
+	multi_key(&gui, th, &picks, o, .Space)
+	testing.expect(t, picks.n == 1 && picks.idx == 1 && shown(&gui, "1 selected") == 1)
+	for id in ([]u64{item, bf.sub(1, core.Part.Item, 2)}) do multi_click(&gui, th, &picks, o, id)
+	testing.expect(t, picks.n == 3 && picks.idx == 2 && shown(&gui, "3 selected") == 1)
+	multi_click(&gui, th, &picks, o, item)
+	testing.expect(t, shown(&gui, "2 selected") == 1 && has(&gui, item))
+}

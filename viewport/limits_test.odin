@@ -1,8 +1,13 @@
 package viewport
 
+import "bifrost:desktop"
+import "bifrost:host"
+import "core:fmt"
 import "core:math/linalg"
+import "core:os"
 import "core:sync"
 import "core:testing"
+import "core:time"
 import vk "vendor:vulkan"
 
 // Offline: u16 indices address at most 65536 vertices. Total index count is a separate limit, bounded only by u32.
@@ -52,4 +57,54 @@ draw_limit_256_accepted_257_refused :: proc(t: ^testing.T) {
 	res := render(&g.c, &r, &tgt, linalg.MATRIX4F32_IDENTITY, over)
 	testing.expect(t, res == .ERROR_INITIALIZATION_FAILED && test_calls == Test_Calls{})
 	testing.expect(t, test_render_to(t, &g.c, &r, &tgt, over[:MAX_DRAWS], out))
+}
+
+// Timings include the synchronous wait. Mesh replacement models CPU animation.
+@(test)
+stage_frame_costs :: proc(t: ^testing.T) {
+	if !live_enabled() || os.get_env("VIEWPORT_BENCH", context.temp_allocator) != "1" do return
+	h: host.Host
+	if !testing.expect_value(t, host.open(&h, "viewport-costs", 64, 64, false), vk.Result.SUCCESS) do return
+	defer host.close(&h)
+	s: Stage
+	r: desktop.Render
+	r.destination = host.present_handles(&h)
+	defer close(&r, &s)
+	camera := DEFAULT_CAMERA
+	request(&s, 640, 360, camera)
+	poll(&r, &s)
+	if !testing.expect(t, s.ready && s.failure == .SUCCESS) do return
+	mesh: Mesh
+	defer destroy_mesh(&s.gpu, &mesh)
+	defer set_draws(&s, nil)
+	verts, indices := test_quad(0.5, {255, 255, 255, 255})
+	draws := [1]Draw{{mesh = &mesh}}
+	for i in 0 ..< 32 {
+		set_draws(&s, nil)
+		destroy_mesh(&s.gpu, &mesh)
+		verts[0].position.x = -1 + f32(i) / 64
+		start := time.tick_now()
+		result := upload_mesh(&s.gpu, &mesh, verts[:], indices[:])
+		uploaded := time.tick_now()
+		if !testing.expect_value(t, result, vk.Result.SUCCESS) do return
+		set_draws(&s, draws[:])
+		poll(&r, &s)
+		animated := time.tick_now()
+		if !testing.expect_value(t, s.failure, vk.Result.SUCCESS) do return
+		camera.yaw += 0.01
+		width: u32 = 640 if i % 2 == 0 else 800
+		request(&s, width, 360, camera)
+		poll(&r, &s)
+		moved := time.tick_now()
+		if !testing.expect(t, s.camera == camera && s.failure == .SUCCESS) do return
+		request(&s, 1440 - width, 360, camera)
+		poll(&r, &s)
+		resized := time.tick_now()
+		if !testing.expect(t, s.target.color.extent.width == 1440 - width && s.failure == .SUCCESS) do return
+		fmt.printfln("VIEWPORT,%d,%d,%d,%d,%d,%d", i, width,
+			time.duration_nanoseconds(time.tick_diff(start, uploaded)),
+			time.duration_nanoseconds(time.tick_diff(uploaded, animated)),
+			time.duration_nanoseconds(time.tick_diff(animated, moved)),
+			time.duration_nanoseconds(time.tick_diff(moved, resized)))
+	}
 }

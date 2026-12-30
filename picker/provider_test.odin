@@ -103,6 +103,10 @@ vault_save_uses_custom_validation_and_join :: proc(t: ^testing.T) {
 	choose(&r.p)
 	testing.expect(t, !r.result.accepted && r.p.open)
 	testing.expect_value(t, r.p.error, "Enter a valid file name")
+	r.p.path_policy.join = proc(_: rawptr, _, _: string) -> string { return "" }
+	set_filename(&r.p, "valid")
+	choose(&r.p)
+	testing.expect(t, r.p.open && !r.result.accepted && r.p.error == "Cannot build the save path")
 }
 
 @(test)

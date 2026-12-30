@@ -234,6 +234,13 @@ save_requires_name_and_escape_cancels :: proc(t: ^testing.T) {
 	on_cancel(&Footer_Ctx{&r.p, r.p.generation, nil}, 0)
 	testing.expect(t, r.m.cancelled == token && !r.p.open && r.log.called && !r.log.accepted,
 		"Cancel closes and cancels pending request")
+	dm: Mock
+	dp: Picker
+	init(&dp, 48, mock_lister(&dm))
+	open(&dp, "/busy")
+	dtok := dp.token
+	destroy(&dp)
+	testing.expect(t, dm.cancelled == dtok && dp.lister.start == nil, "destroy cancels and clears")
 }
 
 @(test)
@@ -372,5 +379,31 @@ stale_row_activation_after_card_frame :: proc(t: ^testing.T) {
 	r.p.pending = false
 	row_activate(&current, 0)
 	testing.expect_value(t, r.m.dir, "/root/sub")
+}
+
+@(test)
+card_callbacks_use_caller_data :: proc(t: ^testing.T) {
+	r: Rig
+	init(&r.p, 64, {})
+	defer rig_destroy(&r)
+	rig_gui(t, &r)
+	open(&r.p, "/")
+	calls: [3]int
+	root := overlays.layers(bf.begin(&r.gui, 640, 480))
+	card_view(root, &r.p, core.dark_theme(), {
+		user = &calls,
+		paint = proc(_: bf.Canvas, user: rawptr) { (cast(^[3]int)user)[0] += 1 },
+		on_click = proc(user: rawptr, _: u64) { (cast(^[3]int)user)[1] += 1 },
+		on_event = proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
+			if ev.kind == .Key_Down do (cast(^[3]int)user)[2] += 1
+			return false
+		},
+	})
+	_ = bf.finish(&r.gui)
+	s := r.gui.items[r.gui.indices[r.p.id]].style
+	s.on_click(s.user, r.p.id)
+	_ = bf.focus(&r.gui, r.p.id)
+	bf.dispatch(&r.gui, {kind = .Key_Down, key = .F})
+	testing.expect_value(t, calls, [3]int{1, 1, 1})
 }
 

@@ -70,3 +70,31 @@ file_icon_siblings_are_eighteen_pixels_and_draw_themed_fills :: proc(t: ^testing
 	testing.expect(t, testutil.count_color(gui.quads, back) >= 4, "both folders draw tabbed amber backs")
 	testing.expect(t, testutil.count_color(gui.quads, c.surface) > 0, "open folder draws peeking sheet")
 }
+
+@(test)
+file_icon_preserves_parent_cached_row :: proc(t: ^testing.T) {
+	Ctx :: struct {
+		th:    core.Theme,
+		calls: int,
+	}
+	render :: proc(parent: bf.Element, _: int, user: rawptr) {
+		ctx := cast(^Ctx)user
+		ctx.calls += 1
+		file_icon(parent, ctx.th, "main.odin", false, false)
+	}
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	ctx := Ctx{th = core.dark_theme()}
+	core.cached_row(test_page(&gui, 80, 40), 42, 0, 1, render, &ctx)
+	bf.finish(&gui)
+	first_nodes := len(gui.nodes)
+	testing.expect_value(t, ctx.calls, 1)
+	testing.expect_value(t, len(gui.components), 1)
+	testing.expect(t, testutil.count_color(gui.quads, ctx.th.colors.info) > 0, "first frame draws source fill")
+	core.cached_row(test_page(&gui, 80, 40), 42, 0, 1, render, &ctx)
+	bf.finish(&gui)
+	testing.expect_value(t, ctx.calls, 1)
+	testing.expect_value(t, len(gui.components), 1)
+	testing.expect_value(t, len(gui.nodes), first_nodes)
+	testing.expect(t, testutil.count_color(gui.quads, ctx.th.colors.info) > 0, "replayed row retains source fill")
+}
