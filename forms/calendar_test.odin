@@ -8,11 +8,22 @@ import "../controls"
 import "../core"
 import "../testutil"
 
-@(private = "file") Calendar_Test_State :: struct {value: Date, hits: testutil.Hits}
-@(private = "file") Time_Test_State :: struct {value: Time, hits: testutil.Hits, last: Time}
+@(private = "file") Calendar_Test_State :: struct {
+	value: Date,
+	hits: testutil.Hits,
+}
+@(private = "file") Time_Test_State :: struct {
+	value: Time,
+	hits: testutil.Hits,
+	last: Time,
+}
 
 // A typed value: the text, the time it commits to, and the on_change count after it.
-@(private = "file") Typed_Step :: struct {text: string, want: Time, n: int}
+@(private = "file") Typed_Step :: struct {
+	text: string,
+	want: Time,
+	n: int,
+}
 
 @(private = "file") calendar_test_build :: proc(gui: ^bf.UI, s: ^Calendar_Test_State, o := Calendar_Options{}) {
 	calendar(bf.begin(gui, 640, 480), core.dark_theme(), 10, &s.value, o)

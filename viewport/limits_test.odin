@@ -39,7 +39,8 @@ check_source_u16_addressability :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 }
 
-// Live: MAX_DRAWS draws render. One more is refused before any descriptor or bind call, and the target and mesh stay usable.
+// Live: MAX_DRAWS draws render. One more is refused before any descriptor or bind call;
+// the target and mesh stay usable.
 @(test)
 draw_limit_256_accepted_257_refused :: proc(t: ^testing.T) {
 	if !live_enabled() do return
@@ -71,14 +72,19 @@ draw_limit_256_accepted_257_refused :: proc(t: ^testing.T) {
 	over := make([]Draw, MAX_DRAWS + 1)
 	defer delete(over)
 	for &d in over do d = Draw{mesh = &quad}
-	testing.expect_value(t, render(&g.c, &r, &tgt, linalg.MATRIX4F32_IDENTITY, over), vk.Result.ERROR_INITIALIZATION_FAILED)
+	testing.expect_value(
+		t,
+		render(&g.c, &r, &tgt, linalg.MATRIX4F32_IDENTITY, over),
+		vk.Result.ERROR_INITIALIZATION_FAILED,
+	)
 	testing.expect(t, test_calls == Test_Calls{})
 
 	// The refused call leaves the target and the caller's mesh usable.
 	testing.expect(t, test_render_to(t, &g.c, &r, &tgt, full, out))
 }
 
-// Live: a 257-draw request fails after a 256-draw frame was published. The failed frame keeps that image and the caller's mesh.
+// Live: a 257-draw request fails after a 256-draw frame was published.
+// The failed frame keeps that image and the caller's mesh.
 @(test)
 stage_257_draws_keeps_last_published_image :: proc(t: ^testing.T) {
 	if !live_enabled() do return

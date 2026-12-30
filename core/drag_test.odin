@@ -6,7 +6,11 @@ import "core:testing"
 
 @(test)
 fit_range_keeps_spans_pads_flat_data_and_falls_back :: proc(t: ^testing.T) {
-	for c in ([]struct {range: [2]f64, lo, hi: f64, want: [2]f64} {
+	for c in ([]struct {
+		range: [2]f64,
+		lo, hi: f64,
+		want: [2]f64,
+	} {
 		{{1, 5}, 2, 6, {1, 5}},
 		{{0, 0}, 2, 6, {2, 6}},
 		{{5, 1}, 4, 4, {3, 5}},

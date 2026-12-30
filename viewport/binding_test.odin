@@ -78,7 +78,11 @@ binding_stale_lease_rejected :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.images[0], fresh)
 
 	current = 6 // host reassigned the generation; the stage lease is stale
-	testing.expect_value(t, render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA), vk.Result.ERROR_INITIALIZATION_FAILED)
+	testing.expect_value(
+		t,
+		render_request(&s, &r, s.target.color.extent, DEFAULT_CAMERA),
+		vk.Result.ERROR_INITIALIZATION_FAILED,
+	)
 	stale := binding_image(37, 38)
 	testing.expect_value(t, publish(&s, &r, .View, stale), vk.Result.ERROR_INITIALIZATION_FAILED)
 	testing.expect_value(t, publish(&s, &r, .Preview, stale), vk.Result.ERROR_INITIALIZATION_FAILED)

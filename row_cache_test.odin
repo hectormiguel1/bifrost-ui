@@ -4,11 +4,16 @@ import bf "bifrost:."
 import "bifrost:edit"
 import "core:testing"
 
-@(private = "file") Records :: struct {ids, versions: [3]u64, names: [3]string, calls: [3]int}
+@(private = "file") Records :: struct {
+	ids, versions: [3]u64,
+	names: [3]string,
+	calls: [3]int,
+}
 @(private = "file")
 record_version :: proc(user: rawptr, row: int) -> u64 {
 	return (cast(^Records)user).versions[row]
 }
+
 @(test)
 table_reuses_only_unchanged_records :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -54,6 +59,7 @@ table_reuses_only_unchanged_records :: proc(t: ^testing.T) {
 	frame(&gui, &r, &cursor, &selected, &filter)
 	testing.expect_value(t, cursor, 0)
 }
+
 @(test)
 list_live_and_cached_rows :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -71,6 +77,7 @@ list_live_and_cached_rows :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, r.calls, [3]int{1, 3, 2})
 }
+
 @(test)
 tree_and_log_reuse_visible_text :: proc(t: ^testing.T) {
 	gui := test_ui(t)

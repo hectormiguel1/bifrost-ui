@@ -6,7 +6,12 @@ import "core:testing"
 import "bifrost:input"
 
 @(private = "file")
-Step :: struct { kind: input.Kind, button: input.Button, x, y: f32, shift: bool }
+Step :: struct {
+	kind: input.Kind,
+	button: input.Button,
+	x, y: f32,
+	shift: bool,
+}
 
 @(private = "file")
 play :: proc(k: ^Controller, steps: []Step) -> (c: Camera, clicks: int) {
@@ -18,11 +23,13 @@ play :: proc(k: ^Controller, steps: []Step) -> (c: Camera, clicks: int) {
 	}
 	return
 }
+
 @(private = "file")
 key :: proc(k: ^Controller, c: ^Camera, code: input.Key, kind := input.Kind.Key_Down) -> bool {
 	used, _ := controller_event(k, c, {kind = kind, key = code})
 	return used
 }
+
 @(test)
 controller_pointer_events :: proc(t: ^testing.T) {
 	turned, panned, looked, grounded := DEFAULT_CAMERA, DEFAULT_CAMERA, DEFAULT_CAMERA, DEFAULT_CAMERA
@@ -31,7 +38,14 @@ controller_pointer_events :: proc(t: ^testing.T) {
 	fly_look(&looked, 10, 20)
 	top_down(&grounded)
 	pan_ground(&grounded, 10, 20)
-	drags := []struct{name: string, mode: Mode, sec: bool, btn: input.Button, shift: bool, want: Camera}{
+	drags := []struct{
+		name: string,
+		mode: Mode,
+		sec: bool,
+		btn: input.Button,
+		shift: bool,
+		want: Camera,
+	}{
 		{"primary turns", .Orbit, false, .Primary, false, turned},
 		{"shift pans", .Orbit, false, .Primary, true, panned},
 		{"secondary pans", .Orbit, false, .Secondary, false, panned},
@@ -53,7 +67,12 @@ controller_pointer_events :: proc(t: ^testing.T) {
 		testing.expectf(t, same && clicks == 0 && k.drag == .None, "%s: got %v", tc.name, got)
 	}
 
-	for tc in ([]struct{slop: f32, btn: input.Button, x: f32, clicks: int}{
+	for tc in ([]struct{
+		slop: f32,
+		btn: input.Button,
+		x: f32,
+		clicks: int,
+	}{
 		{0, .Primary, 0, 1}, {0, .Primary, 1, 0}, {4, .Primary, 3, 1}, {4, .Primary, 4, 0}, {4, .Secondary, 0, 0},
 	}) {
 		k := Controller{slop = tc.slop}
@@ -159,7 +178,7 @@ controller_keys_modes_and_bad_input :: proc(t: ^testing.T) {
 	testing.expect(t, wait == -1 && fk.tick_ms == 0)
 	key(&fk, &fc, .W)
 	controller_event(&fk, &fc, {kind = .Blur})
-	testing.expect_value(t, fk.fly, Fly{})
+	testing.expect_value(t, fk.fly, Fly{speed = FLY_SPEED})
 	for mode in Mode {
 		bk, bc := Controller{mode = mode}, Camera{}
 		controller_event(&bk, &bc, {kind = .Scroll})

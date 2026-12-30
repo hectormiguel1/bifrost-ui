@@ -81,7 +81,10 @@ data_table_builds_rows_in_view_under_fixed_headers :: proc(t: ^testing.T) {
 	testing.expect_value(t, bf.bounds(r.first[1]).w, 80)
 
 	// A header click sorts up, a second down, a third moves to the other column.
-	for c in ([]struct {col: int, want: Sort}{{1, {1, .Ascending}}, {1, {1, .Descending}}, {2, {2, .Ascending}}}) {
+	for c in ([]struct {
+		col: int,
+		want: Sort,
+	}{{1, {1, .Ascending}}, {1, {1, .Descending}}, {2, {2, .Ascending}}}) {
 		testutil.click(gui, bf.sub(1, core.Part.Head, u64(c.col)))
 		testing.expect_value(t, r.sort, c.want)
 		table_build(&r)
@@ -124,8 +127,15 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 		{row = 1, shift = true, cursor = 1, want = {1, 2, 3, 4}},
 		{row = -1, key = .Down, cursor = 2, want = {2}},
 		{row = -1, key = .Down, shift = true, cursor = 3, want = {2, 3}},
-		{row = -1, key = .A, ctrl = true, cursor = 3, want = all},
+		{row = -1, key = .Down, shift = true, cursor = 4, want = {2, 3, 4}},
+		{row = -1, key = .Space, cursor = 4, want = {2, 3}},
+		{row = -1, key = .A, ctrl = true, cursor = 4, want = all},
+		{row = -1, key = .Home, cursor = 0, want = {0}},
+		{row = -1, key = .A, super = true, cursor = 0, want = all},
+		{row = -1, key = .Home, cursor = 0, want = {0}},
+		{row = -1, key = .Page_Down, cursor = 4, want = {4}},
 		{row = -1, key = .End, cursor = 49, want = {49}},
+		{row = -1, key = .Page_Up, cursor = 45, want = {45}},
 		{row = -1, key = .Up, shift = true, cursor = 44, want = {44, 45}},
 	}
 	for s, i in steps {
@@ -144,9 +154,16 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, bf.kept(gui, 1, core.Rows).scroll.y, 44 * 28)
 	testing.expect_value(t, testutil.count_color(gui.quads, core.dark_theme().colors.selected), 2)
 
-	// Enter activates.
+	// Enter activates; Home scrolls back so row clicks hit the top rows.
 	testutil.key(gui, .Enter)
 	testing.expect_value(t, r.activated, 44)
+	testutil.key(gui, .Home)
+	table_build(&r)
+	row_click(&r, 3)
+	testing.expect_value(t, r.activated, 44)
+	row_click(&r, 1)
+	row_click(&r, 1)
+	testing.expect_value(t, r.activated, 1)
 
 	// Single select: the cursor is the selection. Rows show hover and the caller's tone.
 	th := core.dark_theme()
@@ -168,6 +185,7 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.cursor, 2)
 
 	// A quick table activates on one click. Without quick, one click only selects.
+	r.t.rows = 50
 	r.t.quick = true
 	table_build(&r)
 	row_click(&r, 3)

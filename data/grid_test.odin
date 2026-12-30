@@ -164,13 +164,16 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	testutil.type(&r.gui, "x")
 	testing.expect_value(t, edit.value(&r.values[1 * 3 + 2]), "x")
 
-	// Down moves to the editor below; Tab wraps across rows.
+	// Down moves to the editor below; Tab wraps across rows; Shift+Tab returns to column 2.
 	grid_big_build(&r)
 	testutil.key(&r.gui, .Down)
 	testing.expect_value(t, r.selection, Grid_Cell{2, 2})
 	grid_big_build(&r)
 	testutil.key(&r.gui, .Tab)
 	testing.expect_value(t, r.selection, Grid_Cell{3, 0})
+	grid_big_build(&r)
+	testutil.key(&r.gui, .Tab, shift = true)
+	testing.expect_value(t, r.selection, Grid_Cell{2, 2})
 
 	// End defers focus to a rebuild when the row is not built yet, then reveals the row.
 	grid_big_build(&r)
@@ -185,6 +188,13 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	testutil.type(&r.gui, "x")
 	testing.expect(t, edit.value(&r.values[99 * 3 + 2]) == "x", "the newly revealed editor receives text")
 
+	// Home scrolls back to row 0 so row 99 is unbuilt before the replacement check.
+	testing.expect(t, bf.focus(&r.gui, 410), "the list can take focus intentionally")
+	testutil.key(&r.gui, .Home)
+	grid_big_build(&r)
+	first_field := bf.sub(bf.sub(410, core.Part.Item, u64(2)), core.Part.Field)
+	testing.expect_value(t, bf.focused(&r.gui), first_field)
+
 	// An editor replacement invalidates the request without dereferencing the old editor pointer.
 	edit_value, err := edit.init("replacement", r.gui.allocator)
 	if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
@@ -197,6 +207,11 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	r.replace_last = false
 
 	// Shrinking the data invalidates the pending coordinate request and clamps the selection.
+	r.row_count = 100
+	testing.expect(t, bf.focus(&r.gui, 410))
+	testutil.key(&r.gui, .Home)
+	grid_big_build(&r)
+	testing.expect_value(t, bf.focused(&r.gui), first_field)
 	testing.expect(t, bf.focus(&r.gui, 410))
 	testutil.key(&r.gui, .End)
 	r.row_count = 2

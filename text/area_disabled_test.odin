@@ -12,12 +12,18 @@ import "../core"
 
 @(private = "file") Disabled_Kind :: enum { Area, Editor, Paragraph }
 @(private = "file") Disabled_Hook :: enum { Click, Paint, Event }
-@(private = "file") Disabled_Sem :: struct { t: ^testing.T, box_id: u64, found_box: bool, desc_count: int }
+@(private = "file") Disabled_Sem :: struct {
+	t: ^testing.T,
+	box_id: u64,
+	found_box: bool,
+	desc_count: int,
+}
 @(private = "file") DISABLED_ZERO_SPAN := [1]Editor_Span{{start = 0, end = 2}}
 @(private = "file") disabled_event :: proc(user: rawptr, _: u64, _: bf.Event) -> bool {
 	(cast(^Hits)user).n += 1
 	return false
 }
+
 @(private = "file") disabled_paint :: proc(_: bf.Canvas, user: rawptr) { (cast(^Hits)user).n += 1 }
 @(private = "file") disabled_zero_hl :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
 	return DISABLED_ZERO_SPAN[:] if row == 0 && len(text) >= 2 else nil
@@ -96,7 +102,12 @@ disabled_build :: proc(
 @(test)
 text_widgets_disabled_initially_focused_ancestor_and_reenabled :: proc(t: ^testing.T) {
 	th := core.dark_theme()
-	cases := []struct{kind: Disabled_Kind, id: u64, bg, fg: bf.Color, initial, clip: string}{
+	cases := []struct{
+		kind: Disabled_Kind,
+		id: u64,
+		bg, fg: bf.Color,
+		initial, clip: string,
+	}{
 		{.Area, 10, th.colors.inset, th.colors.text, "alpha", "keep"},
 		{.Editor, 20, {}, {0.2, 0.9, 0.5, 1}, "let x = 1", "saved"},
 		{.Paragraph, 30, {}, th.colors.text, "", "unchanged"},
@@ -178,7 +189,15 @@ code_editor_glyph_click_uses_resolved_font_size :: proc(t: ^testing.T) {
 	inh_th := default_th
 	inh_th.font.body, inh_th.colors.text = 0, {}
 	explicit := bf.Style{font_size = 24, fg = {0.9, 0.7, 0.2, 1}, bold = true, mono = true}
-	Case :: struct { id: u64, th: core.Theme, pfs: f32, pfg: bf.Color, st: bf.Style, wfs: f32, wfg: bf.Color }
+	Case :: struct {
+		id: u64,
+		th: core.Theme,
+		pfs: f32,
+		pfg: bf.Color,
+		st: bf.Style,
+		wfs: f32,
+		wfg: bf.Color,
+	}
 	cases := []Case{
 		{41, default_th, 0, {}, {}, default_th.font.body, default_th.colors.text},
 		{42, default_th, 0, {}, explicit, 24, explicit.fg},

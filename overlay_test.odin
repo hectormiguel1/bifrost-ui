@@ -6,8 +6,13 @@ import "core"
 import "overlays"
 
 @(private = "file") Dialog_Rig :: struct {
-	gui: bf.UI, open: bool, o: Sheet, body, footer: bf.Element, hits: Hits,
+	gui: bf.UI,
+	open: bool,
+	o: Sheet,
+	body, footer: bf.Element,
+	hits: Hits,
 }
+
 // A page button, and a dialog with more body than any small window holds.
 @(private = "file")
 dialog_build :: proc(r: ^Dialog_Rig, w: f32 = 300, h: f32 = 260) {
@@ -23,6 +28,7 @@ dialog_build :: proc(r: ^Dialog_Rig, w: f32 = 300, h: f32 = 260) {
 	}
 	bf.finish(&r.gui)
 }
+
 @(test)
 dialog_shrinks_and_clips_in_a_small_window :: proc(t: ^testing.T) {
 	r := Dialog_Rig{gui = test_ui(t), open = true}
@@ -50,6 +56,7 @@ dialog_shrinks_and_clips_in_a_small_window :: proc(t: ^testing.T) {
 		testing.expect(t, near(card.y + card.h / 2, 1000) && bf.bounds(r.body).h >= 600)
 	}
 }
+
 @(test)
 dialog_traps_focus_dismisses_and_restores :: proc(t: ^testing.T) {
 	r := Dialog_Rig{gui = test_ui(t)}
@@ -99,6 +106,7 @@ dialog_traps_focus_dismisses_and_restores :: proc(t: ^testing.T) {
 	dialog_build(&r)
 	testing.expect_value(t, bf.focused(gui), u64(1))
 }
+
 @(test)
 sheets_hug_their_edges_and_close :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -136,9 +144,13 @@ sheets_hug_their_edges_and_close :: proc(t: ^testing.T) {
 		}
 	}
 }
+
 @(private = "file") Toast_Rig :: struct {
-	gui: bf.UI, top, bottom, tip: bool, hits: Hits,
+	gui: bf.UI,
+	top, bottom, tip: bool,
+	hits: Hits,
 }
+
 @(private = "file")
 toast_build :: proc(r: ^Toast_Rig) {
 	th := dark_theme()
@@ -151,6 +163,7 @@ toast_build :: proc(r: ^Toast_Rig) {
 	if r.tip do tooltip(&r.gui, th, 1, "Hint")
 	bf.finish(&r.gui)
 }
+
 @(test)
 toast_snackbar_and_tooltip_float_over_a_live_page :: proc(t: ^testing.T) {
 	r := Toast_Rig{gui = test_ui(t), top = true, bottom = true}
@@ -173,16 +186,26 @@ toast_snackbar_and_tooltip_float_over_a_live_page :: proc(t: ^testing.T) {
 	click_at(gui, 100, 100)
 	click(gui, 3)
 	testing.expect_value(t, r.hits, Hits{2, 3})
-	for c in ([]struct {id: u64, top, bottom: bool}{{2, false, true}, {4, false, false}}) {
+	for c in ([]struct {
+		id: u64,
+		top, bottom: bool,
+	}{{2, false, true}, {4, false, false}}) {
 		click(gui, bf.sub(c.id, core.Part.Close))
 		toast_build(&r)
 		testing.expectf(t, r.top == c.top && r.bottom == c.bottom && !has(gui, c.id), "%v: close", c.id)
 	}
 }
+
 @(private = "file") Panel_Rig :: struct {
-	gui: bf.UI, held: bool, kept, caller, bare: bf.Element, kept_open, caller_open: bool,
-	actions, bare_actions, track: bf.Element, scroll: bf.Scroll, fraction: f32,
+	gui: bf.UI,
+	held: bool,
+	kept, caller, bare: bf.Element,
+	kept_open, caller_open: bool,
+	actions, bare_actions, track: bf.Element,
+	scroll: bf.Scroll,
+	fraction: f32,
 }
+
 @(private = "file")
 panel_build :: proc(r: ^Panel_Rig) {
 	th := dark_theme()
@@ -207,6 +230,7 @@ panel_build :: proc(r: ^Panel_Rig) {
 	bf.label(view, "tall", {height = 500})
 	bf.finish(&r.gui)
 }
+
 @(test)
 panel_collapses_and_small_surfaces_measure :: proc(t: ^testing.T) {
 	r := Panel_Rig{gui = test_ui(t), held = true, fraction = 0.25}
@@ -253,14 +277,23 @@ panel_collapses_and_small_surfaces_measure :: proc(t: ^testing.T) {
 		bf.dispatch(gui, {kind = .Scroll, x = b.x + 10, y = b.y + 10, dy = -1})
 	}
 	testing.expect(t, bf.kept(gui, 16, bf.Scroll).y == 36 && r.scroll.y == 36)
-	for c in ([]struct {ev: bf.Event, glass, keys: bool} {
+	for c in ([]struct {
+		ev: bf.Event,
+		glass, keys: bool,
+	} {
 		{{kind = .Down}, true, true}, {{kind = .Scroll}, true, true},
 		{{kind = .Key_Down}, false, true}, {{kind = .Key_Down, ctrl = true}, false, false}, {{kind = .Text}, false, false},
 	}) {
 		testing.expect(t, overlays.shield(nil, 0, c.ev) == c.glass && overlays.shield_keys(nil, 0, c.ev) == c.keys)
 	}
 }
-@(private = "file") Menu_Rig :: struct {gui: bf.UI, picked: int, open: bool, body, footer: bf.Element}
+
+@(private = "file") Menu_Rig :: struct {
+	gui: bf.UI,
+	picked: int,
+	open: bool,
+	body, footer: bf.Element,
+}
 @(private = "file") menu_items := [3]Option{{label = "Cut"}, {label = "Copy"}, {label = "Paste", disabled = true}}
 // A caller's own button opens a menu, beside a dialog card placed in a small box of the page.
 @(private = "file")
@@ -280,6 +313,7 @@ menu_build :: proc(r: ^Menu_Rig) {
 	r.open = popup_menu(&r.gui, th, 5, menu_items[:], &r.picked)
 	bf.finish(&r.gui)
 }
+
 @(test)
 popup_menu_opens_from_a_callback_and_modal_card_fits_its_box :: proc(t: ^testing.T) {
 	r := Menu_Rig{gui = test_ui(t), picked = -1}

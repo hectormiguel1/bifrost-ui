@@ -102,7 +102,11 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 		"a clip spans its time on its lane")
 	testing.expect(t, testutil.rect_of(gui, clip_id(1)).y == 58 && !testutil.has(gui, clip_id(2)),
 		"a locked clip is not a target")
-	for c in ([]struct {x, dx: f32, snap: f64, start, length: f64} {
+	for c in ([]struct {
+		x, dx: f32,
+		snap: f64,
+		start, length: f64,
+	} {
 		{196, 50, 0, 20, 20}, {196, -400, 0, 0, 20}, {196, 900, 0, 80, 20}, {148, 25, 0, 15, 15}, {148, 300, 0, 29, 1},
 		{244, 50, 0, 10, 30}, {244, 900, 0, 10, 90}, {244, -300, 0, 10, 1}, {196, 37, 5, 15, 20}, {244, 12, 5, 10, 20},
 	}) {
@@ -142,7 +146,10 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 	testing.expect(t, r.clips[0].start == 0 && r.clips[1].length == 50 && r.playhead == 0)
 	r.snap = 0
 	Loss :: enum {Escape, Blur, Capture, Rebuild, Press_Elsewhere}
-	for c in ([]struct {x, y: f32, start, length, playhead: f64} {
+	for c in ([]struct {
+		x, y: f32,
+		start, length, playhead: f64,
+	} {
 		{196, 42, 20, 20, 0}, {148, 42, 20, 10, 0}, {244, 42, 10, 30, 0}, {346, 14, 10, 20, 60},
 	}) {
 		for loss in Loss {
@@ -189,7 +196,12 @@ timeline_moves_trims_rolls_back_scrubs_pans_and_zooms :: proc(t: ^testing.T) {
 	testing.expect_value(t, testutil.count_color(gui.quads,
 		core.dark_theme().colors.warning), 3) // the ruler's marker and a line on each lane
 	nan := f32(math.nan_f64())
-	for c in ([]struct {dy: f32, ctrl: bool, x: f32, want: [2]f64} {
+	for c in ([]struct {
+		dy: f32,
+		ctrl: bool,
+		x: f32,
+		want: [2]f64,
+	} {
 		{-1, false, 346, {0, 100}}, {1, true, 346, {7.5, 92.5}}, {-1, false, 346, {15, 100}}, {1, false, 346, {6.5, 91.5}},
 		{nan, true, 346, {6.5, 91.5}}, {nan, false, 346, {6.5, 91.5}}, {1, true, 96, {6.5, 78.75}},
 		{-40, true, 346, {0, 100}},

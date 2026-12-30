@@ -46,7 +46,10 @@ same :: proc(a, b: bf.Color) -> bool {
 
 @(test)
 hsv_and_rgb_convert_both_ways :: proc(t: ^testing.T) {
-	for c in ([]struct {h, s, v: f64, rgb: bf.Color} {
+	for c in ([]struct {
+		h, s, v: f64,
+		rgb: bf.Color,
+	} {
 		{0, 1, 1, {1, 0, 0, 1}},
 		{1.0 / 3, 1, 1, {0, 1, 0, 1}},
 		{2.0 / 3, 1, 1, {0, 0, 1, 1}},

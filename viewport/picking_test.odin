@@ -52,7 +52,11 @@ project_unproject_and_clip :: proc(t: ^testing.T) {
 	testing.expect(t, !uok && ook)
 
 	sv, _ := view_of(DEFAULT_CAMERA, 100, 100)
-	for c in ([]struct{a, b: [3]f32, pa, pb: [2]f32, ok: bool}{
+	for c in ([]struct{
+		a, b: [3]f32,
+		pa, pb: [2]f32,
+		ok: bool,
+	}{
 		{{-100, 0, 0}, {100, 0, 0}, {0, 50}, {100, 50}, true}, {{0, 0, 0}, {0, 100, 0}, {50, 50}, {50, 0}, true},
 		{{0, 0, 0}, {1, 0, 10}, {50, 50}, {100, 50}, true}, {{1, 0, 10}, {0, 0, 0}, {100, 50}, {50, 50}, true},
 		{{0, 0, 5}, {1, 0, 10}, {}, {}, false}, {{-1, 50, 0}, {1, 50, 0}, {}, {}, false},

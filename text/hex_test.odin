@@ -7,18 +7,26 @@ import bft "bifrost:text"
 import "core:testing"
 import "../core"
 
-@(private = "file") Hex_Rig :: struct { gui: bf.UI, data: [4096]u8, sel: [2]int, calls: int, last: [2]int }
+@(private = "file") Hex_Rig :: struct {
+	gui: bf.UI,
+	data: [4096]u8,
+	sel: [2]int,
+	calls: int,
+	last: [2]int,
+}
 @(private = "file") hex_record :: proc(user: rawptr, sel: [2]int) {
 	r := cast(^Hex_Rig)user
 	r.calls += 1
 	r.last = sel
 }
+
 @(private = "file") hex_build :: proc(r: ^Hex_Rig) {
 	hex_view(test_page(&r.gui, 800, 300), core.dark_theme(), 1, r.data[:], {
 		selection = &r.sel, height = 120, on_select = hex_record, user = r,
 	})
 	bf.finish(&r.gui)
 }
+
 @(private = "file") hex_click :: proc(r: ^Hex_Rig, index: int) {
 	cw, _ := bft.measure(&r.gui.font, "0", core.dark_theme().font.body, mono = true)
 	click_at(&r.gui, HEX_PAD + (HEX_ADDRESS + f32(index % 16) * 3 + 1) * cw, (f32(index / 16) + 0.5) * 24)
@@ -32,7 +40,11 @@ hex_view_navigation_and_selection_reporting :: proc(t: ^testing.T) {
 	hex_click(&r, 18)
 	hex_build(&r)
 	testing.expect(t, r.sel == {18, 18} && r.calls == 1 && r.last == {18, 18})
-	for s, i in ([]struct{k: input.Key, ctrl: bool, want, calls: int}{
+	for s, i in ([]struct{
+		k: input.Key,
+		ctrl: bool,
+		want, calls: int,
+	}{
 		{.Home, false, 16, 2}, {.Home, false, 16, 2}, {.End, false, 31, 3},
 		{.Home, true, 0, 4}, {.End, true, 4095, 5}, {.Page_Up, false, 4015, 6},
 		{.Page_Down, false, 4095, 7}, {.Page_Down, false, 4095, 7}, {.Page_Up, false, 4015, 8},
@@ -55,7 +67,11 @@ hex_view_navigation_and_selection_reporting :: proc(t: ^testing.T) {
 	hex_build(&r)
 	testing.expect_value(t, r.sel, [2]int{32, 40})
 	r.calls = 0
-	for c in ([]struct{ext: [2]int, k: input.Key, want: [2]int}{
+	for c in ([]struct{
+		ext: [2]int,
+		k: input.Key,
+		want: [2]int,
+	}{
 		{{200, 200}, .Right, {201, 201}}, {{0, -1}, .Right, {1, 1}}, {{5000, 5000}, .Home, {4080, 4080}},
 	}) {
 		r.sel = c.ext

@@ -12,16 +12,19 @@ import "../core"
 	for sp in line.spans do strings.write_string(&b, sp.content)
 	return strings.to_string(b)
 }
+
 @(private = "file") free_lines :: proc(lines: []Line) {
 	for line in lines do delete(line.spans)
 	delete(lines)
 }
+
 @(private = "file") rich_sample :: proc(color: bf.Color) -> [5]Span {
 	return {
 		{content = "Hello "}, {content = "bold", bold = true}, {content = " "},
 		{content = "code", mono = true, color = color}, {content = "  world"},
 	}
 }
+
 @(private = "file") diff_frame :: proc(gui: ^bf.UI, th: core.Theme, lines: []Diff_Line) {
 	diff_view(test_page(gui), th, 30, lines, {height = 110})
 	bf.finish(gui)
@@ -102,7 +105,10 @@ markdown_view_subset_empty_and_wrapped_bullet :: proc(t: ^testing.T) {
 	markdown_view(test_page(&gui), th, 20, src, {width = 500})
 	bf.finish(&gui)
 	f := th.font
-	for h in ([]struct{s: string, fs: f32}{{"Heading 1", f.heading}, {"Heading 2", f.title}, {"Heading 3", f.body}}) {
+	for h in ([]struct{
+		s: string,
+		fs: f32,
+	}{{"Heading 1", f.heading}, {"Heading 2", f.title}, {"Heading 3", f.body}}) {
 		st, _, ok := find_item(&gui, h.s)
 		testing.expect(t, ok && st.bold && st.font_size == h.fs)
 	}
@@ -153,7 +159,10 @@ diff_view_virtualizes_and_renders_kinds :: proc(t: ^testing.T) {
 	testing.expect(t, count_color(gui.quads, core.fade(th.colors.success, 0.14)) >= 1)
 	testing.expect(t, count_color(gui.quads, core.fade(th.colors.danger, 0.14)) >= 1)
 	cl := th.colors
-	for c in ([]struct{s: string, fg: bf.Color}{{"added   line", cl.success}, {"removed", cl.danger}, {"same", cl.text}}) {
+	for c in ([]struct{
+		s: string,
+		fg: bf.Color,
+	}{{"added   line", cl.success}, {"removed", cl.danger}, {"same", cl.text}}) {
 		st, _, ok := find_item(&gui, c.s)
 		testing.expect(t, ok && st.fg == c.fg && st.mono)
 	}
@@ -169,7 +178,12 @@ diff_view_virtualizes_and_renders_kinds :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(gui.components), 0)
 }
 
-@(private = "file") Log_Hook_Test :: struct { gui: bf.UI, entries: [2]Log_Entry, matched: int, custom: bool }
+@(private = "file") Log_Hook_Test :: struct {
+	gui: bf.UI,
+	entries: [2]Log_Entry,
+	matched: int,
+	custom: bool,
+}
 @(private = "file") log_test_prefix :: proc(i: int, _: rawptr) -> string { return "time " if i == 1 else "" }
 @(private = "file") log_test_row :: proc(row: bf.Element, i: int, user: rawptr) {
 	(cast(^Log_Hook_Test)user).custom = i == 1

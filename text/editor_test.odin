@@ -15,18 +15,26 @@ import "../core"
 @(private = "file") hl_keyword :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
 	return HL_KEYWORD[:] if row == 0 && len(text) >= 3 else nil
 }
+
 @(private = "file") hl_overlap :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
 	return HL_OVERLAP[:] if row == 0 && len(text) >= 8 else nil
 }
+
 @(private = "file") editor_frame :: proc(g: ^bf.UI, id: u64, l: ^[dynamic]edit.Edit, o := Code_Editor{}, w: f32 = 640) {
 	code_editor(test_page(g, w), core.dark_theme(), id, l, o)
 	bf.finish(g)
 }
+
 @(private = "file") editor_undo :: proc(g: ^bf.UI, id: u64, l: ^[dynamic]edit.Edit, o := Code_Editor{}) {
 	key(g, .Z, ctrl = true)
 	editor_frame(g, id, l, o)
 }
-@(private = "file") HL_Label :: struct { text: string, rect: bf.Rect, fg: bf.Color }
+
+@(private = "file") HL_Label :: struct {
+	text: string,
+	rect: bf.Rect,
+	fg: bf.Color,
+}
 // Content labels of one logical row in paint order (skipping gutter), plus visual-line info.
 @(private = "file") hl_row :: proc(gui: ^bf.UI, row: u64) -> (out: []HL_Label, line_count, first_len: int) {
 	row_idx, ok := gui.indices[row]
@@ -46,6 +54,7 @@ import "../core"
 	}
 	return buf[:], line_count, first_len
 }
+
 @(private = "file") hl_spells :: proc(labels: []HL_Label, text: string) -> bool {
 	at := 0
 	for l in labels {
@@ -70,7 +79,10 @@ code_editor_accepts_input_selection_and_undo_redo :: proc(t: ^testing.T) {
 	type(&gui, "d")
 	editor_frame(&gui, 31, &lines, o)
 	testing.expect_value(t, edit.value(&lines[0]), "abcd")
-	for step in ([]struct{ev: bf.Event, want: string}{
+	for step in ([]struct{
+		ev: bf.Event,
+		want: string,
+	}{
 		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"}, {{kind = .Key_Down, key = .Y, super = true}, "abcd"},
 		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"}, {{kind = .Key_Down, key = .Z, ctrl = true, shift = true}, "abcd"},
 		{{kind = .Key_Down, key = .Y, ctrl = true}, "abcd"},
@@ -187,7 +199,13 @@ code_editor_generation_and_history_byte_budget :: proc(t: ^testing.T) {
 	testing.expect_value(t, edit.value(&doc[0]), "xyz")
 
 	// Empty snapshot (0 bytes), UTF-8 multiline (5 bytes), eviction, oversized inverse.
-	for c in ([]struct{id: u64, init: string, o: Code_Editor, seq: string, split: bool}{
+	for c in ([]struct{
+		id: u64,
+		init: string,
+		o: Code_Editor,
+		seq: string,
+		split: bool,
+	}{
 		{70, "", {history_bytes = 1}, "x", false}, {71, "é", {history_bytes = 5}, "x", true},
 		{72, "", {history_limit = 8, history_bytes = 3}, "abc\b", false}, {73, "a", {history_bytes = 1}, "b", false},
 	}) {

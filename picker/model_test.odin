@@ -75,7 +75,10 @@ search_matches_case_insensitively_and_combines_with_suffix :: proc(t: ^testing.T
 		{"beta.txt", "/root/beta.txt", false, 0},
 		{"gamma.DAT", "/root/gamma.DAT", false, 0},
 	})
-	for c in ([]struct { search: string, want: []string }{
+	for c in ([]struct {
+		search: string,
+		want: []string,
+	}{
 		{"dat", {"alpha.dat", "gamma.DAT"}},
 		{"ALPHA", {"alpha.dat"}},
 	}) {

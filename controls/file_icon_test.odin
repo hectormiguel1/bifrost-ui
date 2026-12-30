@@ -22,7 +22,10 @@ quads_in :: proc(t: ^testing.T, gui: ^bf.UI, slot: bf.Rect) {
 
 @(test)
 file_icon_classifies_common_extensions :: proc(t: ^testing.T) {
-	for c in ([]struct {name: string, kind: File_Kind} {
+	for c in ([]struct {
+		name: string,
+		kind: File_Kind,
+	} {
 		{"main.odin", .Source}, {"photo.PNG", .Image}, {"pack.tar.gz", .Archive},
 		{"song.flac", .Music}, {"config.toml", .Data}, {"notes.md", .Text}, {"README", .Generic},
 	}) {

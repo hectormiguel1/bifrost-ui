@@ -98,6 +98,9 @@ tree_view_opens_closes_and_walks :: proc(t: ^testing.T) {
 	testing.expect(t, r.saw, "the activate callback sees the expansion its Enter caused")
 
 	// A double click activates and toggles; a leaf only activates.
+	tree_click(&r, 1, 0)
+	tree_click(&r, 1, 0)
+	testing.expect(t, r.activated == 5 && !r.open[5])
 	tree_click(&r, 0, 0)
 	tree_click(&r, 0, 0)
 	testing.expect(t, r.activated == 0 && r.open[0])
@@ -320,7 +323,13 @@ tree_custom_icon_uses_slot_node_state_and_safe_depths :: proc(t: ^testing.T) {
 	items := [3]Tree_Node{{label = "Root"}, {label = "Bad", depth = max(int)}, {label = "Other"}}
 	open := [3]bool{false, true, true}
 	r := Rec{color = marker}
-	tree_view(test_page(&gui), core.dark_theme(), 10, items[:], Tree{expanded = open[:], icon = draw, user = &r})
+	tree_view(
+		test_page(&gui),
+		core.dark_theme(),
+		10,
+		items[:],
+		Tree{height = 140, expanded = open[:], icon = draw, user = &r},
+	)
 	bf.finish(&gui)
 	testing.expect(t, r.count == 2 && r.nodes[0] == 0 && r.nodes[1] == 2, "deep nodes are skipped")
 	testing.expect(t, !r.expanded[0] && !r.expanded[1])

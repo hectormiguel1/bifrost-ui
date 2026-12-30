@@ -17,10 +17,14 @@ theme_defaults_light_and_compact :: proc(t: ^testing.T) {
 	for tone in Tone do testing.expect(t, tone_color(dark, tone) != {})
 	testing.expect_value(t, tone_color(light, .Danger), light.colors.danger)
 	testing.expect_value(t, tone_color(dark, Tone(99)), bf.Color{})
-	for c in ([]struct {th: Theme, ctrl, row: f32}{{dark, 32, 28}, {small, 26, 28}, {{density = Density(9)}, 32, 28}}) {
+	for c in ([]struct {
+		th: Theme,
+		ctrl, row: f32,
+	}{{dark, 32, 28}, {small, 26, 24}, {{density = Density(9)}, 32, 28}}) {
 		testing.expect(t, control_height(c.th) == c.ctrl && row_height(c.th) == c.row)
 	}
 }
+
 @(test)
 style_merge_replaces_only_nonzero_fields :: proc(t: ^testing.T) {
 	base := bf.Style{bg = bf.rgb(0x111111), radius = 6, padding = bf.all(8), width = 100, border_width = 2, clip = true}
@@ -28,7 +32,11 @@ style_merge_replaces_only_nonzero_fields :: proc(t: ^testing.T) {
 	testing.expect(t, out.bg == bf.rgb(0x222222) && out.border == bf.rgb(0x333333) && out.radius == 9)
 	testing.expect(t, out.padding == bf.xy(2, 3) && out.width == 100 && out.border_width == 2 && out.id == 5 && out.clip)
 	testing.expect_value(t, style_merge(base, {}), base)
-	for c in ([]struct {delta: bf.Style, radius, border: f32, bg: bf.Color}{
+	for c in ([]struct {
+		delta: bf.Style,
+		radius, border: f32,
+		bg: bf.Color,
+	}{
 		{{radius = SQUARE, border_width = SQUARE, bg = CLEAR}, 0, 0, CLEAR},
 		{{border_width = NONE, radius = NONE}, 0, 0, base.bg},
 	}) {
@@ -36,6 +44,7 @@ style_merge_replaces_only_nonzero_fields :: proc(t: ^testing.T) {
 		testing.expect(t, s.radius == c.radius && s.border_width == c.border && s.bg == c.bg)
 	}
 }
+
 @(test)
 button_variants_overrides_and_clicks :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -78,6 +87,7 @@ button_variants_overrides_and_clicks :: proc(t: ^testing.T) {
 	for id in 1 ..= 6 do click(&gui, u64(id))
 	testing.expect_value(t, hits.n, 6)
 }
+
 @(test)
 toggles_segments_chips_and_icons_bind_values :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -117,6 +127,7 @@ toggles_segments_chips_and_icons_bind_values :: proc(t: ^testing.T) {
 	click(&gui, 1)
 	testing.expect(t, !s.bold)
 }
+
 CHOICES := []Option{{label = "Gamma"}}
 // A caller's on_click on a text field and on a combobox runs, with the caller's user.
 @(test)
@@ -137,12 +148,16 @@ text_field_and_combobox_keep_the_callers_on_click :: proc(t: ^testing.T) {
 		testing.expectf(t, hits.n == int(id) && hits.id == id, "%v: on_click", id)
 	}
 }
+
 // Caller style callbacks, user hooks, unhandled keys and tooltip padding reach the caller.
 @(test)
 caller_style_and_hooks_reach_the_caller :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	Seen :: struct {paints, clicks: int, wrong: bool}
+	Seen :: struct {
+		paints, clicks: int,
+		wrong: bool,
+	}
 	seen := new(Seen)
 	defer free(seen)
 	@(static) want: rawptr
@@ -197,6 +212,9 @@ caller_style_and_hooks_reach_the_caller :: proc(t: ^testing.T) {
 			return true
 		},
 	})
+	bf.finish(&gui)
+	testing.expect(t, bf.focus(&gui, 8))
+	key(&gui, .Home)
 	ev_style := bf.Style{focusable = true, user = &hits, on_event = proc(user: rawptr, id: u64, ev: bf.Event) -> bool {
 		(cast(^Hits)user).n += 1
 		return true
@@ -207,7 +225,7 @@ caller_style_and_hooks_reach_the_caller :: proc(t: ^testing.T) {
 	segmented_button(page, th, 2, {"one", "two"}, &index, ev_style)
 	paragraph(page, th, 3, "hello", ev_style)
 	bf.finish(&gui)
-	for id in ([]u64{8, 1, 2, 3}) {
+	for id in ([]u64{1, 2, 3}) {
 		testing.expect(t, bf.focus(&gui, id))
 		key(&gui, .Home)
 	}

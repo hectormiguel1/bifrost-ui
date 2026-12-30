@@ -7,8 +7,14 @@ import "core"
 import ui_text "text"
 
 @(private = "file") Hex_Rig :: struct {
-	gui: bf.UI, data: [4096]u8, count: int, sel: [2]int, o: Hex, cw: f32,
+	gui: bf.UI,
+	data: [4096]u8,
+	count: int,
+	sel: [2]int,
+	o: Hex,
+	cw: f32,
 }
+
 // Rows are 24 high and five show. The view sits at the top left of the page.
 @(private = "file")
 hex_build :: proc(r: ^Hex_Rig) {
@@ -19,6 +25,7 @@ hex_build :: proc(r: ^Hex_Rig) {
 	bf.finish(&r.gui)
 	r.cw, _ = bft.measure(&r.gui.font, "0", th.font.body, mono = true)
 }
+
 // The middle of a byte's hex pair, or of its character in the text column.
 @(private = "file")
 byte_at :: proc(r: ^Hex_Rig, index: int, text := false) -> (x, y: f32) {
@@ -28,6 +35,7 @@ byte_at :: proc(r: ^Hex_Rig, index: int, text := false) -> (x, y: f32) {
 	if text do chars = ui_text.HEX_ADDRESS + f32(cols) * 3 + 1 + col + 0.5
 	return ui_text.HEX_PAD + chars * r.cw, (f32(index / cols) + 0.5) * 24
 }
+
 @(test)
 hex_view_shows_rows_and_selects_bytes :: proc(t: ^testing.T) {
 	r := Hex_Rig{gui = test_ui(t), count = 4096, sel = {0, -1}}
@@ -43,7 +51,11 @@ hex_view_shows_rows_and_selects_bytes :: proc(t: ^testing.T) {
 	testing.expect_value(t, count_color(gui.quads, dark_theme().colors.selected), 0)
 	// A click picks a byte from either column, Shift extends from where the selection began, and
 	// a drag sweeps. A pointer that only passes over selects nothing.
-	Step :: struct {kind: enum {Click, Shift_Click, Text_Click, Press, Drag, Release, Hover}, index: int, want: [2]int}
+	Step :: struct {
+		kind: enum {Click, Shift_Click, Text_Click, Press, Drag, Release, Hover},
+		index: int,
+		want: [2]int,
+	}
 	for s, i in ([]Step {
 		{.Click, 18, {18, 18}}, {.Hover, 40, {18, 18}}, {.Shift_Click, 40, {18, 40}}, {.Shift_Click, 3, {3, 18}},
 		{.Text_Click, 35, {35, 35}}, {.Press, 18, {18, 18}}, {.Drag, 37, {18, 37}}, {.Drag, 5, {5, 18}},
@@ -89,7 +101,12 @@ hex_view_shows_rows_and_selects_bytes :: proc(t: ^testing.T) {
 	click_at(gui, byte_at(&r, 5))
 	testing.expect(t, bf.kept(gui, 2, ui_text.Hex_State).sel == [2]int{5, 5} && r.sel == [2]int{0, -1})
 }
-@(private = "file") Log_Rig :: struct {gui: bf.UI, entries: [dynamic]Log_Entry, o: Log}
+
+@(private = "file") Log_Rig :: struct {
+	gui: bf.UI,
+	entries: [dynamic]Log_Entry,
+	o: Log,
+}
 @(private = "file")
 log_build :: proc(r: ^Log_Rig) {
 	o := r.o
@@ -97,6 +114,7 @@ log_build :: proc(r: ^Log_Rig) {
 	log_view(test_page(&r.gui), dark_theme(), 1, r.entries[:], o)
 	bf.finish(&r.gui)
 }
+
 @(test)
 log_view_filters_and_follows :: proc(t: ^testing.T) {
 	r := Log_Rig{gui = test_ui(t)}
@@ -105,7 +123,11 @@ log_view_filters_and_follows :: proc(t: ^testing.T) {
 	gui := &r.gui
 	append(&r.entries, Log_Entry{.Info, "Loaded 3 files"}, Log_Entry{.Debug, "cache hit"})
 	append(&r.entries, Log_Entry{.Warning, "Disk almost full"}, Log_Entry{.Error, "Write failed: disk full"})
-	for c in ([]struct {show: bit_set[Severity], filter: string, want: [4]int} {
+	for c in ([]struct {
+		show: bit_set[Severity],
+		filter: string,
+		want: [4]int,
+	} {
 		{{}, "", {1, 1, 1, 1}}, {{.Warning, .Error}, "", {0, 0, 1, 1}}, {{.Debug}, "", {0, 1, 0, 0}},
 		{{}, "DISK", {0, 0, 1, 1}}, {{.Error}, "disk", {0, 0, 0, 1}}, {{.Info}, "disk", {0, 0, 0, 0}},
 	}) {
@@ -141,6 +163,7 @@ log_view_filters_and_follows :: proc(t: ^testing.T) {
 	bf.finish(gui)
 	testing.expect(t, scroll(gui, 2) == 0 && shown(gui, "Loaded 3 files") == 1 && len(gui.items) < 60)
 }
+
 @(test)
 code_view_numbers_and_marks_lines :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -160,7 +183,11 @@ code_view_numbers_and_marks_lines :: proc(t: ^testing.T) {
 	testing.expect(t, shown(&gui, "    first") == 1 && shown(&gui, "line 1") == 1)
 	testing.expect(t, shown(&gui, "200") == 0 && len(gui.items) < 60, "300 lines are never built")
 	testing.expect_value(t, count_color(gui.quads, th.colors.selected), 0)
-	for c in ([]struct {o: Code, number: string, marks: int} {
+	for c in ([]struct {
+		o: Code,
+		number: string,
+		marks: int,
+	} {
 		{{marked = 3}, "3", 1}, {{marked = 250}, "250", 0},
 		{{first = 100, marked = 102}, "102", 1}, {{first = 100, marked = 3}, "100", 0},
 	}) {
@@ -178,6 +205,7 @@ code_view_numbers_and_marks_lines :: proc(t: ^testing.T) {
 	bf.finish(&gui)
 	testing.expect_value(t, shown(&gui, "a   b   "), 1)
 }
+
 @(test)
 hex_view_bounds_an_absurd_column_count :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -189,6 +217,7 @@ hex_view_bounds_an_absurd_column_count :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, shown(&gui, "AB "), 1)
 }
+
 // Every match the window, the tail or the scan fallback gives must be the entry a plain scan finds.
 @(test)
 log_index_finds_each_match_at_every_scroll :: proc(t: ^testing.T) {
@@ -215,6 +244,7 @@ log_index_finds_each_match_at_every_scroll :: proc(t: ^testing.T) {
 		}
 	}
 }
+
 @(test)
 hex_view_retained_selection_and_displayed_byte :: proc(t: ^testing.T) {
 	gui := test_ui(t)
@@ -229,10 +259,11 @@ hex_view_retained_selection_and_displayed_byte :: proc(t: ^testing.T) {
 	hex_view(test_page(&gui), dark_theme(), 1, short)
 	bf.finish(&gui)
 	testing.expect(t, st.pivot == 7 && st.at == 7)
-	r := Hex_Rig{gui = gui, count = 4096, sel = {0, -1}}
+	r := Hex_Rig{gui = test_ui(t), count = 4096, sel = {0, -1}}
+	defer bf.destroy(&r.gui)
 	r.o.style.font_size = 20
 	hex_build(&r)
-	r.cw, _ = bft.measure(&gui.font, "0", 20, mono = true)
+	r.cw, _ = bft.measure(&r.gui.font, "0", 20, mono = true)
 	x, y := byte_at(&r, 5)
 	bf.dispatch(&r.gui, {kind = .Scroll, x = x, y = y, dy = -2})
 	click_at(&r.gui, x, y)

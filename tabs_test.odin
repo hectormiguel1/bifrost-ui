@@ -18,7 +18,12 @@ tab_keys_move_focus_and_selection :: proc(t: ^testing.T) {
 	build(&gui, th, &selected, false)
 	testing.expect(t, bf.focus(&gui, bf.sub(10, core.Part.Item, 1)))
 	build(&gui, th, &selected, false)
-	for c in ([]struct {k: input.Key, ctrl: bool, vertical: bool, want: int}{
+	for c in ([]struct {
+		k: input.Key,
+		ctrl: bool,
+		vertical: bool,
+		want: int,
+	}{
 		{.Right, true, false, 1}, {.Right, false, false, 2}, {.End, false, false, 3},
 		{.Up, false, true, 2}, {.Home, false, true, 0}, {.Up, false, true, 3}, {.Down, false, true, 0},
 	}) {

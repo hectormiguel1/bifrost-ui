@@ -211,9 +211,11 @@ stage_live_view :: proc(root: bifrost.Element, _: rawptr) {
 	bifrost.image(root, 1, {grow = 1})
 	bifrost.image(root, 2, {grow = 1})
 }
+
 stage_live_drawn :: proc(c: u32) -> bool {
 	return abs(int(c & 0xff) - 15) > 1 || abs(int((c >> 8) & 0xff) - 18) > 1 || abs(int((c >> 16) & 0xff) - 23) > 1
 }
+
 stage_live_readback :: proc(p: ^Stage_Probe) {
 	s := &p.stage
 	if !s.ready || s.dirty || s.target.color.image == {} do return
@@ -231,6 +233,7 @@ stage_live_readback :: proc(p: ^Stage_Probe) {
 	sync.atomic_store(&p.seen_hash, hash.fnv64a(p.pixels[:n]))
 	sync.atomic_store(&p.seen_extent, u64(ext.width) << 32 | u64(ext.height))
 }
+
 stage_live_poll :: proc(r: ^desktop.Render, user: rawptr) -> time.Duration {
 	p := cast(^Stage_Probe)user
 	s := &p.stage
@@ -261,6 +264,7 @@ stage_live_poll :: proc(r: ^desktop.Render, user: rawptr) -> time.Duration {
 	stage_live_readback(p)
 	return wait
 }
+
 stage_live_close :: proc(r: ^desktop.Render, user: rawptr) {
 	p := cast(^Stage_Probe)user
 	s := &p.stage
@@ -273,6 +277,7 @@ stage_live_close :: proc(r: ^desktop.Render, user: rawptr) {
 	p.closes += 1
 	p.step = 0
 }
+
 stage_live_wait :: proc(app: ^desktop.App, p: ^Stage_Probe, w, h: u32, flag: ^int = nil, diff: u64 = 0) -> bool {
 	want := u64(w) << 32 | u64(h)
 	for _ in 0 ..< LIVE_STEPS {

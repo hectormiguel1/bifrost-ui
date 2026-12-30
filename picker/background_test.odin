@@ -231,7 +231,6 @@ background_supersede_owned_copy_and_cancel :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(res.entries), 1)
 	if len(res.entries) == 1 do testing.expect_value(t, res.entries[0].name, "b.txt")
 
-
 	// Cancelling a completed result frees it without transferring.
 	seen := bg_wake_seen()
 	tok_c, ok_c := l.start(l.user, dir_a, context.allocator, false)

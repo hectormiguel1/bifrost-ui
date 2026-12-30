@@ -33,6 +33,7 @@ scroll_thumb_paints_and_drags_across_frames :: proc(t: ^testing.T) {
 	build(&gui, &sc, 50)
 	testing.expect(t, sc.y == 0 && len(gui.quads) == 1)
 }
+
 @(test)
 scroll_thumb_does_not_select_rows :: proc(t: ^testing.T) {
 	gui := test_ui(t)

@@ -7,7 +7,13 @@ import "core:testing"
 @(test)
 fly_step_speed_and_look :: proc(t: ^testing.T) {
 	nan, inf := math.nan_f32(), math.inf_f32(1)
-	for c in ([]struct{yaw, pitch: f32, held: bit_set[Fly_Key], fast: bool, speed, dt: f32, want: [3]f32}{
+	for c in ([]struct{
+		yaw, pitch: f32,
+		held: bit_set[Fly_Key],
+		fast: bool,
+		speed, dt: f32,
+		want: [3]f32,
+	}{
 		{0, 0, {.Forward}, false, 2, 0.1, {0, 0, -0.2}}, {0, 0, {.Forward}, true, 2, 0.1, {0, 0, -0.8}},
 		{0, 0, {.Forward, .Back}, false, 2, 0.1, {}}, {0, 0, {.Forward, .Right}, false, 2, 0.1, {0.2, 0, -0.2}},
 		{0, 0, {.Left}, false, 2, 0.1, {-0.2, 0, 0}}, {0, 0, {.Up}, false, 2, 0.1, {0, 0.2, 0}},

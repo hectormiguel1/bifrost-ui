@@ -10,8 +10,10 @@ import "../core"
 
 @(private)
 Area_Clip :: struct { value: string }
+
 @(private)
 area_clip_get :: proc(user: rawptr) -> string { return (cast(^Area_Clip)user).value }
+
 @(private)
 area_clip_set :: proc(user: rawptr, value: string) -> bool {
 	c := cast(^Area_Clip)user
@@ -19,6 +21,7 @@ area_clip_set :: proc(user: rawptr, value: string) -> bool {
 	c.value = strings.clone(value)
 	return true
 }
+
 @(private)
 init_lines :: proc(t: ^testing.T, values: ..string) -> [dynamic]edit.Edit {
 	lines: [dynamic]edit.Edit
@@ -27,26 +30,31 @@ init_lines :: proc(t: ^testing.T, values: ..string) -> [dynamic]edit.Edit {
 	}
 	return lines
 }
+
 @(private)
 destroy_lines :: proc(lines: ^[dynamic]edit.Edit) {
 	for &e in lines do edit.destroy(&e)
 	delete(lines^)
 }
+
 @(private)
 find_item :: proc(gui: ^bf.UI, value: string) -> (style: bf.Style, bounds: bf.Rect, ok: bool) {
 	for it, i in gui.items do if it.value == value do return it.style, bf.bounds({ui = gui, index = i}), true
 	return
 }
+
 @(private)
 label_count :: proc(gui: ^bf.UI) -> (n: int) {
 	for it in gui.items do if it.value != "" do n += 1
 	return
 }
+
 @(private)
 area_frame :: proc(gui: ^bf.UI, id: u64, lines: ^[dynamic]edit.Edit, o := bf.Style{}, w: f32 = 640, h: f32 = 480) {
 	text_area(test_page(gui, w, h), core.dark_theme(), id, lines, o)
 	bf.finish(gui)
 }
+
 @(private)
 is_under :: proc(gui: ^bf.UI, index, root: int) -> bool {
 	for p := index; p >= 0; p = gui.nodes[p].parent do if p == root do return true

@@ -61,7 +61,11 @@ transport_buttons_report_what_was_asked_and_track_seeks :: proc(t: ^testing.T) {
 	defer bf.destroy(&r.gui)
 	gui := &r.gui
 	speeds := [2]f64{1, 4}
-	for c in ([]struct {t: Transport, part: Transport_Part, want: Report} {
+	for c in ([]struct {
+		t: Transport,
+		part: Transport_Part,
+		want: Report,
+	} {
 		{{}, .Play, {.Play, 0}}, {{playing = true}, .Play, {.Pause, 0}}, {{playing = true}, .Stop, {.Stop, 0}},
 		{{range = {0, 50}}, .Step_Back, {.Step_Back, -0.5}}, {{range = {0, 50}, step = 2}, .Step_Forward, {.Step_Forward, 2}},
 		{{}, .Loop, {.Loop, 1}}, {{looping = true}, .Loop, {.Loop, 0}}, {{speed = 1}, .Speed, {.Speed, 2}},
@@ -132,7 +136,11 @@ transport_buttons_report_what_was_asked_and_track_seeks :: proc(t: ^testing.T) {
 	r.t.keys = proc(_: rawptr, ev: bf.Event, value: f64) -> (f64, bool) {
 		return 9, ev.key == .K
 	}
-	for c in ([]struct {key: input.Key, playing: bool, want: Report} {
+	for c in ([]struct {
+		key: input.Key,
+		playing: bool,
+		want: Report,
+	} {
 		{.Space, false, {.Play, 0}}, {.Space, true, {.Pause, 0}}, {.Right, false, {.Seek, 3}},
 		{.Left, false, {.Seek, 1}}, {.End, false, {.Seek, 10}}, {.K, false, {.Seek, 9}},
 	}) {
@@ -150,7 +158,11 @@ transport_time_formats_each_unit_and_next_speed :: proc(t: ^testing.T) {
 	nan := 0.0
 	nan /= nan
 	test_page(&gui)
-	for c in ([]struct {t: Transport, position: f64, want: string} {
+	for c in ([]struct {
+		t: Transport,
+		position: f64,
+		want: string,
+	} {
 		{{range = {0, 120}}, 65.25, "01:05.250 / 02:00.000"}, {{range = {10, 20}}, 15, "00:05.000 / 00:10.000"},
 		{{range = {0, 90_000}, unit = .Milliseconds}, 1500, "00:01.500 / 01:30.000"},
 		{{range = {0, 240}, unit = .Frames}, 12.9, "12 / 240"},

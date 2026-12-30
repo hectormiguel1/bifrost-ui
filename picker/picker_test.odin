@@ -19,13 +19,25 @@ Mock :: struct {
 	parent_buf, join_buf: [128]u8,
 	disagree:    bool,
 }
-Result_Log :: struct { called: bool, accepted: bool }
+
+Result_Log :: struct {
+	called: bool,
+	accepted: bool,
+}
+
 record_result :: proc(user: rawptr, result: Result) {
 	x := cast(^Result_Log)user
 	x.called, x.accepted = true, result.accepted
 }
+
 store_result :: proc(user: rawptr, result: Result) { (cast(^Result)user)^ = result }
-Dismiss_State :: struct { picker: ^Picker, reopen: bool, calls: int }
+
+Dismiss_State :: struct {
+	picker: ^Picker,
+	reopen: bool,
+	calls: int,
+}
+
 dismiss_result :: proc(user: rawptr, _: Result) {
 	s := cast(^Dismiss_State)user
 	s.calls += 1
@@ -48,11 +60,18 @@ mock_poll :: proc(user: rawptr, token: u64) -> (List_Result, bool) {
 }
 
 mock_cancel :: proc(user: rawptr, token: u64) { m := cast(^Mock)user; m.cancelled = token }
+
 mock_lister :: proc(m: ^Mock) -> Lister {
 	return {user = m, start = mock_start, poll = mock_poll, cancel = mock_cancel}
 }
 
-Rig :: struct { m: Mock, p: Picker, gui: bf.UI, log: Result_Log, result: Result }
+Rig :: struct {
+	m: Mock,
+	p: Picker,
+	gui: bf.UI,
+	log: Result_Log,
+	result: Result,
+}
 
 rig_init :: proc(r: ^Rig, id: u64) { init(&r.p, id, mock_lister(&r.m)) }
 
@@ -81,7 +100,11 @@ owned_entry :: proc(a: runtime.Allocator, name, path: string, dir: bool, size: i
 	return {n, p, dir, size}
 }
 
-Entry_Spec :: struct { name, path: string, is_dir: bool, size: i64 }
+Entry_Spec :: struct {
+	name, path: string,
+	is_dir: bool,
+	size: i64,
+}
 
 owned_entries :: proc(a: runtime.Allocator, specs: []Entry_Spec) -> []Entry {
 	entries := make([]Entry, len(specs), a)
@@ -89,7 +112,10 @@ owned_entries :: proc(a: runtime.Allocator, specs: []Entry_Spec) -> []Entry {
 	return entries
 }
 
-set_entries :: proc(p: ^Picker, specs: []Entry_Spec) { p.entries = owned_entries(p.allocator, specs) }
+set_entries :: proc(p: ^Picker, specs: []Entry_Spec) {
+	retire(&p.retired, p.allocator, &p.entries)
+	p.entries = owned_entries(p.allocator, specs)
+}
 
 mock_result :: proc(m: ^Mock, p: ^Picker, path: string, specs: []Entry_Spec, truncated := false) {
 	cloned, _ := strings.clone(path, p.allocator)
@@ -139,7 +165,7 @@ async_navigation_filter_and_stale_result :: proc(t: ^testing.T) {
 	r.p.selected = 1
 	testing.expect(t, choose_enabled(&r.p), "file selection enables Choose")
 	request(&r.p)
-	testing.expect_value(t, len(r.p.retired), 1)
+	testing.expect_value(t, len(r.p.retired), 2)
 	retire_release(&r.p)
 	testing.expect_value(t, len(r.p.retired), 0)
 }
@@ -379,5 +405,4 @@ card_callbacks_use_caller_data :: proc(t: ^testing.T) {
 	bf.dispatch(&r.gui, {kind = .Key_Down, key = .F})
 	testing.expect_value(t, calls, [3]int{1, 1, 1})
 }
-
 

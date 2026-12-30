@@ -23,16 +23,19 @@ import "../core"
 	}
 	return len(src), len(src)
 }
+
 @(private = "file") para_frame :: proc(g: ^bf.UI, id: u64, txt: string, s: bf.Style, lim := 0) -> (bf.Element, bool) {
 	box := paragraph_clamped(test_page(g), core.dark_theme(), id, txt, lim, s)
 	bf.finish(g)
 	return box, g.layout_cache.replaying
 }
+
 @(private = "file") para_two :: proc(gui: ^bf.UI, id: u64, text: string, style: bf.Style) -> bf.Element {
 	para_frame(gui, id, text, style)
 	box, _ := para_frame(gui, id, text, style)
 	return box
 }
+
 @(private = "file") para_labels :: proc(gui: ^bf.UI) -> string {
 	values := make([dynamic]string, context.temp_allocator)
 	for item in gui.items do if item.value != "" do append(&values, item.value)
@@ -115,17 +118,24 @@ paragraph_cache_replay_and_empty_model :: proc(t: ^testing.T) {
 	narrow := para_labels(&gui)
 	_, h4 := para_frame(&gui, 1, txt, {width = 60})
 	testing.expect(t, !h0 && h1 && h2 && !h3 && h4 && narrow != wide)
-	for s in ([]struct{txt: string, st: bf.Style, max_l: int, want: bool}{
-		{"one two", {width = 60}, 0, false}, {"one two", {width = 60}, 0, true},
-		{"one two", {width = 60, font_size = 20}, 0, false}, {"one two", {width = 60, font_size = 20, bold = true}, 0, false},
-		{"one two", {width = 60, font_size = 20, bold = true, mono = true}, 0, false},
-		{"one two", {width = 60, font_size = 20, bold = true, mono = true}, 0, true},
-		{txt, {width = 120}, 1, false}, {txt, {width = 120}, 1, true}, {txt, {width = 120}, 2, false},
+	for s in ([]struct{
+		id: u64,
+		txt: string,
+		st: bf.Style,
+		max_l: int,
+		want: bool,
+	}{
+		{2, "one two", {width = 60}, 0, false}, {2, "one two", {width = 60}, 0, true},
+		{2, "one two", {width = 60, font_size = 20}, 0, false},
+		{2, "one two", {width = 60, font_size = 20, bold = true}, 0, false},
+		{2, "one two", {width = 60, font_size = 20, bold = true, mono = true}, 0, false},
+		{2, "one two", {width = 60, font_size = 20, bold = true, mono = true}, 0, true},
+		{3, txt, {width = 120}, 1, false}, {3, txt, {width = 120}, 1, true}, {3, txt, {width = 120}, 2, false},
 	}) {
-		_, hit := para_frame(&gui, 2, s.txt, s.st, s.max_l)
+		_, hit := para_frame(&gui, s.id, s.txt, s.st, s.max_l)
 		testing.expectf(t, hit == s.want, "%q max=%d: %v != %v", s.txt, s.max_l, hit, s.want)
 		if s.max_l == 1 do testing.expect(t, strings.has_suffix(para_labels(&gui), "…"))
 	}
-	state := bf.kept(&gui, 2, Para)
+	state := bf.kept(&gui, 3, Para)
 	testing.expect(t, state != nil && state.lines.text == "" && state.lines.wrap == 120)
 }

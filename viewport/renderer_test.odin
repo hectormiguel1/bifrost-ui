@@ -194,26 +194,31 @@ test_count_reset :: proc "system" (d: vk.Device, p: vk.DescriptorPool, f: vk.Des
 	test_calls.reset += 1
 	return test_calls_real.ResetDescriptorPool(d, p, f)
 }
+
 test_count_alloc :: proc "system" (
 	d: vk.Device, i: ^vk.DescriptorSetAllocateInfo, s: [^]vk.DescriptorSet,
 ) -> vk.Result {
 	test_calls.alloc += 1
 	return test_calls_real.AllocateDescriptorSets(d, i, s)
 }
+
 test_count_update :: proc "system" (
 	d: vk.Device, n: u32, w: [^]vk.WriteDescriptorSet, nc: u32, cp: [^]vk.CopyDescriptorSet,
 ) {
 	test_calls.update += 1
 	test_calls_real.UpdateDescriptorSets(d, n, w, nc, cp)
 }
+
 test_count_bind_vb :: proc "system" (cmd: vk.CommandBuffer, f, n: u32, b: [^]vk.Buffer, o: [^]vk.DeviceSize) {
 	test_calls.bind_vb += 1
 	test_calls_real.CmdBindVertexBuffers(cmd, f, n, b, o)
 }
+
 test_count_bind_ib :: proc "system" (cmd: vk.CommandBuffer, b: vk.Buffer, o: vk.DeviceSize, k: vk.IndexType) {
 	test_calls.bind_ib += 1
 	test_calls_real.CmdBindIndexBuffer(cmd, b, o, k)
 }
+
 test_count_bind_sets :: proc "system" (
 	cmd: vk.CommandBuffer, bp: vk.PipelineBindPoint, l: vk.PipelineLayout,
 	f, n: u32, s: [^]vk.DescriptorSet, dn: u32, dyn: [^]u32,
@@ -221,6 +226,7 @@ test_count_bind_sets :: proc "system" (
 	test_calls.bind_sets += 1
 	test_calls_real.CmdBindDescriptorSets(cmd, bp, l, f, n, s, dn, dyn)
 }
+
 test_count_push_constants :: proc "system" (
 	cmd: vk.CommandBuffer, l: vk.PipelineLayout, st: vk.ShaderStageFlags, off, sz: u32, val: rawptr,
 ) {
@@ -255,6 +261,7 @@ test_fail_pass_2 :: proc "system" (
 	if test_fault_calls == 2 do return .ERROR_OUT_OF_HOST_MEMORY
 	return test_real_pass(d, info, a, out)
 }
+
 test_fail_sampler_2 :: proc "system" (
 	d: vk.Device, info: ^vk.SamplerCreateInfo, a: ^vk.AllocationCallbacks, s: ^vk.Sampler,
 ) -> vk.Result {
@@ -262,17 +269,20 @@ test_fail_sampler_2 :: proc "system" (
 	if test_fault_calls == 2 do return .ERROR_OUT_OF_HOST_MEMORY
 	return test_real_sampler(d, info, a, s)
 }
+
 test_fail_pipelines :: proc "system" (
 	_: vk.Device, _: vk.PipelineCache, _: u32, _: [^]vk.GraphicsPipelineCreateInfo,
 	_: ^vk.AllocationCallbacks, _: [^]vk.Pipeline,
 ) -> vk.Result {
 	return .ERROR_OUT_OF_HOST_MEMORY
 }
+
 test_fail_fb :: proc "system" (
 	_: vk.Device, _: ^vk.FramebufferCreateInfo, _: ^vk.AllocationCallbacks, _: ^vk.Framebuffer,
 ) -> vk.Result {
 	return .ERROR_OUT_OF_HOST_MEMORY
 }
+
 test_count_image :: proc "system" (
 	_: vk.Device, _: ^vk.ImageCreateInfo, _: ^vk.AllocationCallbacks, _: ^vk.Image,
 ) -> vk.Result {
@@ -282,7 +292,10 @@ test_count_image :: proc "system" (
 
 Color_Check :: enum {None, Red, Green, Blue, Gray, Clear, Not_Clear, Red_Lit, Tri_Red, Green_G}
 
-Probe :: struct {x, y: int, check: Color_Check}
+Probe :: struct {
+	x, y: int,
+	check: Color_Check,
+}
 
 test_check_probe :: proc(t: ^testing.T, out: []u8, w: int, p: Probe, label: string) {
 	px := test_pixel(out, w, p.x, p.y)
@@ -362,7 +375,10 @@ renderer_rejections_and_faults :: proc(t: ^testing.T) {
 
 	zero_c: Context
 	r: Renderer
-	for tc in ([]struct {c: ^Context, r: ^Renderer}{{&zero_c, &r}, {nil, &r}, {&zero_c, nil}}) {
+	for tc in ([]struct {
+		c: ^Context,
+		r: ^Renderer,
+	}{{&zero_c, &r}, {nil, &r}, {&zero_c, nil}}) {
 		testing.expect_value(t, renderer_init(tc.c, tc.r), vk.Result.ERROR_INITIALIZATION_FAILED)
 	}
 	testing.expect(t, mem.check_zero_ptr(&r, size_of(Renderer)))
@@ -372,7 +388,11 @@ renderer_rejections_and_faults :: proc(t: ^testing.T) {
 	defer test_close(&g)
 	orig, orig_max := g.c.h.api, g.c.max_target
 	Fault_Kind :: enum {Pass_2, Sampler_2, Pipelines, Framebuffer, Max_Target}
-	faults := []struct {name: string, kind: Fault_Kind, want_calls: int}{
+	faults := []struct {
+		name: string,
+		kind: Fault_Kind,
+		want_calls: int,
+	}{
 		{"srgb_pass", .Pass_2, 2}, {"clamp_sampler", .Sampler_2, 2},
 		{"pipelines", .Pipelines, 0}, {"framebuffer", .Framebuffer, 0}, {"max_target", .Max_Target, 0},
 	}
@@ -435,7 +455,12 @@ renderer_rejections_and_faults :: proc(t: ^testing.T) {
 	testing.expect_value(t, target_init(&g.c, &r, &tgt, 16, 16), vk.Result.ERROR_INITIALIZATION_FAILED)
 	too_many := make([]Draw, MAX_DRAWS + 1)
 	defer delete(too_many)
-	bad_calls := []struct {c: ^Context, r: ^Renderer, t: ^Target, d: []Draw}{
+	bad_calls := []struct {
+		c: ^Context,
+		r: ^Renderer,
+		t: ^Target,
+		d: []Draw,
+	}{
 		{nil, &r, &tgt, nil}, {&g.c, nil, &tgt, nil}, {&g.c, &r, &zero_t, nil}, {&g.c, &r, &tgt, too_many},
 	}
 	for bc in bad_calls {
@@ -492,7 +517,12 @@ renderer_scene_cases :: proc(t: ^testing.T) {
 		Quadrant, Lit_Tri, Flip_Off, Flip_On, Depth_NF, Depth_FN, Close_NF, Close_FN, Frame_1, Frame_Tiny, Frame_Huge,
 		Resize, Clamp_Draw, Clamp_Nil, Alpha_Excl, Alpha_Incl, VAlpha_Test, VAlpha_Blend, Opaque_Occ,
 	}
-	table := []struct {name: string, kind: Scene_Kind, w, h: u32, probes: []Probe}{
+	table := []struct {
+		name: string,
+		kind: Scene_Kind,
+		w, h: u32,
+		probes: []Probe,
+	}{
 		{"quadrant", .Quadrant, 64, 32, {{36, 11, .Red_Lit}, {27, 11, .Clear}, {36, 21, .Clear}, {27, 21, .Clear}}},
 		{"lit_tri", .Lit_Tri, 64, 64, {{32, 32, .Tri_Red}, {0, 0, .Clear}, {63, 63, .Clear}}},
 		{"flip_off", .Flip_Off, 64, 64, {{32, 16, .Red}, {32, 48, .Blue}}},
@@ -642,7 +672,10 @@ renderer_scene_cases :: proc(t: ^testing.T) {
 	}
 
 	// Camera eye orientation for orthographic matrices.
-	for tc in ([]struct{m: matrix[4, 4]f32, want: [4]f32}{{ident, {0, 0, -1, 0}}, {test_ortho_from_z(), {0, 0, 1, 0}}}) {
+	for tc in ([]struct{
+		m: matrix[4, 4]f32,
+		want: [4]f32,
+	}{{ident, {0, 0, -1, 0}}, {test_ortho_from_z(), {0, 0, 1, 0}}}) {
 		got := camera_eye(tc.m)
 		for i in 0 ..< 4 do testing.expect(t, abs(got[i] - tc.want[i]) <= 1e-5)
 	}
@@ -681,7 +714,13 @@ renderer_portrait_and_specular :: proc(t: ^testing.T) {
 	vp := view_projection(DEFAULT_CAMERA, 1)
 
 	// Four-quadrant Portrait golden model: key, -key, grazing rim, reversed back face.
-	qdefs := [4]struct {rect: [4]f32, n: [3]f32, rev: bool, px, py: int, eff: [3]f32}{
+	qdefs := [4]struct {
+		rect: [4]f32,
+		n: [3]f32,
+		rev: bool,
+		px, py: int,
+		eff: [3]f32,
+	}{
 		{{-1, 0, 0, 1}, key, false, 16, 16, key}, {{-1, 0, -1, 0}, graze, false, 16, 48, graze},
 		{{0, 1, 0, 1}, -key, false, 48, 16, -key}, {{0, 1, -1, 0}, center, true, 48, 48, -center},
 	}
@@ -869,7 +908,13 @@ renderer_desc_and_bind_counts :: proc(t: ^testing.T) {
 		{mesh = qa, alpha_cutoff = nz}, {mesh = qa, alpha = .Test, alpha_cutoff = nz},
 	}
 	// want: reset, alloc, update, bind_vb, bind_ib, bind_sets, push_constants, desc_used (-1 = unchecked).
-	steps := []struct {name: string, draws: []Draw, want: [8]int, destroy_t1: bool, probe: Color_Check}{
+	steps := []struct {
+		name: string,
+		draws: []Draw,
+		want: [8]int,
+		destroy_t1: bool,
+		probe: Color_Check,
+	}{
 		{"steady_1", []Draw{{mesh = qa, texture = &t1}}, {-1, 1, 1, -1, -1, -1, -1, -1}, false, .None},
 		{"steady_2", []Draw{{mesh = qa, texture = &t1}}, {0, 0, 0, -1, -1, -1, -1, -1}, false, .Red},
 		{"alias_id", []Draw{{mesh = qa, texture = &t_alias}}, {-1, 1, 1, -1, -1, -1, -1, -1}, true, .None},

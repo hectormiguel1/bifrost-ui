@@ -8,10 +8,12 @@ import "core:testing"
 @(private = "file") cam_at :: proc(a, b: [3]f32) -> bool {
 	return cam_near(a.x, b.x) && cam_near(a.y, b.y) && cam_near(a.z, b.z)
 }
+
 @(private = "file") ndc :: proc(vp: matrix[4, 4]f32, p: [3]f32) -> [3]f32 {
 	c := vp * [4]f32{p.x, p.y, p.z, 1}
 	return {c.x / c.w, c.y / c.w, c.z / c.w}
 }
+
 @(private = "file") box_corners :: proc(b: Bounds) -> (out: [8][3]f32) {
 	for i in 0 ..< 8 {
 		out[i] = {b.min.x if i & 1 == 0 else b.max.x, b.min.y if i & 2 == 0 else b.max.y,
@@ -19,6 +21,7 @@ import "core:testing"
 	}
 	return
 }
+
 @(test)
 camera_view_projection_and_frame :: proc(t: ^testing.T) {
 	nan, inf := math.nan_f32(), math.inf_f32(1)
@@ -42,7 +45,11 @@ camera_view_projection_and_frame :: proc(t: ^testing.T) {
 	testing.expect(t, cam_near(d.near, 0.03) && cam_near(d.far, 300))
 	eye_a := [3]f32{-40 + 250 * math.cos(f32(-0.7)) * math.sin(f32(2.1)),
 		12 + 250 * math.sin(f32(-0.7)), 7 + 250 * math.cos(f32(-0.7)) * math.cos(f32(2.1))}
-	for tc in ([]struct{c: Camera, eye: [3]f32, near, far: f32}{
+	for tc in ([]struct{
+		c: Camera,
+		eye: [3]f32,
+		near, far: f32,
+	}{
 		{{{-40, 12, 7}, 2.1, -0.7, 250, 0.5, .Perspective}, eye_a, 2.5, 25000},
 		{{{1e9, 0, 0}, 0, 0, 3, 0.8, .Perspective}, {1e9, 0, 3}, 0.03, 300},
 	}) {
@@ -58,7 +65,10 @@ camera_view_projection_and_frame :: proc(t: ^testing.T) {
 		{{1e9, 1e9, 1e9}, 0, 0, 3, 0.8, .Perspective}, {{3e38, -3e38, 3e38}, 0, 0, 3, 0.8, .Perspective},
 	}
 	for dc in degen do for v in transmute([16]f32)view_projection(dc, 1.5) do testing.expect(t, finite(v))
-	for tc in ([]struct{c: Camera, aspect, tol: f32}{
+	for tc in ([]struct{
+		c: Camera,
+		aspect, tol: f32,
+	}{
 		{{{}, 0, 0, 3, 0.8, .Perspective}, 1.3, 1e-4}, {{{-40, 12, 7}, 2.1, -0.7, 250, 0.5, .Perspective}, 1.3, 1e-4},
 		{{{1e4, -1e4, 5e3}, -1, 1.2, 1e4, 1, .Perspective}, 1.3, 1e-4}, {{{1e9, 0, 0}, 0, 0, 3, 0.8, .Perspective}, 1, 1},
 	}) {
@@ -89,6 +99,7 @@ camera_view_projection_and_frame :: proc(t: ^testing.T) {
 		if proj == .Orthographic do testing.expect(t, abs(ndc(tvp, tc.target + {0, 10, 0}).y) < 2e-4)
 	}
 }
+
 @(test)
 camera_sanitize_and_motion :: proc(t: ^testing.T) {
 	nan, inf := math.nan_f32(), math.inf_f32(1)
@@ -115,7 +126,10 @@ camera_sanitize_and_motion :: proc(t: ^testing.T) {
 	orbit(&oc, 0.5, 0.25)
 	orbit(&oc, 0.5, 0)
 	testing.expect(t, cam_near(oc.yaw, 1) && cam_near(oc.pitch, 0.25))
-	for tc in ([]struct{proj: Projection, dp, want: f32}{
+	for tc in ([]struct{
+		proj: Projection,
+		dp, want: f32,
+	}{
 		{.Perspective, 10, PITCH_LIMIT}, {.Perspective, -10, -PITCH_LIMIT}, {.Orthographic, 10, ORTHO_PITCH_LIMIT},
 	}) {
 		oc.projection = tc.proj
@@ -135,7 +149,10 @@ camera_sanitize_and_motion :: proc(t: ^testing.T) {
 		zoom(&zc, tc.f)
 		testing.expect(t, cam_near(zc.distance, tc.want))
 	}
-	for tc in ([]struct{yaw, dx, dy, dist: f32, want: [3]f32}{
+	for tc in ([]struct{
+		yaw, dx, dy, dist: f32,
+		want: [3]f32,
+	}{
 		{0, 100, 0, 3, {-0.45, 0, 0}}, {0, 0, 100, 3, {0, 0.45, 0}}, {math.PI / 2, 100, 0, 3, {0, 0, 0.45}},
 		{0, 100, 0, 6, {-0.9, 0, 0}}, {0, nan, 0, 3, {}}, {0, -1000, 0, DISTANCE_MAX, {TARGET_MAX, 0, 0}},
 	}) {
@@ -144,13 +161,17 @@ camera_sanitize_and_motion :: proc(t: ^testing.T) {
 		testing.expect(t, cam_at(pc.target, tc.want))
 	}
 	gc := Camera{{0, 5, 0}, math.PI / 2, 0, 2, 0.8, .Perspective}
-	for tc in ([]struct{dx, dy: f32, want: [3]f32}{
+	for tc in ([]struct{
+		dx, dy: f32,
+		want: [3]f32,
+	}{
 		{100, 0, {0, 5, 0.3}}, {0, 100, {-0.3, 5, 0.3}}, {nan, 0, {-0.3, 5, 0.3}},
 	}) {
 		pan_ground(&gc, tc.dx, tc.dy)
 		testing.expect(t, linalg.length(gc.target - tc.want) < 1e-5)
 	}
 }
+
 @(test)
 camera_frame_and_fit_bounds :: proc(t: ^testing.T) {
 	nan, inf := math.nan_f32(), math.inf_f32(1)
@@ -166,14 +187,22 @@ camera_frame_and_fit_bounds :: proc(t: ^testing.T) {
 	testing.expect(t, reach > 1 && inv != DEFAULT_CAMERA && cam_at(inv.target, {1.5, 0.5, 0.5}))
 	testing.expect(t, cam_near(inv.distance, math.sqrt(f32(0.75)) / math.sin(f32(0.4))))
 	nan_b, inf_b := Bounds{{nan, 0, 0}, {1, 1, 1}}, Bounds{{-inf, 0, 0}, {inf, 1, 1}}
-	for tc in ([]struct{b: Bounds, fov: f32}{
+	for tc in ([]struct{
+		b: Bounds,
+		fov: f32,
+	}{
 		{{{1, 2, 3}, {1, 2, 3}}, 0.8}, {nan_b, 0.8}, {inf_b, 0.8}, {unit, 0}, {unit, math.PI},
 	}) {
 		testing.expect_value(t, frame_bounds(tc.b, tc.fov), DEFAULT_CAMERA)
 	}
 	for b in ([3]Bounds{nan_b, inf_b, {{2, 0, 0}, {1, 1, 1}}}) do testing.expect_value(t, fit_bounds(b, 1), DEFAULT_CAMERA)
 	r64, sin_half := math.sqrt(f64(3)), math.sin(f64(DEFAULT_CAMERA.fov_y) * 0.5)
-	for tc in ([]struct{b: Bounds, aspect: f32, target: [3]f32, dist: f32}{
+	for tc in ([]struct{
+		b: Bounds,
+		aspect: f32,
+		target: [3]f32,
+		dist: f32,
+	}{
 		{unit, 16.0 / 9.0, {}, f32(r64 / sin_half * 1.1)},
 		{unit, 0.5, {}, f32(r64 / sin_half * 1.1 / f64(f32(0.5)))},
 		{{{2, 3, 4}, {2, 3, 4}}, 1, {2, 3, 4}, f32(0.001 / sin_half * 1.1)},
@@ -204,6 +233,7 @@ camera_frame_and_fit_bounds :: proc(t: ^testing.T) {
 		}
 	}
 }
+
 @(test)
 camera_bounds_frame_and_valid_frame :: proc(t: ^testing.T) {
 	nan, inf := math.nan_f32(), math.inf_f32(1)
@@ -211,7 +241,11 @@ camera_bounds_frame_and_valid_frame :: proc(t: ^testing.T) {
 	fc := Camera{{1, 2, 3}, 0.5, 0.2, 7, 0.9, .Perspective}
 	testing.expect_value(t, bounds_frame(fc, Bounds{{nan, 0, 0}, {1, 1, 1}}), camera_frame(fc))
 
-	for tc in ([]struct{c: Camera, b: Bounds, near, far: f32}{
+	for tc in ([]struct{
+		c: Camera,
+		b: Bounds,
+		near, far: f32,
+	}{
 		{{{}, 0, 0, 0.5, 0.8, .Perspective}, unit, f32(0.0001 * (0.5 + 4 * r)), f32(0.5 + 4 * r)},
 		{{{2, 3, 4}, 0, 0, 3, 0.8, .Perspective}, {{2, 3, 4}, {2, 3, 4}}, 2.998, 3.004},
 		{{{0, 0, 10}, 0, 0, 2.82, 0.8, .Perspective}, unit, f32(0.0001 * (12.82 + r)), f32(12.82 + r)},
@@ -233,7 +267,11 @@ camera_bounds_frame_and_valid_frame :: proc(t: ^testing.T) {
 	big_pos, big_neg := math.nextafter(f32(1e12), inf), math.nextafter(f32(1e12), -inf)
 	cf := bounds_frame(Camera{distance = 1e12, fov_y = 0.8}, Bounds{{-1, 0, 0}, {1, 0, 0}})
 	testing.expect(t, valid_frame(cf) && cf.near == 1e12 && cf.far == big_pos)
-	for tc in ([]struct{c: Camera, eye, up: [3]f32, check_up: bool}{
+	for tc in ([]struct{
+		c: Camera,
+		eye, up: [3]f32,
+		check_up: bool,
+	}{
 		{{{0, 0, 1e12}, 0, 0, 1e-6, 0.8, .Perspective}, {0, 0, big_pos}, {}, false},
 		{{{1e12, 0, 1e12}, math.PI, 0, 1e-6, 0.8, .Perspective}, {1e12, 0, big_neg}, {}, false},
 		{{{0, 1, 100}, 0, 1.55, 1e-4, 0.8, .Perspective}, {0, 1, 100}, {0, 0, -1}, true},

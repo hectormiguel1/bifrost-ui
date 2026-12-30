@@ -204,7 +204,11 @@ split_pane_drags_clamps_steps_and_rolls_back :: proc(t: ^testing.T) {
 	testing.expect(t, testutil.near(r.first.w, 300))
 	testutil.point(gui, .Up, 303.75, 100)
 	testing.expect_value(t, r.ratio, 0.75)
-	for c in ([]struct {min, max: f64, x: f32, want: f64}{
+	for c in ([]struct {
+		min, max: f64,
+		x: f32,
+		want: f64,
+	}{
 		{0, 0, 0, 0.1}, {0, 0, 405, 0.9}, {0.3, 0.6, 0, 0.3}, {0.3, 0.6, 405, 0.6},
 	}) {
 		r.ratio, r.o = 0.5, {min = c.min, max = c.max}
@@ -331,7 +335,12 @@ tabs_dirty_disabled_close_focus_and_dialog :: proc(t: ^testing.T) {
 	close_tabs_build(&gui, th, &sel, &closes, true)
 	testutil.click(&gui, bf.sub(1, core.Part.Close, 1))
 	testing.expect(t, closes == testutil.Hits{1, 1} && bf.focused(&gui) == bf.sub(1, core.Part.Item, 0) && sel == 0)
-	for c in ([]struct {item: int, key: input.Key, ctrl, on_close: bool, want: testutil.Hits} {
+	for c in ([]struct {
+		item: int,
+		key: input.Key,
+		ctrl, on_close: bool,
+		want: testutil.Hits,
+	} {
 		{1, .Delete, false, true, {2, 1}}, {0, .W, true, true, {3, 0}}, {1, .Delete, false, false, {3, 0}},
 	}) {
 		close_tabs_build(&gui, th, &sel, &closes, c.on_close)

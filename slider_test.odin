@@ -16,14 +16,17 @@ Rig :: struct {
 	n:         int,
 	painted:   Slider_View,
 }
+
 @(private = "file")
 TINT :: bf.Color{0.5, 0.25, 0.125, 1}
+
 @(private = "file")
 record :: proc(user: rawptr, phase: Phase, value: f64) {
 	r := cast(^Rig)user
 	r.phases[r.n] = phase
 	r.n += 1
 }
+
 @(private = "file")
 build :: proc(r: ^Rig) {
 	th := dark_theme()
@@ -38,11 +41,13 @@ build :: proc(r: ^Rig) {
 	})
 	bf.finish(&r.gui)
 }
+
 @(private = "file")
 has_phase :: proc(r: ^Rig, phase: Phase) -> bool {
 	for p in r.phases[:r.n] do if p == phase do return true
 	return false
 }
+
 @(test)
 slider_commits_on_captured_release_and_confirmed_click :: proc(t: ^testing.T) {
 	r := Rig{gui = test_ui(t), v = 0.25, hi = 100}
@@ -68,6 +73,7 @@ slider_commits_on_captured_release_and_confirmed_click :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.v, 0.3)
 	testing.expect_value(t, [2]Phase{r.phases[0], r.phases[1]}, [2]Phase{.Preview, .Commit})
 }
+
 @(test)
 slider_keys_snap_vertical_and_custom_paint :: proc(t: ^testing.T) {
 	r := Rig{gui = test_ui(t), hi = 100}
@@ -77,7 +83,11 @@ slider_keys_snap_vertical_and_custom_paint :: proc(t: ^testing.T) {
 	// Arrows move a hundredth, Shift ten times that, Home and End jump.
 	build(&r)
 	click(gui, 1)
-	for c in ([]struct {k: input.Key, shift: bool, want: f64}{
+	for c in ([]struct {
+		k: input.Key,
+		shift: bool,
+		want: f64,
+	}{
 		{.Right, false, 0.51}, {.Left, true, 0.41}, {.End, false, 1}, {.Home, false, 0},
 	}) {
 		build(&r)
@@ -113,6 +123,7 @@ slider_keys_snap_vertical_and_custom_paint :: proc(t: ^testing.T) {
 	testing.expect(t, !r.painted.ranged && len(r.painted.markers) == 1)
 	testing.expect(t, count_color(gui.quads, th.colors.warning) == 1, "the marker")
 }
+
 @(test)
 range_slider_moves_the_nearer_thumb_and_keeps_order :: proc(t: ^testing.T) {
 	r := Rig{gui = test_ui(t), lo = 20, hi = 80}
@@ -142,6 +153,7 @@ range_slider_moves_the_nearer_thumb_and_keeps_order :: proc(t: ^testing.T) {
 	key(gui, .Escape)
 	testing.expect_value(t, [2]f64{r.lo, r.hi}, [2]f64{50, 80})
 }
+
 @(test)
 slider_rolls_back_every_lost_drag :: proc(t: ^testing.T) {
 	r := Rig{gui = test_ui(t), hi = 100}
@@ -176,6 +188,7 @@ slider_rolls_back_every_lost_drag :: proc(t: ^testing.T) {
 		point(gui, .Up, 300, 250)
 	}
 }
+
 @(test)
 slider_never_takes_a_non_finite_number :: proc(t: ^testing.T) {
 	r := Rig{gui = test_ui(t), hi = 100}
@@ -211,14 +224,22 @@ slider_never_takes_a_non_finite_number :: proc(t: ^testing.T) {
 	click(gui, 1)
 	build(&r)
 	before := r.v
-	for c in ([]struct {k: input.Key, want: f64}{{.Q, before}, {.W, 0.42}, {.E, 1}}) {
+	for c in ([]struct {
+		k: input.Key,
+		want: f64,
+	}{{.Q, before}, {.W, 0.42}, {.E, 1}}) {
 		key(gui, c.k)
 		testing.expect_value(t, r.v, c.want)
 	}
 }
+
 @(test)
 drag_cancel_that_invalidates_cannot_eat_a_valid_release :: proc(t: ^testing.T) {
-	Cancel_Rig :: struct {gui: bf.UI, v: f64, commits, cancels: int}
+	Cancel_Rig :: struct {
+		gui: bf.UI,
+		v: f64,
+		commits, cancels: int,
+	}
 	r := Cancel_Rig{gui = test_ui(t)}
 	defer bf.destroy(&r.gui)
 	gui := &r.gui
@@ -243,6 +264,7 @@ drag_cancel_that_invalidates_cannot_eat_a_valid_release :: proc(t: ^testing.T) {
 	point(gui, .Up, 160, 10)
 	testing.expect(t, r.commits == 1 && r.cancels == 1 && r.v == 0.5)
 }
+
 @(test)
 range_slider_handles_id_previously_used_by_curve :: proc(t: ^testing.T) {
 	gui := test_ui(t)

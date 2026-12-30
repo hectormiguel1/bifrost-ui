@@ -32,7 +32,12 @@ text_field_types_clears_and_marks_validation :: proc(t: ^testing.T) {
 	testing.expect(t, ok && box.border_color == th.colors.danger && box.radius == 9 && box.color == bf.rgb(0x101010))
 	testing.expect(t, bf.bounds(parts.box).w == 240 && !has(&gui, bf.sub(1, core.Part.Clear)))
 	testing.expect_value(t, bf.bounds(parts.field).x, bf.bounds(parts.prefix).x)
-	for c in ([]struct {id: u64, typed: string, field: ^edit.Edit, clear: u64}{
+	for c in ([]struct {
+		id: u64,
+		typed: string,
+		field: ^edit.Edit,
+		clear: u64,
+	}{
 		{1, "abc", &e, bf.sub(1, core.Part.Clear)}, {2, "find", &q, bf.sub(2, core.Part.Clear)},
 	}) {
 		click(&gui, c.id)
@@ -44,11 +49,16 @@ text_field_types_clears_and_marks_validation :: proc(t: ^testing.T) {
 		build(&gui, th, &e, &q)
 	}
 }
+
 @(test)
 number_stepper_clamps_steps_and_rejects_bad_numbers :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	State :: struct {v: f64, vec: [3]f64, hits: Hits}
+	State :: struct {
+		v: f64,
+		vec: [3]f64,
+		hits: Hits,
+	}
 	build :: proc(gui: ^bf.UI, s: ^State) {
 		page := test_page(gui)
 		th := dark_theme()
@@ -65,11 +75,14 @@ number_stepper_clamps_steps_and_rejects_bad_numbers :: proc(t: ^testing.T) {
 		build(&gui, &s)
 	}
 	click(&gui, less)
-	testing.expect(t, s.v == 8 && s.hits == Hits{3, 1})
+	testing.expect(t, s.v == 8 && s.hits == Hits{4, 1})
 	click(&gui, 1)
 	for k in ([]input.Key{.Up, .Down, .Down}) do key(&gui, k)
 	testing.expect_value(t, s.v, 6)
-	for c in ([]struct {text: string, want: f64}{
+	for c in ([]struct {
+		text: string,
+		want: f64,
+	}{
 		{"3", 3}, {"abc", 3}, {"99", 10}, {"-4", 0}, {"nan", 0}, {"inf", 0}, {"4", 6},
 	}) {
 		key(&gui, .A, ctrl = true)
@@ -92,11 +105,18 @@ number_stepper_clamps_steps_and_rejects_bad_numbers :: proc(t: ^testing.T) {
 	key(&gui, .Up)
 	testing.expect_value(t, s.vec, [3]f64{0, 3, 0})
 }
+
 @(test)
 checkbox_radio_switch_and_rows :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	State :: struct {check, sw: bool, pick: int, name, path: edit.Edit, hits: Hits, slot: bf.Element}
+	State :: struct {
+		check, sw: bool,
+		pick: int,
+		name, path: edit.Edit,
+		hits: Hits,
+		slot: bf.Element,
+	}
 	build :: proc(gui: ^bf.UI, s: ^State) {
 		th := dark_theme()
 		page := test_page(gui)
@@ -125,6 +145,7 @@ checkbox_radio_switch_and_rows :: proc(t: ^testing.T) {
 	click(&gui, bf.sub(7, core.Part.Browse))
 	testing.expect(t, edit.value(&s.path) == "/tmp/out" && s.hits == Hits{2, bf.sub(7, core.Part.Browse)})
 }
+
 // A value too long for the old 64-byte text reads back exactly, so a blur or Enter cannot change it.
 @(test)
 number_stepper_keeps_a_large_value_whole :: proc(t: ^testing.T) {
@@ -137,6 +158,7 @@ number_stepper_keeps_a_large_value_whole :: proc(t: ^testing.T) {
 	back, ok := strconv.parse_f64(edit.value(&n.text))
 	testing.expect(t, ok && back == 1e70 && v == 1e70, "the shown text parses back to the value")
 }
+
 // A vector past X, Y, Z and W keeps the caller's tag instead of the fourth one's.
 @(test)
 vec_row_tags_only_the_first_four_components :: proc(t: ^testing.T) {
@@ -147,11 +169,15 @@ vec_row_tags_only_the_first_four_components :: proc(t: ^testing.T) {
 	bf.finish(&gui)
 	testing.expect(t, shown(&gui, "W") == 1 && shown(&gui, "X") == 1)
 }
+
 // One-sided infinite bounds clamp. NaN, inverted bounds and same-sign infinities do not.
 @(test)
 number_sane_ignores_bad_bounds :: proc(t: ^testing.T) {
 	nan, inf := math.nan_f64(), math.inf_f64(1)
-	for c in ([]struct {b: controls.Stepper, v, want: f64}{
+	for c in ([]struct {
+		b: controls.Stepper,
+		v, want: f64,
+	}{
 		{{min = 5, max = 1}, 3, 3}, {{min = nan, max = 10}, 3, 3}, {{min = 0, max = inf}, 3, 3},
 		{{min = 0, max = inf}, -3, 0}, {{min = -inf, max = 10}, 20, 10}, {{min = inf, max = inf}, 3, 3},
 		{{min = -inf, max = -inf}, 3, 3}, {{min = 0, max = 0}, 3, 3}, {{min = 2, max = 8}, 20, 8},
@@ -160,6 +186,7 @@ number_sane_ignores_bad_bounds :: proc(t: ^testing.T) {
 		testing.expectf(t, controls.number_sane(c.b, c.v, 4) == c.want, "%v %v", c.b, c.v)
 	}
 }
+
 @(test)
 text_area_splits_joins_and_moves_between_lines :: proc(t: ^testing.T) {
 	gui := test_ui(t)

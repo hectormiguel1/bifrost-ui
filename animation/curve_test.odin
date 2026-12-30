@@ -99,7 +99,10 @@ curve_plot_drags_keys_and_lost_drags_never_write_a_shifted_key :: proc(t: ^testi
 		testutil.count_color(gui.quads, th.colors.warning) == 0)
 	press_at(gui, 203, 4)
 	testing.expect(t, r.keys == KEYS && r.n == 1 && r.key == 1)
-	for c in ([]struct {x, y: f32, want: Curve_Key}{
+	for c in ([]struct {
+		x, y: f32,
+		want: Curve_Key,
+	}{
 		{100, 80, {2.5, 5, 0}}, {-50, 80, {0, 5, 0}}, {390, 400, {8, 0, 0}}, {240, -30, {6, 10, 0}},
 	}) {
 		testutil.point(gui, .Move, c.x, c.y)
@@ -113,7 +116,11 @@ curve_plot_drags_keys_and_lost_drags_never_write_a_shifted_key :: proc(t: ^testi
 	curve_build(&r)
 	testing.expect_value(t, testutil.count_color(gui.quads, th.colors.warning), 1)
 	r.n = 0
-	for c in ([]struct {key: input.Key, shift: bool, want: Curve_Key} {
+	for c in ([]struct {
+		key: input.Key,
+		shift: bool,
+		want: Curve_Key,
+	} {
 		{.Left, false, {5.9, 0, 0}}, {.Up, true, {5.9, 1, 0}}, {.Down, true, {5.9, 0, 0}}, {.Down, false, {5.9, 0, 0}},
 		{.Right, true, {6.9, 0, 0}}, {.Right, true, {7.9, 0, 0}}, {.Right, true, {8, 0, 0}},
 	}) {

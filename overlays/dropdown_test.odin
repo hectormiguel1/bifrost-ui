@@ -211,7 +211,10 @@ click_after_typing_picks_the_row_that_is_shown :: proc(t: ^testing.T) {
 	menu := bf.sub(1, core.Part.Menu)
 	row := core.row_height(core.dark_theme())
 	// "del" leaves only Delta, but the tree on screen still shows Alpha first and Gamma third.
-	for c in ([]struct {at: f32, want: int}{{0.5, 0}, {2.5, 2}}) {
+	for c in ([]struct {
+		at: f32,
+		want: int,
+	}{{0.5, 0}, {2.5, 2}}) {
 		s.sel = -1
 		build(&gui, &s)
 		click(&gui, 1)
@@ -291,8 +294,6 @@ a_release_after_a_rebuild_picks_only_the_option_pressed :: proc(t: ^testing.T) {
 
 @(test)
 flag_opened_dropdowns_anchor_under_their_trigger :: proc(t: ^testing.T) {
-	gui := test_ui(t)
-	defer bf.destroy(&gui)
 	th := core.dark_theme()
 	menu := bf.sub(1, core.Part.Menu)
 	build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, open: ^bool) {
@@ -300,6 +301,8 @@ flag_opened_dropdowns_anchor_under_their_trigger :: proc(t: ^testing.T) {
 		bf.finish(gui)
 	}
 	for initially_open in ([]bool{false, true}) {
+		gui := test_ui(t)
+		defer bf.destroy(&gui)
 		sel, open := -1, initially_open
 		build(&gui, th, &sel, &open)
 		if initially_open {

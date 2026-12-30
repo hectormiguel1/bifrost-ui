@@ -83,10 +83,14 @@ refresh_parent_and_edit_keys :: proc(t: ^testing.T) {
 	bf.dispatch(&r.gui, {kind = .Key_Down, key = .F5})
 	testing.expect_value(t, r.m.cancelled, first)
 	testing.expect(t, r.p.token != first && r.p.pending, "F5 starts a new listing")
+	mock_result(&r.m, &r.p, "/root/child", {{"alpha", "/root/child/alpha", true, 0}})
+	keyboard_frame(&r)
+	second := r.p.token
 	bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.List))
 	bf.dispatch(&r.gui, {kind = .Key_Down, key = .H, ctrl = true})
 	testing.expect(t, r.p.lister.show_hidden, "Ctrl+H enables hidden files")
-	testing.expect(t, r.p.token != first && r.p.pending, "Ctrl+H refreshes the listing")
+	testing.expect(t, r.p.token != second && r.p.pending, "Ctrl+H refreshes the listing")
+	keyboard_frame(&r)
 	bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 1))
 	edit.select_all(&r.p.path)
 	keyboard_type(&r.gui, "/elsewhere/deep")
@@ -94,6 +98,7 @@ refresh_parent_and_edit_keys :: proc(t: ^testing.T) {
 	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Up, alt = true})
 	testing.expect_value(t, edit.value(&r.p.path), "/root")
 	testing.expect_value(t, r.m.dir, "/root")
+	keyboard_frame(&r)
 	starts := r.m.next
 	for item in ([3]u64{1, 10, 2}) {
 		bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, item))
