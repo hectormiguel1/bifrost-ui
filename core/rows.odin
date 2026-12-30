@@ -28,7 +28,7 @@ view_list :: proc(
 	render: bf.List_Row, user: rawptr, style := bf.Style{},
 ) -> bf.Element {
 	n := max(count, 0)
-	fixed := height if height > 0 else style.height
+	fixed := height if height > 0 && height <= max(f32) else style.height
 	host, h := parent, fixed
 	if !(fixed > 0 && fixed <= max(f32)) {
 		host = bf.div(parent, {grow = 1, shrink = 1, clip = true, align = .Stretch, paint = view_measure, user = v})

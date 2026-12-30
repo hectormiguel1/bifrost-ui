@@ -292,7 +292,7 @@ node_editor :: proc(parent: bf.Element, th: core.Theme, id: u64, e: Node_Editor)
 
 // The editor holds the primary press or a middle drag. A press on a child does not count.
 @(private) node_held :: proc(ui: ^bf.UI, id: u64) -> bool {
-	return bf.captured(ui, id) || ui.state.aux == id
+	return bf.captured(ui, id) || (ui.state.aux == id && ui.state.button == .Middle)
 }
 
 @(private) node_event :: proc(user: rawptr, id: u64, ev: bf.Event) -> bool {

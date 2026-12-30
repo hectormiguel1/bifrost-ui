@@ -3,6 +3,7 @@ package data
 
 import bf "bifrost:."
 import "bifrost:input"
+import "core:math"
 import "core:testing"
 import "../controls"
 import "../core"
@@ -94,6 +95,19 @@ tree_view_opens_closes_and_walks :: proc(t: ^testing.T) {
 	tree_click(&r, 1, 1, arrow = true)
 	tree_click(&r, 3, 2)
 	testing.expect(t, st.open[0] && st.open[1] && st.node == 3 && r.open == {} && r.node == -1)
+	r.kept, r.open, r.node = false, {true, true, true, true, true, true, true}, 5
+	tree_build(&r)
+	testing.expect(t, bf.focus(gui, 1))
+	testutil.key(gui, .Down)
+	testing.expect_value(t, r.node, 6)
+	r.open[0] = false
+	tree_build(&r)
+	testutil.key(gui, .Up)
+	testing.expect_value(t, r.node, 5)
+	r.open[0] = true
+	tree_build(&r)
+	testutil.key(gui, .Up)
+	testing.expect_value(t, r.node, 4)
 }
 
 @(private = "file")
@@ -211,6 +225,14 @@ list_view_reveals_a_cursor_once_a_filled_list_has_its_height :: proc(t: ^testing
 	}
 	list := testutil.rect_of(&gui, 1)
 	testing.expect_value(t, bf.kept(&gui, 1, core.Rows).scroll.y, 50 * core.row_height(th) + core.row_height(th) - list.h)
+	for h in ([3]f32{0, math.nan_f32(), math.inf_f32(1)}) {
+		list_view(test_page(&gui), th, 2, 10, render, List{height = h, style = {height = 100}})
+		bf.finish(&gui)
+		testing.expect_value(t, testutil.rect_of(&gui, 2).h, f32(100))
+	}
+	list_view(test_page(&gui), th, 3, 50, render, List{height = 100, row_height = -5})
+	bf.finish(&gui)
+	testing.expect(t, testutil.shown(&gui, "row") > 0)
 }
 
 @(test)
