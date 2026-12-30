@@ -8,40 +8,41 @@ import "../controls"
 import "../core"
 import "../testutil"
 
-@(private = "file")
-Calendar_Test_State :: struct {value: Date, hits: testutil.Hits}
+@(private = "file") Calendar_Test_State :: struct {value: Date, hits: testutil.Hits}
+@(private = "file") Time_Test_State :: struct {value: Time, hits: testutil.Hits, last: Time}
 
-@(private = "file")
-calendar_test_build :: proc(gui: ^bf.UI, s: ^Calendar_Test_State, o := Calendar_Options{}) {
-	page := calendar_test_page(gui)
-	calendar(page, core.dark_theme(), 10, &s.value, o)
+// A typed value: the text, the time it commits to, and the on_change count after it.
+@(private = "file") Typed_Step :: struct {text: string, want: Time, n: int}
+
+@(private = "file") calendar_test_build :: proc(gui: ^bf.UI, s: ^Calendar_Test_State, o := Calendar_Options{}) {
+	calendar(bf.begin(gui, 640, 480), core.dark_theme(), 10, &s.value, o)
 	bf.finish(gui)
 }
 
-@(private = "file")
-calendar_test_on_change :: proc(user: rawptr, id: u64, value: Date) {
+@(private = "file") calendar_test_on_change :: proc(user: rawptr, id: u64, value: Date) {
 	state := cast(^Calendar_Test_State)user
 	state.hits.n += 1
 	state.hits.id = id
 	state.value = value
 }
 
-@(private = "file")
-Time_Test_State :: struct {value: Time, hits: testutil.Hits, last: Time}
-
-@(private = "file")
-time_test_build :: proc(gui: ^bf.UI, s: ^Time_Test_State, o := Time_Options{}) {
-	page := calendar_test_page(gui)
-	time_field(page, core.dark_theme(), 20, &s.value, o)
+@(private = "file") time_test_build :: proc(gui: ^bf.UI, s: ^Time_Test_State, o := Time_Options{}) {
+	time_field(bf.begin(gui, 640, 480), core.dark_theme(), 20, &s.value, o)
 	bf.finish(gui)
 }
 
-@(private = "file")
-time_test_on_change :: proc(user: rawptr, id: u64, value: Time) {
+@(private = "file") time_test_on_change :: proc(user: rawptr, id: u64, value: Time) {
 	state := cast(^Time_Test_State)user
 	state.hits.n += 1
 	state.hits.id = id
 	state.last = value
+}
+
+// Selects all in the focused field, types text and presses Enter.
+@(private = "file") time_type :: proc(gui: ^bf.UI, text: string) {
+	testutil.key(gui, .A, ctrl = true)
+	testutil.type(gui, text)
+	testutil.key(gui, .Enter)
 }
 
 @(test)
@@ -155,47 +156,32 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 
 	// Stepping beyond bounds is a no-op with no callback.
 	testutil.click(&gui, hour_more)
-	testing.expect_value(t, s.value, Time{23, 0})
-	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
 	testutil.click(&gui, min_less)
 	testing.expect_value(t, s.value, Time{23, 0})
 	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
 
-	// Button stepping updates caller model and fires on_change with parent id.
+	// Button stepping updates the caller's model and fires on_change with the parent id.
 	testutil.click(&gui, hour_less)
 	testing.expect_value(t, s.value, Time{22, 0})
 	testing.expect_value(t, s.last, Time{22, 0})
 	testing.expect_value(t, s.hits, testutil.Hits{1, 20})
 
-	// Direct typing into minute field, invalid text, clamping, and no-op Enter.
+	// Typed minutes commit on Enter: valid text, clamping, a no-op repeat, invalid text and a negative.
 	testutil.click(&gui, min_id)
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "45")
-	testutil.key(&gui, .Enter)
-	testing.expect_value(t, s.value, Time{22, 45})
-	testing.expect_value(t, s.hits, testutil.Hits{2, 20})
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "abc")
-	testutil.key(&gui, .Enter)
-	testing.expect_value(t, s.value, Time{22, 45})
-	testing.expect_value(t, s.hits, testutil.Hits{2, 20})
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "99")
-	testutil.key(&gui, .Enter)
-	testing.expect_value(t, s.value, Time{22, 59})
-	testing.expect_value(t, s.hits, testutil.Hits{3, 20})
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "99")
-	testutil.key(&gui, .Enter)
-	testing.expect_value(t, s.value, Time{22, 59})
-	testing.expect_value(t, s.hits, testutil.Hits{3, 20})
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "-5")
-	testutil.key(&gui, .Enter)
-	testing.expect_value(t, s.value, Time{22, 0})
-	testing.expect_value(t, s.hits, testutil.Hits{4, 20})
+	typed := []Typed_Step{
+		{"45", {22, 45}, 2},
+		{"abc", {22, 45}, 2},
+		{"99", {22, 59}, 3},
+		{"99", {22, 59}, 3},
+		{"-5", {22, 0}, 4},
+	}
+	for c in typed {
+		time_type(&gui, c.text)
+		testing.expect_value(t, s.value, c.want)
+		testing.expect_value(t, s.hits, testutil.Hits{c.n, 20})
+	}
 
-	// Typing commits on blur, and Arrow keys step the field.
+	// Typing commits on blur, and the arrow keys step the focused hour.
 	testutil.click(&gui, hour_id)
 	testutil.key(&gui, .A, ctrl = true)
 	testutil.type(&gui, "9")
@@ -208,17 +194,12 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 	testutil.key(&gui, .Down)
 	testing.expect_value(t, s.value, Time{9, 1})
 
-	// Fractional text rounds to match the displayed integer; same rounded value is a no-op.
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "14.7")
-	testutil.key(&gui, .Enter)
-	testing.expect_value(t, s.value, Time{15, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{9, 20})
-	testutil.key(&gui, .A, ctrl = true)
-	testutil.type(&gui, "15.2")
-	testutil.key(&gui, .Enter)
-	testing.expect_value(t, s.value, Time{15, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{9, 20})
+	// Fractional text rounds to the displayed integer; the same rounded value is a no-op.
+	for c in ([]Typed_Step{{"14.7", {15, 1}, 9}, {"15.2", {15, 1}, 9}}) {
+		time_type(&gui, c.text)
+		testing.expect_value(t, s.value, c.want)
+		testing.expect_value(t, s.hits, testutil.Hits{c.n, 20})
+	}
 
 	// Caller-owned external updates sync into unfocused steppers on rebuild.
 	bf.focus(&gui, 0)
@@ -239,8 +220,4 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 	testutil.key(&gui, .Enter)
 	testing.expect_value(t, s.value, Time{6, 30})
 	testing.expect_value(t, s.hits.n, hits_before)
-}
-
-@(private) calendar_test_page :: proc(gui: ^bf.UI, w: f32 = 640, h: f32 = 480) -> bf.Element {
-	return bf.begin(gui, w, h)
 }
