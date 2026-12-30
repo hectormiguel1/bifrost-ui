@@ -22,9 +22,8 @@ live_enabled :: proc() -> bool {
 	return os.get_env("VIEWPORT_GPU", context.temp_allocator) == "1"
 }
 
-// Opens a hidden device and a context. False means the test is skipped (VIEWPORT_GPU is not 1) or open failed.
-// bc=false uses the host device, which enables no features. bc=true makes the test the device owner:
-// a second VkDevice on the host's physical device with textureCompressionBC enabled, destroyed by test_close.
+// Opens a hidden device and context; false skips (VIEWPORT_GPU != 1) or failed open.
+// bc=true creates a second VkDevice with textureCompressionBC, destroyed by test_close.
 test_open :: proc(t: ^testing.T, g: ^Test_GPU, staging := STAGING_SIZE, bc := false) -> bool {
 	if !live_enabled() do return false
 	if !testing.expect_value(t, host.open(&g.host, "viewport-test", 64, 64, false), vk.Result.SUCCESS) do return false
@@ -164,8 +163,7 @@ test_mesh_matches :: proc(c: ^Context, m: Mesh, verts: []Vertex, idx: []u16) -> 
 // after; restore c.h.api with the return value.
 test_install_device_table :: proc(c: ^Context, table: ^vk.Device_VTable) -> ^vk.Device_VTable {
 	orig := c.h.api
-	table^ = orig^
-	c.h.api = table
+	table^, c.h.api = orig^, table
 	return orig
 }
 
@@ -173,27 +171,21 @@ test_install_device_table :: proc(c: ^Context, table: ^vk.Device_VTable) -> ^vk.
 init_rejects_bad_handles_and_frees_partial_state :: proc(t: ^testing.T) {
 	if !live_enabled() do return
 	fail := vk.Result.ERROR_INITIALIZATION_FAILED
-	c: Context
+	c, small, partial: Context
 	testing.expect_value(t, context_init(&c, {}), fail)
 	testing.expect(t, c == Context{})
 	testing.expect_value(t, context_init(nil, {}), fail)
 	context_destroy(nil)
-
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
 	testing.expect_value(t, context_init(&g.c, host.present_handles(&g.host)), fail)
-
-	small: Context
 	testing.expect_value(t, context_init(&small, host.present_handles(&g.host), MIN_STAGING - 1), fail)
 	testing.expect(t, small == Context{})
-
-	// Staging is the first AllocateMemory, so a fault there must release pool, cmd and fence too.
 	fault := g.host.vtable
 	fault.AllocateMemory = test_fail_allocate_memory
 	h := host.present_handles(&g.host)
 	h.api = &fault
-	partial: Context
 	testing.expect_value(t, context_init(&partial, h), vk.Result.ERROR_OUT_OF_DEVICE_MEMORY)
 	testing.expect(t, partial == Context{})
 }
@@ -254,20 +246,15 @@ memory_and_mip_tables :: proc(t: ^testing.T) {
 	props.memoryTypes[0].propertyFlags = {.DEVICE_LOCAL}
 	props.memoryTypes[1].propertyFlags = {.HOST_VISIBLE}
 	props.memoryTypes[2].propertyFlags = {.HOST_VISIBLE, .HOST_COHERENT}
-	Mem_Case :: struct {
-		count: u32,
-		bits:  u32,
+	for c in ([]struct {
+		count, bits: u32,
 		flags: vk.MemoryPropertyFlags,
 		index: u32,
-		ok:    bool,
-	}
-	for c in ([?]Mem_Case{
-		{3, 0b111, {.DEVICE_LOCAL}, 0, true},
-		{3, 0b111, {.HOST_VISIBLE, .HOST_COHERENT}, 2, true}, // all flags, not any
-		{3, 0b011, {.HOST_VISIBLE, .HOST_COHERENT}, 0, false}, // type 2 masked off
-		{3, 0b110, {.DEVICE_LOCAL}, 0, false}, // type 0 masked off
-		{3, 0b111, {.LAZILY_ALLOCATED}, 0, false},
-		{2, 0b111, {.HOST_VISIBLE, .HOST_COHERENT}, 0, false}, // past memoryTypeCount
+		ok: bool,
+	}{
+		{3, 0b111, {.DEVICE_LOCAL}, 0, true}, {3, 0b111, {.HOST_VISIBLE, .HOST_COHERENT}, 2, true},
+		{3, 0b011, {.HOST_VISIBLE, .HOST_COHERENT}, 0, false}, {3, 0b110, {.DEVICE_LOCAL}, 0, false},
+		{3, 0b111, {.LAZILY_ALLOCATED}, 0, false}, {2, 0b111, {.HOST_VISIBLE, .HOST_COHERENT}, 0, false},
 		{0, 0b111, {.DEVICE_LOCAL}, 0, false},
 	}) {
 		props.memoryTypeCount = c.count
@@ -275,26 +262,18 @@ memory_and_mip_tables :: proc(t: ^testing.T) {
 		testing.expect_value(t, ok, c.ok)
 		testing.expect_value(t, index, c.index)
 	}
-
-	Layout_Case :: struct {
+	for c in ([]struct {
 		format: vk.Format,
-		w, h:   u32,
-		want:   Mip_Layout,
-		bytes:  int,
-	}
-	for c in ([?]Layout_Case{
-		{.R8G8B8A8_UNORM, 1, 1, {4, 1, 1}, 4},
-		{.R8G8B8A8_UNORM, 5, 3, {20, 3, 1}, 60},
-		{.R8G8B8A8_UNORM, 16, 16, {64, 16, 1}, 1024},
-		{.BC1_RGBA_UNORM_BLOCK, 1, 1, {8, 1, 4}, 8},
-		{.BC1_RGBA_UNORM_BLOCK, 5, 3, {16, 1, 4}, 16},
-		{.BC1_RGBA_UNORM_BLOCK, 16, 16, {32, 4, 4}, 128},
-		{.BC2_UNORM_BLOCK, 1, 1, {16, 1, 4}, 16},
-		{.BC2_UNORM_BLOCK, 5, 3, {32, 1, 4}, 32},
-		{.BC2_UNORM_BLOCK, 16, 16, {64, 4, 4}, 256},
-		{.BC3_UNORM_BLOCK, 1, 1, {16, 1, 4}, 16},
-		{.BC3_UNORM_BLOCK, 5, 3, {32, 1, 4}, 32},
-		{.BC3_UNORM_BLOCK, 16, 16, {64, 4, 4}, 256},
+		w, h: u32,
+		want: Mip_Layout,
+		bytes: int,
+	}{
+		{.R8G8B8A8_UNORM, 1, 1, {4, 1, 1}, 4}, {.R8G8B8A8_UNORM, 5, 3, {20, 3, 1}, 60},
+		{.R8G8B8A8_UNORM, 16, 16, {64, 16, 1}, 1024}, {.BC1_RGBA_UNORM_BLOCK, 1, 1, {8, 1, 4}, 8},
+		{.BC1_RGBA_UNORM_BLOCK, 5, 3, {16, 1, 4}, 16}, {.BC1_RGBA_UNORM_BLOCK, 16, 16, {32, 4, 4}, 128},
+		{.BC2_UNORM_BLOCK, 1, 1, {16, 1, 4}, 16}, {.BC2_UNORM_BLOCK, 5, 3, {32, 1, 4}, 32},
+		{.BC2_UNORM_BLOCK, 16, 16, {64, 4, 4}, 256}, {.BC3_UNORM_BLOCK, 1, 1, {16, 1, 4}, 16},
+		{.BC3_UNORM_BLOCK, 5, 3, {32, 1, 4}, 32}, {.BC3_UNORM_BLOCK, 16, 16, {64, 4, 4}, 256},
 	}) {
 		layout, ok := mip_layout(c.format, c.w, c.h)
 		testing.expect(t, ok)
@@ -318,7 +297,6 @@ transfer_rejects_unsupported_format_and_nil_guards :: proc(t: ^testing.T) {
 	levels := [1]Level{{width = 4, height = 4, data = data[:]}}
 	testing.expect_value(t, upload_image(&c, bad, levels[:]), vk.Result.ERROR_FORMAT_NOT_SUPPORTED)
 	testing.expect_value(t, download_image(&c, bad, data[:]), vk.Result.ERROR_FORMAT_NOT_SUPPORTED)
-
 	bad_ctx: Context
 	dummy_resolve :: proc "system" (_: vk.Instance, _: cstring) -> vk.ProcVoidFunction { return nil }
 	fail := vk.Result.ERROR_INITIALIZATION_FAILED
@@ -328,17 +306,15 @@ transfer_rejects_unsupported_format_and_nil_guards :: proc(t: ^testing.T) {
 	destroy_image(nil, nil)
 	destroy_mesh(nil, nil)
 	destroy_texture(nil, nil)
-	buf := Buffer{buffer = vk.Buffer(1)}
+	buf, img := Buffer{buffer = vk.Buffer(1)}, Image{image = vk.Image(1)}
+	mesh, tex := Mesh{index_count = 3}, Texture{id = 1}
 	destroy_buffer(nil, &buf)
-	testing.expect(t, buf == Buffer{})
-	img := Image{image = vk.Image(1)}
 	destroy_image(nil, &img)
-	testing.expect(t, img == Image{})
-	mesh := Mesh{index_count = 3}
 	destroy_mesh(nil, &mesh)
-	testing.expect(t, mesh == Mesh{})
-	tex := Texture{id = 1}
 	destroy_texture(nil, &tex)
+	testing.expect(t, buf == Buffer{})
+	testing.expect(t, img == Image{})
+	testing.expect(t, mesh == Mesh{})
 	testing.expect(t, tex == Texture{})
 }
 
@@ -355,34 +331,28 @@ image_and_buffer_rejections :: proc(t: ^testing.T) {
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
-
 	fail, ok := vk.Result.ERROR_INITIALIZATION_FAILED, vk.Result.SUCCESS
 	img: Image
 	defer destroy_image(&g.c, &img)
 	usage := vk.ImageUsageFlags{.SAMPLED, .TRANSFER_SRC, .TRANSFER_DST}
-	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {0, 4}, 1, usage, {.COLOR}), fail)
-	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {4, 4}, 0, usage, {.COLOR}), fail)
-	// 4x4 has three mip levels at most.
-	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {4, 4}, 4, usage, {.COLOR}), fail)
-	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {MAX_EXTENT + 1, 4}, 1, usage, {.COLOR}), fail)
+	for c in ([]struct {
+		ext: vk.Extent2D,
+		mips: u32,
+	}{{{0, 4}, 1}, {{4, 4}, 0}, {{4, 4}, 4}, {{MAX_EXTENT + 1, 4}, 1}}) {
+		testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, c.ext, c.mips, usage, {.COLOR}), fail)
+	}
 	testing.expect(t, img == Image{})
-
 	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {4, 4}, 3, usage, {.COLOR}), ok)
 	testing.expect_value(t, create_image(&g.c, &img, .R8G8B8A8_UNORM, {4, 4}, 3, usage, {.COLOR}), fail)
-
-	// Level count, level extent and packed byte count must all match.
-	pixels := make([]u8, 4 * 4 * 4)
+	pixels, mip1, mip2 := make([]u8, 4 * 4 * 4), make([]u8, 2 * 2 * 4), make([]u8, 4)
 	defer delete(pixels)
-	mip1 := make([]u8, 2 * 2 * 4)
 	defer delete(mip1)
-	mip2 := make([]u8, 4)
 	defer delete(mip2)
-	testing.expect_value(t, upload_image(&g.c, img, []Level{}), fail)
-	testing.expect_value(t, upload_image(&g.c, img, []Level{{4, 4, pixels}, {2, 2, mip1}}), fail)
-	testing.expect_value(t, upload_image(&g.c, img, []Level{{4, 4, pixels[:60]}, {2, 2, mip1}, {1, 1, mip2}}), fail)
-	testing.expect_value(t, upload_image(&g.c, img, []Level{{2, 4, pixels}, {2, 2, mip1}, {1, 1, mip2}}), fail)
+	for bad in ([][]Level{{}, {{4, 4, pixels}, {2, 2, mip1}}, {{4, 4, pixels[:60]}, {2, 2, mip1}, {1, 1, mip2}},
+		{{2, 4, pixels}, {2, 2, mip1}, {1, 1, mip2}}}) {
+		testing.expect_value(t, upload_image(&g.c, img, bad), fail)
+	}
 	testing.expect_value(t, upload_image(&g.c, img, []Level{{4, 4, pixels}, {2, 2, mip1}, {1, 1, mip2}}), ok)
-
 	b: Buffer
 	defer destroy_buffer(&g.c, &b)
 	host_flags := vk.MemoryPropertyFlags{.HOST_VISIBLE, .HOST_COHERENT}
@@ -557,15 +527,16 @@ test_fault_unlock :: proc(_: rawptr) {
 	test_fault.depth -= 1
 }
 
+@(private = "file")
 test_fault_submit :: proc "system" (q: vk.Queue, n: u32, submits: [^]vk.SubmitInfo, fence: vk.Fence) -> vk.Result {
 	test_fault.submit_calls += 1
 	if test_fault.fail_submit_at > 0 && test_fault.submit_calls == test_fault.fail_submit_at {
-		test_fault.recorded = test_fault.executed // the failed submit runs nothing, so tracking reverts
+		test_fault.recorded = test_fault.executed
 		return .ERROR_OUT_OF_DEVICE_MEMORY
 	}
 	res := test_fault.real_submit(q, n, submits, fence)
 	if res == .SUCCESS do test_fault.armed = true
-	if test_fault.depth != 1 do test_fault.violations += 1 // submits always run under the queue lock
+	if test_fault.depth != 1 do test_fault.violations += 1
 	return res
 }
 
@@ -616,37 +587,24 @@ test_fault_barrier :: proc "system" (
 	test_fault.real_barrier(cmd, src, dst, flags, mmc, mmb, bmc, bmb, imc, imb)
 }
 
-// Installs the harness on c (a copy of the real table) with the mock queue lock. Restore with test_fault_end.
 test_fault_begin :: proc(c: ^Context, table: ^vk.Device_VTable, wait, idle: []vk.Result) -> ^vk.Device_VTable {
 	orig := c.h.api
-	test_fault.real_wait = orig.WaitForFences
-	test_fault.real_idle = orig.QueueWaitIdle
-	test_fault.real_submit = orig.QueueSubmit
-	test_fault.real_barrier = orig.CmdPipelineBarrier
+	test_fault = {
+		real_wait = orig.WaitForFences, real_idle = orig.QueueWaitIdle,
+		real_submit = orig.QueueSubmit, real_barrier = orig.CmdPipelineBarrier,
+		wait_len = len(wait), idle_len = len(idle),
+	}
 	table^ = orig^
-	table.QueueSubmit = test_fault_submit
-	table.WaitForFences = test_fault_wait
-	table.QueueWaitIdle = test_fault_idle
-	c.h.api = table
-	c.h.lock = test_fault_lock
-	c.h.unlock = test_fault_unlock
+	table.QueueSubmit, table.WaitForFences, table.QueueWaitIdle = test_fault_submit, test_fault_wait, test_fault_idle
+	c.h.api, c.h.lock, c.h.unlock = table, test_fault_lock, test_fault_unlock
 	for r, i in wait do test_fault.wait_script[i] = r
 	for r, i in idle do test_fault.idle_script[i] = r
-	test_fault.wait_len, test_fault.idle_len = len(wait), len(idle)
-	test_fault.wait_next, test_fault.idle_next = 0, 0
-	test_fault.wait_calls, test_fault.idle_calls, test_fault.submit_calls = 0, 0, 0
-	test_fault.fail_submit_at = 0
-	test_fault.depth, test_fault.layout_bad = 0, 0
-	test_fault.violations = 0
-	test_fault.confirmed, test_fault.armed = false, false
 	return orig
 }
 
 test_fault_end :: proc(c: ^Context, orig: ^vk.Device_VTable) {
-	test_fault.real_idle(c.h.queue) // scripted failures never drained the queue; do it before anything is freed
-	c.h.api = orig
-	c.h.lock = nil
-	c.h.unlock = nil
+	test_fault.real_idle(c.h.queue)
+	c.h.api, c.h.lock, c.h.unlock = orig, nil, nil
 }
 
 // Counts the one persistent-condition report from confirm_completion.

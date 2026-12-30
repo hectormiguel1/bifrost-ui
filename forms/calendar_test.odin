@@ -10,19 +10,16 @@ import "../testutil"
 
 @(private = "file") Calendar_Test_State :: struct {
 	value: Date,
-	hits: testutil.Hits,
+	hits:  testutil.Hits,
 }
 @(private = "file") Time_Test_State :: struct {
-	value: Time,
-	hits: testutil.Hits,
-	last: Time,
+	value, last: Time,
+	hits:        testutil.Hits,
 }
-
-// A typed value: the text, the time it commits to, and the on_change count after it.
 @(private = "file") Typed_Step :: struct {
 	text: string,
 	want: Time,
-	n: int,
+	n:    int,
 }
 
 @(private = "file") calendar_test_build :: proc(gui: ^bf.UI, s: ^Calendar_Test_State, o := Calendar_Options{}) {
@@ -31,10 +28,9 @@ import "../testutil"
 }
 
 @(private = "file") calendar_test_on_change :: proc(user: rawptr, id: u64, value: Date) {
-	state := cast(^Calendar_Test_State)user
-	state.hits.n += 1
-	state.hits.id = id
-	state.value = value
+	s := cast(^Calendar_Test_State)user
+	s.hits = {s.hits.n + 1, id}
+	s.value = value
 }
 
 @(private = "file") time_test_build :: proc(gui: ^bf.UI, s: ^Time_Test_State, o := Time_Options{}) {
@@ -43,28 +39,39 @@ import "../testutil"
 }
 
 @(private = "file") time_test_on_change :: proc(user: rawptr, id: u64, value: Time) {
-	state := cast(^Time_Test_State)user
-	state.hits.n += 1
-	state.hits.id = id
-	state.last = value
+	s := cast(^Time_Test_State)user
+	s.hits = {s.hits.n + 1, id}
+	s.last = value
 }
 
-// Selects all in the focused field, types text and presses Enter.
 @(private = "file") time_type :: proc(gui: ^bf.UI, text: string) {
 	testutil.key(gui, .A, ctrl = true)
 	testutil.type(gui, text)
 	testutil.key(gui, .Enter)
 }
 
+@(private = "file") expect_cal :: proc(t: ^testing.T, s: Calendar_Test_State, d: Date, hits: testutil.Hits) {
+	testing.expect_value(t, s.value, d)
+	testing.expect_value(t, s.hits, hits)
+}
+
 @(test)
 calendar_normalizes_leap_dates_and_bounds :: proc(t: ^testing.T) {
-	testing.expect_value(t, date_sane({2024, 2, 31}), Date{2024, 2, 29})
-	testing.expect_value(t, date_sane({1900, 2, 29}), Date{1900, 2, 28})
-	testing.expect_value(t, date_sane({2000, 2, 29}), Date{2000, 2, 29})
-	testing.expect_value(t, shift_date({2024, 3, 1}, -1), Date{2024, 2, 29})
-	testing.expect_value(t, shift_date({2024, 12, 31}, 1), Date{2025, 1, 1})
+	for c in ([]struct{in_d, want: Date}{{ {2024, 2, 31}, {2024, 2, 29}}, {{1900, 2, 29}, {1900, 2, 28}},
+		{{2000, 2, 29}, {2000, 2, 29}}}) {
+		testing.expect_value(t, date_sane(c.in_d), c.want)
+	}
+	for c in ([]struct {
+		in_d: Date,
+		delta: int,
+		want: Date,
+	}{
+		{{2024, 3, 1}, -1, {2024, 2, 29}}, {{2024, 12, 31}, 1, {2025, 1, 1}},
+	}) {
+		testing.expect_value(t, shift_date(c.in_d, c.delta), c.want)
+	}
 	testing.expect_value(t, date_clamp({2024, 1, 2}, {2024, 1, 5}, {2024, 1, 20}), Date{2024, 1, 5})
-	testing.expect_value(t, weekday({2024, 2, 1}), 4) // Thursday
+	testing.expect_value(t, weekday({2024, 2, 1}), 4)
 	prev, ok := step_month({1, 1, 15}, -1)
 	testing.expect(t, !ok && prev == Date{})
 	testing.expect(t, !calendar_can_month({1, 1, 1}, -1, {}, {}))
@@ -80,22 +87,17 @@ calendar_clicks_select_days_and_navigates_months :: proc(t: ^testing.T) {
 	s := Calendar_Test_State{value = {2024, 2, 10}}
 	o := Calendar_Options{on_change = calendar_test_on_change, user = &s}
 	calendar_test_build(&gui, &s, o)
-	// Feb 2024 starts Thursday, so slot 32 is February 29.
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 32))
-	testing.expect_value(t, s.value, Date{2024, 2, 29})
-	testing.expect_value(t, s.hits, testutil.Hits{1, 10})
-	// Clicking the already-selected day is a no-op.
+	expect_cal(t, s, {2024, 2, 29}, {1, 10})
 	calendar_test_build(&gui, &s, o)
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 32))
 	testing.expect_value(t, s.hits, testutil.Hits{1, 10})
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	testing.expect_value(t, s.value, Date{2024, 3, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{2, 10})
+	expect_cal(t, s, {2024, 3, 1}, {2, 10})
 	calendar_test_build(&gui, &s, o)
 	testing.expect(t, testutil.shown(&gui, "March 2024") == 1)
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Previous))
-	testing.expect_value(t, s.value, Date{2024, 2, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{3, 10})
+	expect_cal(t, s, {2024, 2, 1}, {3, 10})
 }
 
 @(test)
@@ -105,25 +107,18 @@ calendar_min_max_disable_days_and_navigation :: proc(t: ^testing.T) {
 	s := Calendar_Test_State{value = {2024, 2, 20}}
 	o := Calendar_Options{min = {2024, 2, 15}, max = {2024, 3, 5}, on_change = calendar_test_on_change, user = &s}
 	calendar_test_build(&gui, &s, o)
-	// Feb 14 is slot 17; it is disabled and cannot change the value.
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 17))
-	testing.expect_value(t, s.value, Date{2024, 2, 20})
-	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
-	// Direct no-op navigation back at min month does not shift inside the month or fire on_change.
+	expect_cal(t, s, {2024, 2, 20}, {0, 0})
 	ctx := Calendar_Ctx{value = &s.value, month = date_first(s.value), id = 10, o = o}
 	calendar_move(&ctx, -1)
-	testing.expect_value(t, s.value, Date{2024, 2, 20})
-	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
-	// Navigate forward, then the March 6 cell is disabled.
+	expect_cal(t, s, {2024, 2, 20}, {0, 0})
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	testing.expect_value(t, s.value, Date{2024, 3, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{1, 10})
+	expect_cal(t, s, {2024, 3, 1}, {1, 10})
 	calendar_test_build(&gui, &s, o)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 10)) // Wednesday, March 6
+	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 10))
 	testing.expect_value(t, s.value, Date{2024, 3, 1})
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	testing.expect_value(t, s.value, Date{2024, 3, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{1, 10})
+	expect_cal(t, s, {2024, 3, 1}, {1, 10})
 }
 
 @(test)
@@ -135,20 +130,15 @@ calendar_stops_at_year_one_on_prev :: proc(t: ^testing.T) {
 	calendar_test_build(&gui, &s, o)
 	testing.expect(t, testutil.shown(&gui, "January 1") == 1)
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Previous))
-	testing.expect_value(t, s.value, Date{1, 1, 15})
-	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
-	// Even direct invocation never steps into year 0 or fires a callback.
+	expect_cal(t, s, {1, 1, 15}, {0, 0})
 	ctx := Calendar_Ctx{value = &s.value, month = date_first(s.value), id = 10, o = o}
 	calendar_move(&ctx, -1)
-	testing.expect_value(t, s.value, Date{1, 1, 15})
-	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
+	expect_cal(t, s, {1, 1, 15}, {0, 0})
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	testing.expect_value(t, s.value, Date{1, 2, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{1, 10})
+	expect_cal(t, s, {1, 2, 1}, {1, 10})
 	calendar_test_build(&gui, &s, o)
 	testutil.click(&gui, bf.sub(10, Calendar_Part.Previous))
-	testing.expect_value(t, s.value, Date{1, 1, 1})
-	testing.expect_value(t, s.hits, testutil.Hits{2, 10})
+	expect_cal(t, s, {1, 1, 1}, {2, 10})
 }
 
 @(test)
@@ -157,42 +147,26 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 	defer bf.destroy(&gui)
 	s := Time_Test_State{value = {25, -3}}
 	o := Time_Options{on_change = time_test_on_change, user = &s}
-	hour_id := bf.sub(20, Time_Part.Hour)
-	min_id := bf.sub(20, Time_Part.Minute)
+	hour_id, min_id := bf.sub(20, Time_Part.Hour), bf.sub(20, Time_Part.Minute)
 	hour_less, hour_more := bf.sub(hour_id, core.Part.Less), bf.sub(hour_id, core.Part.More)
 	min_less, min_more := bf.sub(min_id, core.Part.Less), bf.sub(min_id, core.Part.More)
-
 	time_test_build(&gui, &s, o)
 	testing.expect_value(t, s.value, Time{23, 0})
-
-	// Stepping beyond bounds is a no-op with no callback.
 	testutil.click(&gui, hour_more)
 	testutil.click(&gui, min_less)
 	testing.expect_value(t, s.value, Time{23, 0})
 	testing.expect_value(t, s.hits, testutil.Hits{0, 0})
-
-	// Button stepping updates the caller's model and fires on_change with the parent id.
 	testutil.click(&gui, hour_less)
 	testing.expect_value(t, s.value, Time{22, 0})
 	testing.expect_value(t, s.last, Time{22, 0})
 	testing.expect_value(t, s.hits, testutil.Hits{1, 20})
-
-	// Typed minutes commit on Enter: valid text, clamping, a no-op repeat, invalid text and a negative.
 	testutil.click(&gui, min_id)
-	typed := []Typed_Step{
-		{"45", {22, 45}, 2},
-		{"abc", {22, 45}, 2},
-		{"99", {22, 59}, 3},
-		{"99", {22, 59}, 3},
-		{"-5", {22, 0}, 4},
-	}
-	for c in typed {
+	for c in ([]Typed_Step{{"45", {22, 45}, 2}, {"abc", {22, 45}, 2}, {"99", {22, 59}, 3},
+		{"99", {22, 59}, 3}, {"-5", {22, 0}, 4}}) {
 		time_type(&gui, c.text)
 		testing.expect_value(t, s.value, c.want)
 		testing.expect_value(t, s.hits, testutil.Hits{c.n, 20})
 	}
-
-	// Typing commits on blur, and the arrow keys step the focused hour.
 	testutil.click(&gui, hour_id)
 	testutil.key(&gui, .A, ctrl = true)
 	testutil.type(&gui, "9")
@@ -204,24 +178,17 @@ time_field_input_steps_clamps_and_callbacks :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.value, Time{10, 1})
 	testutil.key(&gui, .Down)
 	testing.expect_value(t, s.value, Time{9, 1})
-
-	// Fractional text rounds to the displayed integer; the same rounded value is a no-op.
 	for c in ([]Typed_Step{{"14.7", {15, 1}, 9}, {"15.2", {15, 1}, 9}}) {
 		time_type(&gui, c.text)
 		testing.expect_value(t, s.value, c.want)
 		testing.expect_value(t, s.hits, testutil.Hits{c.n, 20})
 	}
-
-	// Caller-owned external updates sync into unfocused steppers on rebuild.
 	bf.focus(&gui, 0)
 	s.value = {6, 30}
 	time_test_build(&gui, &s, o)
 	testing.expect_value(t, edit.value(&bf.kept(&gui, hour_id, controls.Number).text), "6")
 	testing.expect_value(t, edit.value(&bf.kept(&gui, min_id, controls.Number).text), "30")
-
-	// Disabled time_field ignores clicks and keyboard input.
-	hits_before := s.hits.n
-	disabled_o := o
+	hits_before, disabled_o := s.hits.n, o
 	disabled_o.style.disabled = true
 	time_test_build(&gui, &s, disabled_o)
 	testutil.click(&gui, hour_more)

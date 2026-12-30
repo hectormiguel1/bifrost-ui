@@ -49,16 +49,10 @@ hsv_and_rgb_convert_both_ways :: proc(t: ^testing.T) {
 	for c in ([]struct {
 		h, s, v: f64,
 		rgb: bf.Color,
-	} {
-		{0, 1, 1, {1, 0, 0, 1}},
-		{1.0 / 3, 1, 1, {0, 1, 0, 1}},
-		{2.0 / 3, 1, 1, {0, 0, 1, 1}},
-		{1.0 / 6, 1, 1, {1, 1, 0, 1}},
-		{0.5, 1, 0.5, {0, 0.5, 0.5, 1}},
-		{5.0 / 6, 0.5, 1, {1, 0.5, 1, 1}},
-		{0, 0, 1, {1, 1, 1, 1}},
-		{0, 0, 0.5, {0.5, 0.5, 0.5, 1}},
-		{0, 0, 0, {0, 0, 0, 1}},
+	}{
+		{0, 1, 1, {1, 0, 0, 1}}, {1.0 / 3, 1, 1, {0, 1, 0, 1}}, {2.0 / 3, 1, 1, {0, 0, 1, 1}},
+		{1.0 / 6, 1, 1, {1, 1, 0, 1}}, {0.5, 1, 0.5, {0, 0.5, 0.5, 1}}, {5.0 / 6, 0.5, 1, {1, 0.5, 1, 1}},
+		{0, 0, 1, {1, 1, 1, 1}}, {0, 0, 0.5, {0.5, 0.5, 0.5, 1}}, {0, 0, 0, {0, 0, 0, 1}},
 	}) {
 		r, g, b := hsv_to_rgb(c.h, c.s, c.v)
 		testing.expectf(t, same({r, g, b, 1}, c.rgb), "hsv %v %v %v: got %v %v %v", c.h, c.s, c.v, r, g, b)
@@ -86,9 +80,11 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 		"without an alpha slider the color is opaque",
 	)
 
-	// Half saturation and half value of green, then down to black, released outside.
-	testutil.point(gui, .Move, 110, 70)
-	testutil.point(gui, .Down, 110, 70)
+	drag_pair :: proc(gui: ^bf.UI, x, y: f32) {
+		testutil.point(gui, .Move, x, y)
+		testutil.point(gui, .Down, x, y)
+	}
+	drag_pair(gui, 110, 70)
 	testing.expect(t, same(r.color, {0.25, 0.5, 0.25, 1}))
 	testing.expect(t, r.n == 1 && r.phases[0] == .Preview && r.last == r.color)
 	color_build(&r)
@@ -97,23 +93,17 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 	testutil.point(gui, .Up, -20, 300)
 	testing.expect_value(t, r.color, bf.Color{0, 0, 0, 1})
 	testing.expect_value(t, r.phases[r.n - 1], core.Phase.Commit)
-
-	// Black has no hue of its own. The picker kept green.
 	color_build(&r)
 	testing.expect(t, abs(bf.kept(gui, bf.sub(1, core.Part.Body), Picker_State).h - 1.0 / 3) < 1e-9)
-	testutil.point(gui, .Move, 219, 1)
-	testutil.point(gui, .Down, 219, 1)
+	drag_pair(gui, 219, 1)
 	testing.expect(t, r.color.g > 0.98 && r.color.r < 0.02 && r.color.b < 0.02)
 	testutil.point(gui, .Up, 219, 1)
 	testing.expect_value(t, r.phases[r.n - 1], core.Phase.Commit)
-
-	// A lost drag puts the color back.
 	Loss :: enum {Escape, Blur, Capture}
 	for loss in Loss {
 		r.color, r.n = {0, 0, 1, 1}, 0
 		color_build(&r)
-		testutil.point(gui, .Move, 55, 35)
-		testutil.point(gui, .Down, 55, 35)
+		drag_pair(gui, 55, 35)
 		testing.expectf(t, same(r.color, {0.5625, 0.5625, 0.75, 1}), "%v: preview %v", loss, r.color)
 		switch loss {
 		case .Escape: testutil.key(gui, .Escape)
@@ -127,8 +117,6 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 		color_build(&r)
 		testing.expectf(t, r.color == bf.Color{0, 0, 1, 1}, "%v: after rebuild", loss)
 	}
-
-	// Arrows nudge the focused plane; Shift takes bigger steps.
 	r.color, r.n = {0.5, 0.25, 0.25, 1}, 0
 	color_build(&r)
 	testing.expect(t, bf.focus(gui, bf.sub(1, core.Part.Plane)))

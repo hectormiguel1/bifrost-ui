@@ -10,6 +10,7 @@ import bf "bifrost:."
 import "bifrost:edit"
 import "../core"
 import "../overlays"
+import "../testutil"
 
 Mock :: struct {
 	next, pending, ready_token, cancelled: u64,
@@ -20,10 +21,7 @@ Mock :: struct {
 	disagree:    bool,
 }
 
-Result_Log :: struct {
-	called: bool,
-	accepted: bool,
-}
+Result_Log :: struct { called, accepted: bool }
 
 record_result :: proc(user: rawptr, result: Result) {
 	x := cast(^Result_Log)user
@@ -54,12 +52,11 @@ mock_start :: proc(user: rawptr, dir: string, allocator: runtime.Allocator, _: b
 
 mock_poll :: proc(user: rawptr, token: u64) -> (List_Result, bool) {
 	m := cast(^Mock)user
-	if token != m.pending { return {}, false }
-	if token != m.ready_token do return {}, false
-	return m.result, true
+	if token == m.pending && token == m.ready_token do return m.result, true
+	return {}, false
 }
 
-mock_cancel :: proc(user: rawptr, token: u64) { m := cast(^Mock)user; m.cancelled = token }
+mock_cancel :: proc(user: rawptr, token: u64) { (cast(^Mock)user).cancelled = token }
 
 mock_lister :: proc(m: ^Mock) -> Lister {
 	return {user = m, start = mock_start, poll = mock_poll, cancel = mock_cancel}
@@ -184,10 +181,7 @@ roots_and_breadcrumb_click_navigation :: proc(t: ^testing.T) {
 	open(&r.p, leaf, .Directory)
 	rig_card(&r, 1000, 600)
 	target, _ := styled_bounds_of_value(&r.gui, "alpha")
-	cx, cy := target.x + target.w / 2, target.y + target.h / 2
-	bf.dispatch(&r.gui, {kind = .Move, x = cx, y = cy})
-	bf.dispatch(&r.gui, {kind = .Down, button = .Primary, x = cx, y = cy})
-	bf.dispatch(&r.gui, {kind = .Up, button = .Primary, x = cx, y = cy})
+	testutil.click_at(&r.gui, target.x + target.w / 2, target.y + target.h / 2)
 	testing.expect_value(t, r.m.dir, mid)
 }
 
@@ -200,7 +194,7 @@ card_escape_cancels :: proc(t: ^testing.T) {
 	open(&r.p, "/card", .Directory, user = &r.log, on_result = record_result)
 	rig_card(&r)
 	_ = bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 1))
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Escape})
+	testutil.key(&r.gui, .Escape)
 	testing.expect(t, !r.p.open && r.log.called && !r.log.accepted, "card Escape closes and reports cancellation")
 }
 
@@ -304,8 +298,9 @@ dismiss_ignores_queued_click_and_restores_focus_once :: proc(t: ^testing.T) {
 		for part in ([2]u64{100, 6}) {
 			id := bf.sub(r.p.id, Picker_Part.Item, part)
 			box := bf.bounds(bf.Element{&r.gui, r.gui.indices[id]})
-			bf.dispatch(&r.gui, {kind = .Down, x = box.x + box.w / 2, y = box.y + box.h / 2})
-			released := bf.dispatch(&r.gui, {kind = .Up, x = box.x + box.w / 2, y = box.y + box.h / 2})
+			x, y := box.x + box.w / 2, box.y + box.h / 2
+			bf.dispatch(&r.gui, {kind = .Down, x = x, y = y})
+			released := bf.dispatch(&r.gui, {kind = .Up, x = x, y = y})
 			testing.expect_value(t, released.clicked, id)
 		}
 		testing.expect_value(t, state.calls, 1)
@@ -339,7 +334,7 @@ enter_in_filename_is_ignored_while_listing_is_pending :: proc(t: ^testing.T) {
 	rig_card(&r)
 	testing.expect(t, r.p.pending, "listing is still pending")
 	testing.expect(t, bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 2)))
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Enter})
+	testutil.key(&r.gui, .Enter)
 	testing.expect(t, r.p.open && !r.log.called, "Enter while pending keeps the picker open")
 	mock_result(&r.m, &r.p, "/root", {})
 	land_listing(&r.m, &r.p)
@@ -353,7 +348,7 @@ enter_in_filename_is_ignored_while_listing_is_pending :: proc(t: ^testing.T) {
 	testing.expect(t, bf.focus(&r.gui, bf.sub(r.p.id, Picker_Part.Item, 2)))
 	bf.dispatch(&r.gui, {kind = .Text, codepoint = 'b'})
 	testing.expect_value(t, r.p.selected, -1)
-	bf.dispatch(&r.gui, {kind = .Key_Down, key = .Enter})
+	testutil.key(&r.gui, .Enter)
 	testing.expect(t, r.result.accepted)
 	testing.expect_value(t, r.result.path, "/root/b")
 }

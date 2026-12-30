@@ -236,16 +236,11 @@ test_count_push_constants :: proc "system" (
 
 test_count_begin :: proc(g: ^Test_GPU, counted: ^vk.Device_VTable) -> ^vk.Device_VTable {
 	orig := g.c.h.api
-	test_calls = {}
-	test_calls_real = orig^
-	counted^ = orig^
-	counted.ResetDescriptorPool = test_count_reset
-	counted.AllocateDescriptorSets = test_count_alloc
+	test_calls, test_calls_real, counted^ = {}, orig^, orig^
+	counted.ResetDescriptorPool, counted.AllocateDescriptorSets = test_count_reset, test_count_alloc
 	counted.UpdateDescriptorSets = test_count_update
-	counted.CmdBindVertexBuffers = test_count_bind_vb
-	counted.CmdBindIndexBuffer = test_count_bind_ib
-	counted.CmdBindDescriptorSets = test_count_bind_sets
-	counted.CmdPushConstants = test_count_push_constants
+	counted.CmdBindVertexBuffers, counted.CmdBindIndexBuffer = test_count_bind_vb, test_count_bind_ib
+	counted.CmdBindDescriptorSets, counted.CmdPushConstants = test_count_bind_sets, test_count_push_constants
 	g.c.h.api = counted
 	return orig
 }
@@ -301,26 +296,16 @@ test_check_probe :: proc(t: ^testing.T, out: []u8, w: int, p: Probe, label: stri
 	px := test_pixel(out, w, p.x, p.y)
 	ok := false
 	switch p.check {
-	case .None:
-		return
-	case .Red:
-		ok = px.r > 0 && px.g == 0 && px.b == 0
-	case .Green:
-		ok = px.g > 0 && px.r == 0 && px.b == 0
-	case .Blue:
-		ok = px.b > 0 && px.r == 0 && px.g == 0
-	case .Gray:
-		ok = px.r > 0 && px.r == px.g && px.g == px.b
-	case .Clear:
-		ok = px == test_default_clear
-	case .Not_Clear:
-		ok = px != test_default_clear
-	case .Red_Lit:
-		ok = px != test_default_clear && px.r > 0
-	case .Tri_Red:
-		ok = px.r >= 150 && px.r <= 170 && px.g == 0 && px.b == 0
-	case .Green_G:
-		ok = px.g > 0
+	case .None:      return
+	case .Red:       ok = px.r > 0 && px.g == 0 && px.b == 0
+	case .Green:     ok = px.g > 0 && px.r == 0 && px.b == 0
+	case .Blue:      ok = px.b > 0 && px.r == 0 && px.g == 0
+	case .Gray:      ok = px.r > 0 && px.r == px.g && px.g == px.b
+	case .Clear:     ok = px == test_default_clear
+	case .Not_Clear: ok = px != test_default_clear
+	case .Red_Lit:   ok = px != test_default_clear && px.r > 0
+	case .Tri_Red:   ok = px.r >= 150 && px.r <= 170 && px.g == 0 && px.b == 0
+	case .Green_G:   ok = px.g > 0
 	}
 	testing.expectf(t, ok, "%s at (%d,%d): got %v want %v", label, p.x, p.y, px, p.check)
 }

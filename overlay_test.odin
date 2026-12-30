@@ -280,9 +280,9 @@ panel_collapses_and_small_surfaces_measure :: proc(t: ^testing.T) {
 	for c in ([]struct {
 		ev: bf.Event,
 		glass, keys: bool,
-	} {
-		{{kind = .Down}, true, true}, {{kind = .Scroll}, true, true},
-		{{kind = .Key_Down}, false, true}, {{kind = .Key_Down, ctrl = true}, false, false}, {{kind = .Text}, false, false},
+	}{
+		{{kind = .Down}, true, true}, {{kind = .Scroll}, true, true}, {{kind = .Key_Down}, false, true},
+		{{kind = .Key_Down, ctrl = true}, false, false}, {{kind = .Text}, false, false},
 	}) {
 		testing.expect(t, overlays.shield(nil, 0, c.ev) == c.glass && overlays.shield_keys(nil, 0, c.ev) == c.keys)
 	}

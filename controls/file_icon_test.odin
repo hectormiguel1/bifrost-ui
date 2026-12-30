@@ -40,16 +40,12 @@ file_icon_siblings_are_eighteen_pixels_and_draw_themed_fills :: proc(t: ^testing
 	th := core.dark_theme()
 	c := th.colors
 	samples := []string{"main.odin", "logo.png", "pack.zip", "theme.ogg", "tokens.json", "notes.md", "LICENSE"}
-
-	page := test_page(&gui, 200, 40)
-	row := bf.div(page, {direction = .Row})
+	row := bf.div(test_page(&gui, 200, 40), {direction = .Row})
 	for name in samples do file_icon(row, th, name, false, false)
 	bf.finish(&gui)
-
 	testing.expect_value(t, len(gui.components), 0)
 	testing.expect_value(t, len(gui.states), 0)
 	testing.expect_value(t, len(gui.targets), 0)
-
 	count := 0
 	for node in gui.nodes {
 		if node.parent != row.index do continue
@@ -58,10 +54,8 @@ file_icon_siblings_are_eighteen_pixels_and_draw_themed_fills :: proc(t: ^testing
 		count += 1
 	}
 	testing.expect_value(t, count, len(samples))
-
 	for want in ([]bf.Color{
-		c.surface, c.info, c.success, c.warning, c.danger, c.accent, c.text,
-		core.mix(c.surface, c.muted, 0.45),
+		c.surface, c.info, c.success, c.warning, c.danger, c.accent, c.text, core.mix(c.surface, c.muted, 0.45),
 	}) {
 		testing.expectf(t, testutil.count_color(gui.quads, want) > 0, "expected fill %v to be drawn", want)
 	}
@@ -73,13 +67,10 @@ file_icon_folders_open_and_closed_are_tabbed_amber_and_themed :: proc(t: ^testin
 		gui := testutil.test_ui(t)
 		c := th.colors
 		back := core.mix(c.raised, c.warning, 0.62)
-
-		page := test_page(&gui, 80, 40)
-		row := bf.div(page, {direction = .Row})
+		row := bf.div(test_page(&gui, 80, 40), {direction = .Row})
 		file_icon(row, th, "assets", true, false)
 		file_icon(row, th, "src", true, true)
 		bf.finish(&gui)
-
 		slots: [2]bf.Rect
 		count := 0
 		for node in gui.nodes {
@@ -93,25 +84,17 @@ file_icon_folders_open_and_closed_are_tabbed_amber_and_themed :: proc(t: ^testin
 		testing.expect(t, testutil.count_color(gui.quads, c.warning) >= 2, "both folders use theme warning amber")
 		testing.expect(t, testutil.count_color(gui.quads, back) >= 4, "both folders draw tabbed amber backs")
 		testing.expect(t, testutil.count_color(gui.quads, c.surface) > 0, "open folder draws peeking sheet")
-
-		// Closed folder: left-aligned tab narrower than back, front overlaps back.
 		closed_tab, closed_back, closed_front: bf.Rect
 		for q in gui.quads {
 			if q.bounds.x >= slots[0].x + slots[0].w do continue
-			if q.color == back && closed_tab.w == 0 {
-				closed_tab = q.bounds
-			} else if q.color == back {
-				closed_back = q.bounds
-			} else if q.color == c.warning {
-				closed_front = q.bounds
-			}
+			if q.color == back && closed_tab.w == 0 do closed_tab = q.bounds
+			else if q.color == back do closed_back = q.bounds
+			else if q.color == c.warning do closed_front = q.bounds
 		}
 		testing.expect_value(t, closed_tab.x, closed_back.x)
 		testing.expect(t, closed_tab.w < closed_back.w, "tab is narrower than folder body")
-		testing.expect(t,
-			closed_front.y > closed_back.y && closed_front.y < closed_back.y + closed_back.h,
-			"front overlaps back",
-		)
+		testing.expect(t, closed_front.y > closed_back.y && closed_front.y < closed_back.y + closed_back.h,
+			"front overlaps back")
 		bf.destroy(&gui)
 	}
 }
@@ -131,17 +114,13 @@ file_icon_preserves_parent_cached_row :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
 	ctx := Ctx{th = core.dark_theme()}
-
-	page := test_page(&gui, 80, 40)
-	core.cached_row(page, 42, 0, 1, render, &ctx)
+	core.cached_row(test_page(&gui, 80, 40), 42, 0, 1, render, &ctx)
 	bf.finish(&gui)
 	first_nodes := len(gui.nodes)
 	testing.expect_value(t, ctx.calls, 1)
 	testing.expect_value(t, len(gui.components), 1)
 	testing.expect(t, testutil.count_color(gui.quads, ctx.th.colors.info) > 0, "first frame draws source fill")
-
-	page = test_page(&gui, 80, 40)
-	core.cached_row(page, 42, 0, 1, render, &ctx)
+	core.cached_row(test_page(&gui, 80, 40), 42, 0, 1, render, &ctx)
 	bf.finish(&gui)
 	testing.expect_value(t, ctx.calls, 1)
 	testing.expect_value(t, len(gui.components), 1)

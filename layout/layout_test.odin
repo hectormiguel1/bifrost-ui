@@ -22,6 +22,20 @@ layout_open :: proc(t: ^testing.T) -> (gui: bf.UI, th: core.Theme) {
 	return testutil.test_ui(t), core.dark_theme()
 }
 
+@(private = "file")
+layout_build :: proc(gui: ^bf.UI, tab, rail, crumb, page_at: ^int, hits: ^testutil.Hits) -> bf.Element {
+	th := core.dark_theme()
+	labels := []string{"One", "Two", "Three"}
+	row := bf.div(test_page(gui), {direction = .Row, align = .Stretch, grow = 1})
+	nav_rail(row, th, 2, labels, rail)
+	body := tab_view(row, th, 1, labels, tab, Tabs{style = {on_click = testutil.hit, user = hits}})
+	bf.label(body, labels[tab^], {id = 9})
+	breadcrumbs(body, th, 3, labels, crumb, {on_click = testutil.hit, user = hits})
+	pager(body, th, 4, page_at, 3, {on_click = testutil.hit, user = hits})
+	bf.finish(gui)
+	return body
+}
+
 @(test)
 scaffold_tabs_breadcrumbs_pager_and_folds :: proc(t: ^testing.T) {
 	gui, th := layout_open(t)
@@ -46,23 +60,9 @@ scaffold_tabs_breadcrumbs_pager_and_folds :: proc(t: ^testing.T) {
 	bf.finish(&gui)
 	testing.expect(t, s.left.ui == nil && s.right.ui == nil && s.bottom.ui == nil)
 	testing.expect_value(t, bf.bounds(s.main), bf.Rect{0, 1, 640, 479})
-	labels := []string{"One", "Two", "Three"}
 	tab, rail, crumb, page_at := 0, 0, 2, 0
 	hits: testutil.Hits
-	body: bf.Element
-	build :: proc(gui: ^bf.UI, th: core.Theme, labels: []string, tab, rail, crumb, page_at: ^int,
-		hits: ^testutil.Hits) -> bf.Element {
-		page := test_page(gui)
-		row := bf.div(page, {direction = .Row, align = .Stretch, grow = 1})
-		nav_rail(row, th, 2, labels, rail)
-		body := tab_view(row, th, 1, labels, tab, Tabs{style = {on_click = testutil.hit, user = hits}})
-		bf.label(body, labels[tab^], {id = 9})
-		breadcrumbs(body, th, 3, labels, crumb, {on_click = testutil.hit, user = hits})
-		pager(body, th, 4, page_at, 3, {on_click = testutil.hit, user = hits})
-		bf.finish(gui)
-		return body
-	}
-	body = build(&gui, th, labels, &tab, &rail, &crumb, &page_at, &hits)
+	body := layout_build(&gui, &tab, &rail, &crumb, &page_at, &hits)
 	one, two := testutil.rect_of(&gui, bf.sub(1, core.Part.Item, 0)), testutil.rect_of(&gui, bf.sub(1, core.Part.Item, 1))
 	testing.expect(t, two.x > one.x && two.y == one.y, "a tab bar runs across")
 	testing.expect(t, bf.bounds(body).y > one.y + one.h, "the body sits under the tabs")
@@ -84,11 +84,11 @@ scaffold_tabs_breadcrumbs_pager_and_folds :: proc(t: ^testing.T) {
 	for want in ([]int{1, 2, 2}) {
 		testutil.click(&gui, bf.sub(4, core.Part.More))
 		testing.expect_value(t, page_at, want)
-		build(&gui, th, labels, &tab, &rail, &crumb, &page_at, &hits)
+		layout_build(&gui, &tab, &rail, &crumb, &page_at, &hits)
 	}
 	testing.expect_value(t, hits, testutil.Hits{4, 4})
 	page_at = 40
-	build(&gui, th, labels, &tab, &rail, &crumb, &page_at, &hits)
+	layout_build(&gui, &tab, &rail, &crumb, &page_at, &hits)
 	testing.expect_value(t, page_at, 2)
 	testutil.click(&gui, bf.sub(4, core.Part.Less))
 	testing.expect_value(t, page_at, 1)

@@ -121,21 +121,15 @@ data_table_selects_by_pointer_and_keys :: proc(t: ^testing.T) {
 		cursor:      int,
 		want:        Rows_Set,
 	}
-	steps := []Step {
-		{row = 2, cursor = 2, want = {2}},
-		{row = 4, ctrl = true, cursor = 4, want = {2, 4}},
-		{row = 1, shift = true, cursor = 1, want = {1, 2, 3, 4}},
-		{row = -1, key = .Down, cursor = 2, want = {2}},
+	steps := []Step{
+		{row = 2, cursor = 2, want = {2}}, {row = 4, ctrl = true, cursor = 4, want = {2, 4}},
+		{row = 1, shift = true, cursor = 1, want = {1, 2, 3, 4}}, {row = -1, key = .Down, cursor = 2, want = {2}},
 		{row = -1, key = .Down, shift = true, cursor = 3, want = {2, 3}},
 		{row = -1, key = .Down, shift = true, cursor = 4, want = {2, 3, 4}},
-		{row = -1, key = .Space, cursor = 4, want = {2, 3}},
-		{row = -1, key = .A, ctrl = true, cursor = 4, want = all},
-		{row = -1, key = .Home, cursor = 0, want = {0}},
-		{row = -1, key = .A, super = true, cursor = 0, want = all},
-		{row = -1, key = .Home, cursor = 0, want = {0}},
-		{row = -1, key = .Page_Down, cursor = 4, want = {4}},
-		{row = -1, key = .End, cursor = 49, want = {49}},
-		{row = -1, key = .Page_Up, cursor = 45, want = {45}},
+		{row = -1, key = .Space, cursor = 4, want = {2, 3}}, {row = -1, key = .A, ctrl = true, cursor = 4, want = all},
+		{row = -1, key = .Home, cursor = 0, want = {0}}, {row = -1, key = .A, super = true, cursor = 0, want = all},
+		{row = -1, key = .Home, cursor = 0, want = {0}}, {row = -1, key = .Page_Down, cursor = 4, want = {4}},
+		{row = -1, key = .End, cursor = 49, want = {49}}, {row = -1, key = .Page_Up, cursor = 45, want = {45}},
 		{row = -1, key = .Up, shift = true, cursor = 44, want = {44, 45}},
 	}
 	for s, i in steps {
@@ -205,33 +199,28 @@ data_table_with_negative_rows_shows_the_empty_state :: proc(t: ^testing.T) {
 
 // Keys travel with their rows. After a reorder the selection stays on its key, and a click picks
 // the row under the pointer.
+@(private = "file")
+table_build_keyed :: proc(gui: ^bf.UI, ids: ^[3]u64, selection: ^u64, cursor: ^int) {
+	key_of :: proc(user: rawptr, row: int) -> u64 { return (cast(^[3]u64)user)[row] }
+	cell :: proc(_: rawptr, _, _: int) -> string { return "row" }
+	keyed_table(test_page(gui), core.dark_theme(), 33, {
+		columns = []Column{{title = "Name"}}, rows = 3, height = 140, cursor = cursor, cell = cell, user = ids,
+	}, selection, key_of)
+	bf.finish(gui)
+}
+
 @(test)
 keyed_table_selection_follows_key_across_reorder :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
-	ids := [3]u64{7, 4, 9}
-	selection: u64
-	cursor := -1
-	frame :: proc(gui: ^bf.UI, ids: ^[3]u64, selection: ^u64, cursor: ^int) {
-		key_of :: proc(user: rawptr, row: int) -> u64 {return (cast(^[3]u64)user)[row]}
-		cell :: proc(_: rawptr, _, _: int) -> string {return "row"}
-		keyed_table(test_page(gui), core.dark_theme(), 33, {
-			columns = []Column{{title = "Name"}}, rows = 3, height = 140, cursor = cursor, cell = cell, user = ids,
-		}, selection, key_of)
-		bf.finish(gui)
-	}
-	click_row :: proc(gui: ^bf.UI, row: int) {
-		list := testutil.rect_of(gui, 33)
-		testutil.click_at(gui, list.x + 100, list.y + (f32(row) + 0.5) * core.row_height(core.dark_theme()))
-	}
-
-	frame(&gui, &ids, &selection, &cursor)
-	click_row(&gui, 1)
+	ids, selection, cursor := [3]u64{7, 4, 9}, u64(0), -1
+	table_build_keyed(&gui, &ids, &selection, &cursor)
+	list := testutil.rect_of(&gui, 33)
+	testutil.click_at(&gui, list.x + 100, list.y + 1.5 * core.row_height(core.dark_theme()))
 	testing.expect_value(t, selection, u64(4))
 	testing.expect_value(t, cursor, 1)
-
-	ids = [3]u64{4, 9, 7} // Key 4 moves from row 1 to row 0.
-	frame(&gui, &ids, &selection, &cursor)
+	ids = [3]u64{4, 9, 7}
+	table_build_keyed(&gui, &ids, &selection, &cursor)
 	testing.expect_value(t, selection, u64(4))
 	testing.expect_value(t, cursor, 0)
 }

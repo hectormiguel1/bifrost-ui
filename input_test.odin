@@ -37,9 +37,7 @@ text_field_types_clears_and_marks_validation :: proc(t: ^testing.T) {
 		typed: string,
 		field: ^edit.Edit,
 		clear: u64,
-	}{
-		{1, "abc", &e, bf.sub(1, core.Part.Clear)}, {2, "find", &q, bf.sub(2, core.Part.Clear)},
-	}) {
+	}{{1, "abc", &e, bf.sub(1, core.Part.Clear)}, {2, "find", &q, bf.sub(2, core.Part.Clear)}}) {
 		click(&gui, c.id)
 		type(&gui, c.typed)
 		testing.expect_value(t, edit.value(c.field), c.typed)
@@ -173,6 +171,7 @@ vec_row_tags_only_the_first_four_components :: proc(t: ^testing.T) {
 // One-sided infinite bounds clamp. NaN, inverted bounds and same-sign infinities do not.
 @(test)
 number_sane_ignores_bad_bounds :: proc(t: ^testing.T) {
+	// One-sided infinite bounds clamp. NaN, inverted bounds and same-sign infinities do not.
 	nan, inf := math.nan_f64(), math.inf_f64(1)
 	for c in ([]struct {
 		b: controls.Stepper,

@@ -107,15 +107,13 @@ background_instances_wake_their_own_contexts :: proc(t: ^testing.T) {
 	testing.expect(t, !ok, "stopped lister rejects new scans")
 }
 
-@(private)
-bg_wake_seen :: proc() -> u64 {
+@(private) bg_wake_seen :: proc() -> u64 {
 	sync.mutex_lock(&bg_test_wake_mutex)
 	defer sync.mutex_unlock(&bg_test_wake_mutex)
 	return bg_test_wake_count
 }
 
-@(private)
-bg_wait_tick :: proc(seen: u64, start: time.Tick, timeout: time.Duration) -> bool {
+@(private) bg_wait_tick :: proc(seen: u64, start: time.Tick, timeout: time.Duration) -> bool {
 	elapsed := time.tick_since(start)
 	if elapsed >= timeout do return false
 	sync.mutex_lock(&bg_test_wake_mutex)
@@ -126,8 +124,7 @@ bg_wait_tick :: proc(seen: u64, start: time.Tick, timeout: time.Duration) -> boo
 	return true
 }
 
-@(private)
-bg_wait_poll :: proc(l: Lister, token: u64, timeout := 5 * time.Second) -> (List_Result, bool) {
+@(private) bg_wait_poll :: proc(l: Lister, token: u64, timeout := 5 * time.Second) -> (List_Result, bool) {
 	start := time.tick_now()
 	for {
 		seen := bg_wake_seen()
@@ -136,8 +133,7 @@ bg_wait_poll :: proc(l: Lister, token: u64, timeout := 5 * time.Second) -> (List
 	}
 }
 
-@(private)
-bg_wait_picker :: proc(p: ^Picker, timeout := 5 * time.Second) -> bool {
+@(private) bg_wait_picker :: proc(p: ^Picker, timeout := 5 * time.Second) -> bool {
 	start := time.tick_now()
 	for {
 		seen := bg_wake_seen()
@@ -147,17 +143,13 @@ bg_wait_picker :: proc(p: ^Picker, timeout := 5 * time.Second) -> bool {
 	}
 }
 
-@(private)
-bg_wait_wake_since :: proc(seen: u64, timeout := 5 * time.Second) -> bool {
+@(private) bg_wait_wake_since :: proc(seen: u64, timeout := 5 * time.Second) -> bool {
 	start := time.tick_now()
-	for bg_wake_seen() == seen {
-		if !bg_wait_tick(seen, start, timeout) do return false
-	}
+	for bg_wake_seen() == seen do if !bg_wait_tick(seen, start, timeout) do return false
 	return true
 }
 
-@(private)
-bg_write_file :: proc(t: ^testing.T, dir, name: string) {
+@(private) bg_write_file :: proc(t: ^testing.T, dir, name: string) {
 	path, _ := os.join_path({dir, name}, context.temp_allocator)
 	testing.expect(t, os.write_entire_file(path, "") == nil)
 }
@@ -283,5 +275,4 @@ truncated_file_lookup_respects_backend_filters_and_edits :: proc(t: ^testing.T) 
 	choose(&p)
 	testing.expect(t, bg_wait_picker(&p))
 	testing.expect(t, log.accepted && !p.open)
-
 }

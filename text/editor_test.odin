@@ -12,6 +12,7 @@ import "../core"
 @(private = "file") HL_RED :: bf.Color{1, 0, 0, 1}
 @(private = "file") HL_KEYWORD := [1]Editor_Span{{start = 0, end = 3, color = HL_RED}}
 @(private = "file") HL_OVERLAP := [2]Editor_Span{{0, 5, HL_RED}, {3, 8, {0, 0, 1, 1}}}
+
 @(private = "file") hl_keyword :: proc(_: rawptr, row: int, text: string) -> []Editor_Span {
 	return HL_KEYWORD[:] if row == 0 && len(text) >= 3 else nil
 }
@@ -30,12 +31,16 @@ import "../core"
 	editor_frame(g, id, l, o)
 }
 
+@(private = "file") row_id :: proc(id: u64, row: int) -> u64 {
+	return bf.sub(id, core.Part.Row, u64(row))
+}
+
 @(private = "file") HL_Label :: struct {
 	text: string,
 	rect: bf.Rect,
-	fg: bf.Color,
+	fg:   bf.Color,
 }
-// Content labels of one logical row in paint order (skipping gutter), plus visual-line info.
+
 @(private = "file") hl_row :: proc(gui: ^bf.UI, row: u64) -> (out: []HL_Label, line_count, first_len: int) {
 	row_idx, ok := gui.indices[row]
 	if !ok do return
@@ -74,17 +79,19 @@ code_editor_accepts_input_selection_and_undo_redo :: proc(t: ^testing.T) {
 	editor_frame(&gui, 31, &lines, o)
 	kw_s, _, has_kw := find_item(&gui, "abc")
 	testing.expect(t, shown(&gui, "1") > 0 && has_kw && kw_s.fg == HL_RED)
-	click(&gui, bf.sub(31, core.Part.Row, 0))
+	click(&gui, row_id(31, 0))
 	key(&gui, .End)
 	type(&gui, "d")
 	editor_frame(&gui, 31, &lines, o)
 	testing.expect_value(t, edit.value(&lines[0]), "abcd")
-	for step in ([]struct{
+	for step in ([]struct {
 		ev: bf.Event,
 		want: string,
 	}{
-		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"}, {{kind = .Key_Down, key = .Y, super = true}, "abcd"},
-		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"}, {{kind = .Key_Down, key = .Z, ctrl = true, shift = true}, "abcd"},
+		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"},
+		{{kind = .Key_Down, key = .Y, super = true}, "abcd"},
+		{{kind = .Key_Down, key = .Z, ctrl = true}, "abc"},
+		{{kind = .Key_Down, key = .Z, ctrl = true, shift = true}, "abcd"},
 		{{kind = .Key_Down, key = .Y, ctrl = true}, "abcd"},
 	}) {
 		bf.dispatch(&gui, step.ev)
@@ -108,8 +115,7 @@ code_editor_history_bounds_allocator_and_document_change :: proc(t: ^testing.T) 
 		mem.tracking_allocator_destroy(&track)
 		return
 	}
-	a := init_lines(t, "abc")
-	b := init_lines(t, "xyz")
+	a, b := init_lines(t, "abc"), init_lines(t, "xyz")
 	defer {
 		bf.destroy(&gui)
 		destroy_lines(&a)
@@ -119,7 +125,7 @@ code_editor_history_bounds_allocator_and_document_change :: proc(t: ^testing.T) 
 	}
 	o := Code_Editor{history_limit = 2}
 	editor_frame(&gui, 42, &a, o)
-	click(&gui, bf.sub(42, core.Part.Row, 0))
+	click(&gui, row_id(42, 0))
 	key(&gui, .End)
 	for v in ([]string{"1", "2", "3"}) {
 		type(&gui, v)
@@ -136,7 +142,7 @@ code_editor_history_bounds_allocator_and_document_change :: proc(t: ^testing.T) 
 	testing.expect_value(t, edit.value(&a[0]), "abc12")
 	editor_frame(&gui, 42, &b, o)
 	testing.expect(t, h.document == &b && len(h.undo) == 0 && len(h.redo) == 0)
-	click(&gui, bf.sub(42, core.Part.Row, 0))
+	click(&gui, row_id(42, 0))
 	editor_undo(&gui, 42, &b, o)
 	testing.expect(t, edit.value(&b[0]) == "xyz" && edit.value(&a[0]) == "abc12")
 }
@@ -158,7 +164,7 @@ code_editor_undo_and_redo_keep_the_documents_allocator :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui, mem.tracking_allocator(&ui_track))) do return
 	editor_frame(&gui, 33, &lines)
-	click(&gui, bf.sub(33, core.Part.Row, 0))
+	click(&gui, row_id(33, 0))
 	key(&gui, .End)
 	type(&gui, "d")
 	editor_frame(&gui, 33, &lines)
@@ -180,7 +186,7 @@ code_editor_generation_and_history_byte_budget :: proc(t: ^testing.T) {
 	doc := init_lines(t, "abc")
 	defer destroy_lines(&doc)
 	editor_frame(&gui, 81, &doc, {history_limit = 4, document_generation = 0})
-	click(&gui, bf.sub(81, core.Part.Row, 0))
+	click(&gui, row_id(81, 0))
 	key(&gui, .End)
 	type(&gui, "d")
 	editor_frame(&gui, 81, &doc, {history_limit = 4, document_generation = 0}, 320)
@@ -197,27 +203,25 @@ code_editor_generation_and_history_byte_budget :: proc(t: ^testing.T) {
 	testing.expect(t, !st.dragging && sc.y == 0 && gui.state.pressed == 0 && st.anchor == {} && st.caret == {})
 	editor_undo(&gui, 81, &doc, {history_limit = 4, document_generation = 1})
 	testing.expect_value(t, edit.value(&doc[0]), "xyz")
-
-	// Empty snapshot (0 bytes), UTF-8 multiline (5 bytes), eviction, oversized inverse.
-	for c in ([]struct{
+	for c in ([]struct {
 		id: u64,
-		init: string,
+		init, seq: string,
 		o: Code_Editor,
-		seq: string,
 		split: bool,
 	}{
-		{70, "", {history_bytes = 1}, "x", false}, {71, "é", {history_bytes = 5}, "x", true},
-		{72, "", {history_limit = 8, history_bytes = 3}, "abc\b", false}, {73, "a", {history_bytes = 1}, "b", false},
+		{70, "", "x", {history_bytes = 1}, false}, {71, "é", "x", {history_bytes = 5}, true},
+		{72, "", "abc\b", {history_limit = 8, history_bytes = 3}, false},
+		{73, "a", "b", {history_bytes = 1}, false},
 	}) {
 		d := init_lines(t, c.init)
 		defer destroy_lines(&d)
 		editor_frame(&gui, c.id, &d, c.o)
-		click(&gui, bf.sub(c.id, core.Part.Row, 0))
+		click(&gui, row_id(c.id, 0))
 		key(&gui, .End)
 		if c.split {
 			key(&gui, .Enter)
 			editor_frame(&gui, c.id, &d, c.o)
-			click(&gui, bf.sub(c.id, core.Part.Row, 1))
+			click(&gui, row_id(c.id, 1))
 			key(&gui, .End)
 		}
 		for ch in c.seq {
@@ -275,7 +279,7 @@ code_editor_highlight_layout_and_overlap :: proc(t: ^testing.T) {
 	defer destroy_lines(&wlines)
 	wrap := Code_Editor{highlight = hl_keyword, style = {width = 120}}
 	editor_frame(&gui, 93, &wlines, wrap)
-	row := bf.sub(93, core.Part.Row, 0)
+	row := row_id(93, 0)
 	first, flines, n := hl_row(&gui, row)
 	if testing.expect(t, flines >= 2 && hl_spells(first, wrap_text)) {
 		testing.expect(t, first[0].fg == HL_RED && first[1].fg != HL_RED)
@@ -290,7 +294,7 @@ code_editor_highlight_layout_and_overlap :: proc(t: ^testing.T) {
 	olines := init_lines(t, "abcdefghij")
 	defer destroy_lines(&olines)
 	editor_frame(&gui, 94, &olines, {highlight = hl_overlap})
-	olabels, olines_n, _ := hl_row(&gui, bf.sub(94, core.Part.Row, 0))
+	olabels, olines_n, _ := hl_row(&gui, row_id(94, 0))
 	testing.expect(t, hl_spells(olabels, "abcdefghij") && olines_n == 1)
 }
 

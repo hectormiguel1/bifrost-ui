@@ -17,46 +17,30 @@ binding_image :: proc(sampler: vk.Sampler, view: vk.ImageView) -> vk.DescriptorI
 @(test)
 binding_two_stages_route_to_own_indices :: proc(t: ^testing.T) {
 	host_images := [4]vk.DescriptorImageInfo{
-		binding_image(11, 12),
-		binding_image(13, 14),
-		binding_image(15, 16),
-		binding_image(17, 18),
+		binding_image(11, 12), binding_image(13, 14), binding_image(15, 16), binding_image(17, 18),
 	}
 	r: desktop.Render
 	r.images = host_images[:]
 	before := host_images
-
-	gen_a: u64 = 7
-	a: Stage
-	a.bind_view, a.bind_preview = 1, 2
-	a.bind_generation, a.bind_current = gen_a, &gen_a
-
-	gen_b: u64 = 9
-	b: Stage
-	b.bind_view, b.bind_preview = 3, 4
-	b.bind_generation, b.bind_current = gen_b, &gen_b
-
-	view_a := binding_image(21, 22)
-	testing.expect_value(t, publish(&a, &r, .View, view_a), vk.Result.SUCCESS)
-	testing.expect_value(t, r.images[0], view_a)
-	testing.expect_value(t, r.images[1], before[1])
-	testing.expect_value(t, r.images[2], before[2])
-	testing.expect_value(t, r.images[3], before[3])
-
-	preview_b := binding_image(23, 24)
-	testing.expect_value(t, publish(&b, &r, .Preview, preview_b), vk.Result.SUCCESS)
-	testing.expect_value(t, r.images[3], preview_b)
-	testing.expect_value(t, r.images[0], view_a)
-	testing.expect_value(t, r.images[1], before[1])
-	testing.expect_value(t, r.images[2], before[2])
-
-	preview_a := binding_image(25, 26)
-	testing.expect_value(t, publish(&a, &r, .Preview, preview_a), vk.Result.SUCCESS)
-	testing.expect_value(t, r.images[1], preview_a)
-
-	view_b := binding_image(27, 28)
-	testing.expect_value(t, publish(&b, &r, .View, view_b), vk.Result.SUCCESS)
-	testing.expect_value(t, r.images[2], view_b)
+	gen_a, gen_b := u64(7), u64(9)
+	a := Stage{bind_view = 1, bind_preview = 2, bind_generation = gen_a, bind_current = &gen_a}
+	b := Stage{bind_view = 3, bind_preview = 4, bind_generation = gen_b, bind_current = &gen_b}
+	view_a, preview_b := binding_image(21, 22), binding_image(23, 24)
+	preview_a, view_b := binding_image(25, 26), binding_image(27, 28)
+	for c in ([]struct {
+		s: ^Stage,
+		slot: Slot,
+		img: vk.DescriptorImageInfo,
+		want: [4]vk.DescriptorImageInfo,
+	}{
+		{&a, .View, view_a, {view_a, before[1], before[2], before[3]}},
+		{&b, .Preview, preview_b, {view_a, before[1], before[2], preview_b}},
+		{&a, .Preview, preview_a, {view_a, preview_a, before[2], preview_b}},
+		{&b, .View, view_b, {view_a, preview_a, view_b, preview_b}},
+	}) {
+		testing.expect_value(t, publish(c.s, &r, c.slot, c.img), vk.Result.SUCCESS)
+		for i in 0 ..< 4 do testing.expect_value(t, r.images[i], c.want[i])
+	}
 }
 
 // A lease the host has moved on no longer publishes. The slots keep their old
@@ -108,15 +92,12 @@ binding_invalid_indices_rejected :: proc(t: ^testing.T) {
 	s.bind_generation, s.bind_current = current, &current
 
 	for c in ([]struct {
-		indices: [2]u32,
-		slot: Slot,
+		indices:    [2]u32,
+		slot:       Slot,
 		render_bad: bool,
 	}{
-		{{0, 2}, .View, false},
-		{{1, 0}, .Preview, false},
-		{{1, 1}, .View, false},
-		{{1, 1}, .Preview, false},
-		{{1, 9}, .Preview, true},
+		{{0, 2}, .View, false}, {{1, 0}, .Preview, false}, {{1, 1}, .View, false},
+		{{1, 1}, .Preview, false}, {{1, 9}, .Preview, true},
 	}) {
 		s.bind_view, s.bind_preview = c.indices[0], c.indices[1]
 		if c.render_bad {
