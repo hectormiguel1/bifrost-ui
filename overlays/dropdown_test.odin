@@ -269,31 +269,35 @@ a_release_after_a_rebuild_picks_only_the_option_pressed :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.hits.n, 0)
 }
 
+@(private = "file")
+drop_build :: proc(gui: ^bf.UI, items: []Option, sel: ^int, open: ^bool, search := false, h: ^Hits = nil) {
+	dropdown(test_page(gui), core.dark_theme(), 1, items, sel, {
+		search = search, open = open, on = hit if h != nil else nil, user = h, style = {width = 200},
+	})
+	bf.finish(gui)
+}
+
 @(test)
 flag_opened_dropdowns_anchor_under_their_trigger :: proc(t: ^testing.T) {
-	th, menu := core.dark_theme(), bf.sub(1, core.Part.Menu)
-	build_f :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, open: ^bool) {
-		dropdown(test_page(gui), th, 1, ITEMS, sel, {open = open, style = {width = 200}})
-		bf.finish(gui)
-	}
+	menu := bf.sub(1, core.Part.Menu)
 	for initially_open in ([]bool{false, true}) {
 		gui := test_ui(t)
 		defer bf.destroy(&gui)
 		sel, open := -1, initially_open
-		build_f(&gui, th, &sel, &open)
+		drop_build(&gui, ITEMS, &sel, &open)
 		if initially_open {
 			testing.expect(t, gui.dirty, "first-frame open asks for the trigger anchor frame")
 		} else {
 			testing.expect(t, !menu_open_now(&gui, menu))
 			open = true
-			build_f(&gui, th, &sel, &open)
+			drop_build(&gui, ITEMS, &sel, &open)
 		}
-		build_f(&gui, th, &sel, &open)
+		drop_build(&gui, ITEMS, &sel, &open)
 		testing.expect(t, menu_open_now(&gui, menu))
 		panel, trigger := rect_of(&gui, bf.sub(menu, core.Part.Panel)), rect_of(&gui, 1)
 		testing.expect(t, near(panel.x, trigger.x) && near(panel.y, trigger.y + trigger.h), "under trigger")
 		open = false
-		build_f(&gui, th, &sel, &open)
+		drop_build(&gui, ITEMS, &sel, &open)
 		testing.expect(t, !menu_open_now(&gui, menu))
 	}
 }
@@ -330,23 +334,19 @@ flag_opened_combobox_and_split_menu_anchor_under_their_controls :: proc(t: ^test
 a_flag_closed_by_the_caller_restores_the_focus_and_clears_the_search :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
-	th, sel, open, menu := core.dark_theme(), -1, false, bf.sub(1, core.Part.Menu)
-	build_f :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, open: ^bool) {
-		dropdown(test_page(gui), th, 1, ITEMS, sel, {search = true, open = open, style = {width = 200}})
-		bf.finish(gui)
-	}
-	build_f(&gui, th, &sel, &open)
+	sel, open, menu := -1, false, bf.sub(1, core.Part.Menu)
+	drop_build(&gui, ITEMS, &sel, &open, true)
 	testing.expect(t, bf.focus(&gui, 1))
-	build_f(&gui, th, &sel, &open)
+	drop_build(&gui, ITEMS, &sel, &open, true)
 	open = true
-	build_f(&gui, th, &sel, &open)
-	build_f(&gui, th, &sel, &open)
+	drop_build(&gui, ITEMS, &sel, &open, true)
+	drop_build(&gui, ITEMS, &sel, &open, true)
 	testing.expect_value(t, bf.focused(&gui), bf.sub(menu, core.Part.Row))
 	type(&gui, "DEL")
-	build_f(&gui, th, &sel, &open)
+	drop_build(&gui, ITEMS, &sel, &open, true)
 	testing.expect_value(t, edit.value(&bf.kept(&gui, menu, Popup).filter), "DEL")
 	open = false
-	build_f(&gui, th, &sel, &open)
+	drop_build(&gui, ITEMS, &sel, &open, true)
 	testing.expect(t, !menu_open_now(&gui, menu))
 	testing.expect_value(t, bf.focused(&gui), u64(1))
 	testing.expect_value(t, edit.value(&bf.kept(&gui, menu, Popup).filter), "")
@@ -357,12 +357,7 @@ dropdown_picks_once_for_two_clicks_in_one_batch :: proc(t: ^testing.T) {
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
 	h, sel, open := Hits{}, -1, true
-	for _ in 0 ..< 2 {
-		dropdown(test_page(&gui), core.dark_theme(), 1, ITEMS, &sel, {
-			open = &open, on = hit, user = &h, style = {width = 200},
-		})
-		bf.finish(&gui)
-	}
+	for _ in 0 ..< 2 do drop_build(&gui, ITEMS, &sel, &open, h = &h)
 	r := row_rect(&gui, bf.sub(1, core.Part.Menu))
 	click_at(&gui, r.x + 20, r.y + 14)
 	click_at(&gui, r.x + 20, r.y + 14)
@@ -379,18 +374,12 @@ menu_release_skips_a_row_disabled_after_the_press :: proc(t: ^testing.T) {
 	h, sel, open := Hits{}, -1, true
 	enabled := []Option{{label = "One"}, {label = "Two"}}
 	disabled := []Option{{label = "One"}, {label = "Two", disabled = true}}
-	build_m :: proc(gui: ^bf.UI, items: []Option, sel: ^int, open: ^bool, h: ^Hits) {
-		dropdown(test_page(gui), core.dark_theme(), 1, items, sel, {
-			open = open, on = hit, user = h, style = {width = 200},
-		})
-		bf.finish(gui)
-	}
-	build_m(&gui, enabled, &sel, &open, &h)
-	build_m(&gui, enabled, &sel, &open, &h)
+	drop_build(&gui, enabled, &sel, &open, h = &h)
+	drop_build(&gui, enabled, &sel, &open, h = &h)
 	r := row_rect(&gui, bf.sub(1, core.Part.Menu))
 	point(&gui, .Move, r.x + 20, r.y + 42)
 	point(&gui, .Down, r.x + 20, r.y + 42)
-	build_m(&gui, disabled, &sel, &open, &h)
+	drop_build(&gui, disabled, &sel, &open, h = &h)
 	point(&gui, .Up, r.x + 20, r.y + 42)
 	testing.expect_value(t, h.n, 0)
 	testing.expect_value(t, sel, -1)

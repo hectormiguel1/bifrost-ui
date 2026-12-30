@@ -44,8 +44,10 @@ timed_toast_closes_after_its_duration_and_rearms_on_reopen :: proc(t: ^testing.T
 @(test)
 spin_phase_repeats_and_clock_spinner_asks_for_frames :: proc(t: ^testing.T) {
 	period := time.Second
-	testing.expect(t, near(spin_phase(at(0), period), 0) && near(spin_phase(at(250 * time.Millisecond), period), 0.25))
-	testing.expect(t, near(spin_phase(at(1250 * time.Millisecond), period), 0.25) && spin_phase(at(period), 0) == 0)
+	testing.expect(t, near(spin_phase(at(0), period), 0), "phase starts at zero")
+	testing.expect(t, near(spin_phase(at(250 * time.Millisecond), period), 0.25), "quarter period")
+	testing.expect(t, near(spin_phase(at(1250 * time.Millisecond), period), 0.25), "phase repeats")
+	testing.expect_value(t, spin_phase(at(period), 0), f32(0))
 	gui := test_ui(t)
 	defer bf.destroy(&gui)
 	clock_spinner(test_page(&gui), core.dark_theme())
@@ -77,7 +79,8 @@ hover_tooltip_waits_for_its_delay_and_rearms_on_return :: proc(t: ^testing.T) {
 	}) {
 		if s.y >= 0 do point(&gui, .Move, 100, s.y)
 		hover_frame(&gui, at(s.ms * time.Millisecond))
-		testing.expect(t, shown(&gui, "Hint") == s.want && gui.dirty == s.dirty)
+		testing.expect_value(t, shown(&gui, "Hint"), s.want)
+		testing.expect_value(t, gui.dirty, s.dirty)
 	}
 	for i in 0 ..< 2 {
 		box := bf.div(test_page(&gui), {id = 1, height = 50, align = .Stretch})
@@ -86,5 +89,6 @@ hover_tooltip_waits_for_its_delay_and_rearms_on_return :: proc(t: ^testing.T) {
 		bf.finish(&gui)
 		if i == 0 do point(&gui, .Move, 10, 10)
 	}
-	testing.expect(t, bf.hovered(&gui) == 2 && shown(&gui, "container") == 1)
+	testing.expect_value(t, bf.hovered(&gui), u64(2))
+	testing.expect_value(t, shown(&gui, "container"), 1)
 }

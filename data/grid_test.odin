@@ -167,6 +167,12 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 		testutil.key(&r.gui, c.k, shift = c.shift)
 		testing.expect_value(t, r.selection, c.want)
 	}
+	jump :: proc(t: ^testing.T, r: ^Grid_Big_Rig, k: input.Key, replace := false) {
+		testing.expect(t, bf.focus(&r.gui, 410))
+		testutil.key(&r.gui, k)
+		r.replace_last = replace
+		grid_big_build(r)
+	}
 	grid_big_build(&r)
 	testing.expect(t, bf.focus(&r.gui, 410), "the grid list accepts keyboard focus")
 	testutil.key(&r.gui, .End)
@@ -176,29 +182,19 @@ data_grid_builds_only_visible_rows_and_reads_clicks_in_constant_time :: proc(t: 
 	testing.expect_value(t, bf.focused(&r.gui), grid_field(410, 99 * 3 + 2))
 	testutil.type(&r.gui, "x")
 	testing.expect(t, edit.value(&r.values[99 * 3 + 2]) == "x", "the newly revealed editor receives text")
-	testing.expect(t, bf.focus(&r.gui, 410), "the list can take focus intentionally")
-	testutil.key(&r.gui, .Home)
-	grid_big_build(&r)
+	jump(t, &r, .Home)
 	first_field := grid_field(410, 2)
 	testing.expect_value(t, bf.focused(&r.gui), first_field)
 	edit_value, err := edit.init("replacement", r.gui.allocator)
 	if !testing.expect_value(t, err, runtime.Allocator_Error.None) do return
 	r.replacement = edit_value
-	testing.expect(t, bf.focus(&r.gui, 410))
-	testutil.key(&r.gui, .End)
-	r.replace_last = true
-	grid_big_build(&r)
+	jump(t, &r, .End, true)
 	testing.expect_value(t, bf.focused(&r.gui), u64(410))
-	r.replace_last = false
 	r.row_count = 100
-	testing.expect(t, bf.focus(&r.gui, 410))
-	testutil.key(&r.gui, .Home)
-	grid_big_build(&r)
+	jump(t, &r, .Home)
 	testing.expect_value(t, bf.focused(&r.gui), first_field)
-	testing.expect(t, bf.focus(&r.gui, 410))
-	testutil.key(&r.gui, .End)
 	r.row_count = 2
-	grid_big_build(&r)
+	jump(t, &r, .End)
 	testing.expect_value(t, bf.focused(&r.gui), u64(410))
 	testing.expect_value(t, r.selection, Grid_Cell{1, 2})
 }
@@ -452,33 +448,31 @@ resize_session_ends_when_the_binding_changes_or_the_capture_is_lost :: proc(t: ^
 	resize_session_build(&r, r.widths[:])
 	left := testutil.rect_of(&r.gui, bf.sub(730, core.Part.Head, 0))
 	x, y := left.x + left.w - 1, left.y + left.h / 2
-	testutil.point(&r.gui, .Down, x, y)
-	resize_session_build(&r, r.widths[:], alternate_columns = true)
-	testutil.point(&r.gui, .Move, x + 40, y)
-	testing.expect_value(t, r.widths[0], f32(140))
-	testutil.point(&r.gui, .Up, x + 40, y)
-	resize_session_build(&r, r.widths[:])
-	testutil.point(&r.gui, .Down, x, y)
-	resize_session_build(&r, r.replacement[:])
-	testutil.point(&r.gui, .Move, x + 30, y)
-	testing.expect_value(t, r.replacement[0], f32(220))
-	testutil.point(&r.gui, .Up, x + 30, y)
-	resize_session_build(&r, r.widths[:])
-	testutil.point(&r.gui, .Down, x, y)
-	r.column_count = 1
-	resize_session_build(&r, r.widths[:1])
-	r.column_count = 2
-	resize_session_build(&r, r.widths[:])
-	testutil.point(&r.gui, .Move, x + 40, y)
-	testing.expect_value(t, r.widths[0], f32(140))
-	for loss in enum {Blur, Escape} {
+	Loss :: enum {Alt_Cols, Swap_Widths, Shrink_Cols, Blur, Escape}
+	for loss in Loss {
 		resize_session_build(&r, r.widths[:])
 		testutil.point(&r.gui, .Down, x, y)
-		if loss == .Blur do bf.dispatch(&r.gui, {kind = .Blur})
-		else do testutil.key(&r.gui, .Escape)
-		resize_session_build(&r, r.widths[:])
-		width := r.widths[0]
-		testutil.point(&r.gui, .Move, x + 40, y)
-		testing.expect_value(t, r.widths[0], width)
+		target, want, dx := &r.widths[0], r.widths[0], f32(40)
+		switch loss {
+		case .Alt_Cols:
+			resize_session_build(&r, r.widths[:], alternate_columns = true)
+		case .Swap_Widths:
+			resize_session_build(&r, r.replacement[:])
+			target, want, dx = &r.replacement[0], f32(220), 30
+		case .Shrink_Cols:
+			r.column_count = 1
+			resize_session_build(&r, r.widths[:1])
+			r.column_count = 2
+			resize_session_build(&r, r.widths[:])
+		case .Blur:
+			bf.dispatch(&r.gui, {kind = .Blur})
+			resize_session_build(&r, r.widths[:])
+		case .Escape:
+			testutil.key(&r.gui, .Escape)
+			resize_session_build(&r, r.widths[:])
+		}
+		testutil.point(&r.gui, .Move, x + dx, y)
+		testing.expect_value(t, target^, want)
+		testutil.point(&r.gui, .Up, x + dx, y)
 	}
 }

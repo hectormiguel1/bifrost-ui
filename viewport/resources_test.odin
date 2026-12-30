@@ -4,16 +4,23 @@ package viewport
 import "core:testing"
 import vk "vendor:vulkan"
 
+@(private = "file") Batch_Fixture :: struct {
+	tv:   [4][3]Vertex,
+	ti:   [4][3]u16,
+	srcs: [4]Mesh_Slice,
+}
+
 @(private = "file")
-make_cell_srcs :: proc(tv: [][3]Vertex, ti: [][3]u16, srcs: []Mesh_Slice) {
-	for i in 0 ..< len(srcs) {
+make_cell_srcs :: proc(f: ^Batch_Fixture, n: int) -> []Mesh_Slice {
+	for i in 0 ..< n {
 		sz := f32(2) / f32(2)
 		cx, cy := -1 + (f32(i % 2) + 0.5) * sz, -1 + (f32(i / 2) + 0.5) * sz
 		h := 0.4 * sz
-		tv[i] = {{position = {cx - h, cy - h, 0.5}}, {position = {cx + h, cy - h, 0.5}}, {position = {cx, cy + h, 0.5}}}
-		ti[i] = {0, 1, 2}
-		srcs[i] = {tv[i][:], ti[i][:]}
+		f.tv[i] = {{position = {cx - h, cy - h, 0.5}}, {position = {cx + h, cy - h, 0.5}}, {position = {cx, cy + h, 0.5}}}
+		f.ti[i] = {0, 1, 2}
+		f.srcs[i] = {f.tv[i][:], f.ti[i][:]}
 	}
+	return f.srcs[:n]
 }
 
 @(private = "file")
@@ -144,17 +151,15 @@ batch_bytes_match_loop :: proc(t: ^testing.T) {
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
-	tv: [4][3]Vertex
-	ti: [4][3]u16
-	srcs: [4]Mesh_Slice
-	make_cell_srcs(tv[:], ti[:], srcs[:])
+	f: Batch_Fixture
+	srcs := make_cell_srcs(&f, 4)
 	loop, batch: [4]Mesh
 	defer for &m in loop do destroy_mesh(&g.c, &m)
 	defer for &m in batch do destroy_mesh(&g.c, &m)
 	for i in 0 ..< 4 {
 		testing.expect_value(t, upload_mesh(&g.c, &loop[i], srcs[i].vertices, srcs[i].indices), vk.Result.SUCCESS)
 	}
-	testing.expect_value(t, upload_meshes(&g.c, batch[:], srcs[:]), vk.Result.SUCCESS)
+	testing.expect_value(t, upload_meshes(&g.c, batch[:], srcs), vk.Result.SUCCESS)
 	for i in 0 ..< 4 {
 		expect_mesh_bytes(t, &g.c, loop[i].buffer, srcs[i])
 		expect_mesh_bytes(t, &g.c, batch[i].buffer, srcs[i])
@@ -166,15 +171,13 @@ batch_live_slot_survives :: proc(t: ^testing.T) {
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
-	tv: [3][3]Vertex
-	ti: [3][3]u16
-	srcs: [3]Mesh_Slice
-	make_cell_srcs(tv[:], ti[:], srcs[:])
+	f: Batch_Fixture
+	srcs := make_cell_srcs(&f, 3)
 	live: Mesh
 	defer destroy_mesh(&g.c, &live)
 	testing.expect_value(t, upload_mesh(&g.c, &live, srcs[1].vertices, srcs[1].indices), vk.Result.SUCCESS)
 	slots := []Mesh{{}, live, {}}
-	testing.expect_value(t, upload_meshes(&g.c, slots, srcs[:]), vk.Result.ERROR_INITIALIZATION_FAILED)
+	testing.expect_value(t, upload_meshes(&g.c, slots, srcs), vk.Result.ERROR_INITIALIZATION_FAILED)
 	testing.expect(t, slots[0] == Mesh{} && slots[2] == Mesh{})
 	testing.expect(t, slots[1] == live)
 	expect_mesh_bytes(t, &g.c, slots[1].buffer, srcs[1])
@@ -190,18 +193,16 @@ batch_rejects_bad_shapes :: proc(t: ^testing.T) {
 	fail := vk.Result.ERROR_INITIALIZATION_FAILED
 	testing.expect_value(t, upload_mesh(nil, &m, verts[:], idx[:]), fail)
 	testing.expect(t, m == Mesh{})
-	tv: [2][3]Vertex
-	ti: [2][3]u16
-	srcs: [2]Mesh_Slice
-	make_cell_srcs(tv[:], ti[:], srcs[:])
+	f: Batch_Fixture
+	srcs := make_cell_srcs(&f, 2)
 	two: [2]Mesh
 	testing.expect_value(t, upload_meshes(&g.c, two[:], srcs[:1]), fail)
 	testing.expect(t, two[0] == Mesh{} && two[1] == Mesh{})
 	empty: []Mesh
 	testing.expect_value(t, upload_meshes(&g.c, empty, nil), fail)
-	testing.expect_value(t, upload_meshes(&g.c, two[:1], []Mesh_Slice{{tv[0][:], nil}}), fail)
+	testing.expect_value(t, upload_meshes(&g.c, two[:1], []Mesh_Slice{{f.tv[0][:], nil}}), fail)
 	oor_idx := [3]u16{0, 1, 3}
-	for bad in ([3]Mesh_Slice{{tv[0][:], ti[0][:2]}, {tv[1][:2], ti[1][:]}, {tv[0][:], oor_idx[:]}}) {
+	for bad in ([3]Mesh_Slice{{f.tv[0][:], f.ti[0][:2]}, {f.tv[1][:2], f.ti[1][:]}, {f.tv[0][:], oor_idx[:]}}) {
 		meshes := []Mesh{{}, {}}
 		testing.expect_value(t, upload_meshes(&g.c, meshes, []Mesh_Slice{srcs[0], bad}), fail)
 		testing.expect(t, meshes[0] == Mesh{} && meshes[1] == Mesh{})
@@ -240,17 +241,15 @@ batch_failure_leaves_nothing :: proc(t: ^testing.T) {
 	g: Test_GPU
 	if !test_open(t, &g) do return
 	defer test_close(&g)
-	tv: [3][3]Vertex
-	ti: [3][3]u16
-	srcs: [3]Mesh_Slice
-	make_cell_srcs(tv[:], ti[:], srcs[:])
+	f: Batch_Fixture
+	srcs := make_cell_srcs(&f, 3)
 	orig := g.c.h.api
 	submit_fault := orig^
 	submit_fault.QueueSubmit = test_fail_queue_submit
 	g.c.h.api = &submit_fault
 	meshes := make([]Mesh, 3)
 	defer delete(meshes)
-	testing.expect_value(t, upload_meshes(&g.c, meshes, srcs[:]), vk.Result.ERROR_DEVICE_LOST)
+	testing.expect_value(t, upload_meshes(&g.c, meshes, srcs), vk.Result.ERROR_DEVICE_LOST)
 	single: Mesh
 	testing.expect_value(t, upload_mesh(&g.c, &single, srcs[0].vertices, srcs[0].indices), vk.Result.ERROR_DEVICE_LOST)
 	testing.expect(t, single == Mesh{})
@@ -260,10 +259,10 @@ batch_failure_leaves_nothing :: proc(t: ^testing.T) {
 	alloc_fault := orig^
 	alloc_fault.AllocateMemory = test_budget_allocate
 	g.c.h.api = &alloc_fault
-	testing.expect_value(t, upload_meshes(&g.c, meshes, srcs[:]), vk.Result.ERROR_OUT_OF_DEVICE_MEMORY)
+	testing.expect_value(t, upload_meshes(&g.c, meshes, srcs), vk.Result.ERROR_OUT_OF_DEVICE_MEMORY)
 	g.c.h.api = orig
 	testing.expect(t, meshes[0] == Mesh{} && meshes[1] == Mesh{} && meshes[2] == Mesh{})
-	testing.expect_value(t, upload_meshes(&g.c, meshes, srcs[:]), vk.Result.SUCCESS)
+	testing.expect_value(t, upload_meshes(&g.c, meshes, srcs), vk.Result.SUCCESS)
 	for &m in meshes do destroy_mesh(&g.c, &m)
 }
 

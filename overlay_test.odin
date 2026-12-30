@@ -92,13 +92,14 @@ dialog_traps_focus_dismisses_and_restores :: proc(t: ^testing.T) {
 	r.open = true
 	dialog_build(&r)
 	testing.expect(t, bf.focus(gui, 4))
-	for want in ([]u64{2, 3, 4, 2}) {
-		key(gui, .Tab)
-		testing.expectf(t, bf.focused(gui) == want, "Tab: focus %v, want %v", bf.focused(gui), want)
-	}
-	for want in ([]u64{4, 3, 2, 4}) {
-		key(gui, .Tab, shift = true)
-		testing.expectf(t, bf.focused(gui) == want, "Shift+Tab: focus %v, want %v", bf.focused(gui), want)
+	for c in ([]struct {
+		shift: bool,
+		want: [4]u64,
+	}{{false, {2, 3, 4, 2}}, {true, {4, 3, 2, 4}}}) {
+		for want in c.want {
+			key(gui, .Tab, shift = c.shift)
+			testing.expectf(t, bf.focused(gui) == want, "Tab shift=%v: %v, want %v", c.shift, bf.focused(gui), want)
+		}
 	}
 	// A sticky dialog stays through Escape and a click outside, and keeps the focus.
 	r.open, r.o = true, {sticky = true}

@@ -9,16 +9,11 @@ import "core:testing"
 import "core:time"
 
 @(private) bg_test_serial: sync.Mutex
-@(private) bg_test_wake_mutex: sync.Mutex
-@(private) bg_test_wake_cond: sync.Cond
-@(private) bg_test_wake_count: u64
+@(private) bg_global_wake: Background_Wake_Context
 
 @(private)
 bg_test_wake :: proc() {
-	sync.mutex_lock(&bg_test_wake_mutex)
-	bg_test_wake_count += 1
-	sync.cond_signal(&bg_test_wake_cond)
-	sync.mutex_unlock(&bg_test_wake_mutex)
+	bg_test_wake_context(&bg_global_wake)
 }
 
 @(private)
@@ -107,18 +102,18 @@ background_instances_wake_their_own_contexts :: proc(t: ^testing.T) {
 }
 
 @(private) bg_wake_seen :: proc() -> u64 {
-	sync.mutex_lock(&bg_test_wake_mutex)
-	defer sync.mutex_unlock(&bg_test_wake_mutex)
-	return bg_test_wake_count
+	sync.mutex_lock(&bg_global_wake.mutex)
+	defer sync.mutex_unlock(&bg_global_wake.mutex)
+	return bg_global_wake.count
 }
 
 @(private) bg_wait_tick :: proc(seen: u64, start: time.Tick, timeout: time.Duration) -> bool {
 	elapsed := time.tick_since(start)
 	if elapsed >= timeout do return false
-	sync.mutex_lock(&bg_test_wake_mutex)
-	defer sync.mutex_unlock(&bg_test_wake_mutex)
-	if bg_test_wake_count == seen {
-		_ = sync.cond_wait_with_timeout(&bg_test_wake_cond, &bg_test_wake_mutex, timeout - elapsed)
+	sync.mutex_lock(&bg_global_wake.mutex)
+	defer sync.mutex_unlock(&bg_global_wake.mutex)
+	if bg_global_wake.count == seen {
+		_ = sync.cond_wait_with_timeout(&bg_global_wake.cond, &bg_global_wake.mutex, timeout - elapsed)
 	}
 	return true
 }

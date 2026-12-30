@@ -5,6 +5,7 @@ import "core:strings"
 import "core:testing"
 import bf "bifrost:."
 import "bifrost:edit"
+import "../testutil"
 
 policy_copy_buf :: proc(buf: []u8, text: string) -> string {
 	n := min(len(buf), len(text))
@@ -64,7 +65,7 @@ vault_open_up_root_and_opaque_breadcrumb :: proc(t: ^testing.T) {
 	frame_card(&r.gui, &r.p)
 	up_id := bf.sub(r.p.id, Picker_Part.Item, 3)
 	testing.expect(t, bf.focus(&r.gui, up_id), "Up accepts focus below the root")
-	click_id(&r.gui, up_id)
+	testutil.click(&r.gui, up_id)
 	testing.expect_value(t, r.m.dir, "vault:")
 	testing.expect_value(t, edit.value(&r.p.path), "vault:")
 	r.m.disagree = true
@@ -94,7 +95,7 @@ vault_save_uses_custom_validation_and_join :: proc(t: ^testing.T) {
 	poll(&r.p)
 	set_filename(&r.p, "note:1")
 	frame_card(&r.gui, &r.p)
-	testing.expect(t, !text_present(&r.gui, "Enter a valid file name"), "policy allows ':' in file names")
+	testing.expect(t, testutil.shown(&r.gui, "Enter a valid file name") == 0, "policy allows ':' in file names")
 	choose(&r.p)
 	testing.expect(t, r.result.accepted)
 	testing.expect_value(t, r.result.path, "vault:chapter:note:1")
@@ -107,7 +108,7 @@ vault_save_uses_custom_validation_and_join :: proc(t: ^testing.T) {
 	poll(&r.p)
 	set_filename(&r.p, "bad~name")
 	frame_card(&r.gui, &r.p)
-	testing.expect(t, text_present(&r.gui, "Enter a valid file name"), "policy rejects '~' in file names")
+	testing.expect(t, testutil.shown(&r.gui, "Enter a valid file name") > 0, "policy rejects '~' in file names")
 	choose(&r.p)
 	testing.expect(t, !r.result.accepted && r.p.open)
 	testing.expect_value(t, r.p.error, "Enter a valid file name")

@@ -67,6 +67,17 @@ hsv_and_rgb_convert_both_ways :: proc(t: ^testing.T) {
 	testing.expect(t, same({r, g, b, 1}, {1, 0, 0, 1}))
 }
 
+@(private = "file")
+drag_to :: proc(gui: ^bf.UI, x0, x1, y, up_y: f32) {
+	testutil.point(gui, .Move, x0, y)
+	testutil.point(gui, .Down, x0, y)
+	if x1 != x0 do testutil.point(gui, .Move, x1, y)
+	if up_y >= 0 {
+		testutil.point(gui, .Move, x1, up_y)
+		testutil.point(gui, .Up, x1, up_y)
+	}
+}
+
 @(test)
 color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 	r := Color_Rig{gui = testutil.test_ui(t), color = {0, 1, 0, 0.5}}
@@ -80,11 +91,7 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 		"without an alpha slider the color is opaque",
 	)
 
-	drag_pair :: proc(gui: ^bf.UI, x, y: f32) {
-		testutil.point(gui, .Move, x, y)
-		testutil.point(gui, .Down, x, y)
-	}
-	drag_pair(gui, 110, 70)
+	drag_to(gui, 110, 110, 70, -1)
 	testing.expect(t, same(r.color, {0.25, 0.5, 0.25, 1}))
 	testing.expect(t, r.n == 1 && r.phases[0] == .Preview && r.last == r.color)
 	color_build(&r)
@@ -95,7 +102,7 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.phases[r.n - 1], core.Phase.Commit)
 	color_build(&r)
 	testing.expect(t, abs(bf.kept(gui, bf.sub(1, core.Part.Body), Picker_State).h - 1.0 / 3) < 1e-9)
-	drag_pair(gui, 219, 1)
+	drag_to(gui, 219, 219, 1, -1)
 	testing.expect(t, r.color.g > 0.98 && r.color.r < 0.02 && r.color.b < 0.02)
 	testutil.point(gui, .Up, 219, 1)
 	testing.expect_value(t, r.phases[r.n - 1], core.Phase.Commit)
@@ -103,7 +110,7 @@ color_picker_drags_the_plane_and_keeps_the_hue :: proc(t: ^testing.T) {
 	for loss in Loss {
 		r.color, r.n = {0, 0, 1, 1}, 0
 		color_build(&r)
-		drag_pair(gui, 55, 35)
+		drag_to(gui, 55, 55, 35, -1)
 		testing.expectf(t, same(r.color, {0.5625, 0.5625, 0.75, 1}), "%v: preview %v", loss, r.color)
 		switch loss {
 		case .Escape: testutil.key(gui, .Escape)
@@ -138,15 +145,6 @@ color_picker_hue_alpha_and_outside_changes :: proc(t: ^testing.T) {
 	testing.expect(t, hue.y >= 140 && alpha.y >= hue.y + hue.h && hue.w == 220 && alpha.w == 220)
 
 	// Two thirds along the hue strip is blue; the drag previews and a release outside commits.
-	drag_to :: proc(gui: ^bf.UI, x0, x1, y, up_y: f32) {
-		testutil.point(gui, .Move, x0, y)
-		testutil.point(gui, .Down, x0, y)
-		if x1 != x0 do testutil.point(gui, .Move, x1, y)
-		if up_y >= 0 {
-			testutil.point(gui, .Move, x1, up_y)
-			testutil.point(gui, .Up, x1, up_y)
-		}
-	}
 	y := hue.y + hue.h / 2
 	drag_to(gui, 110, 110, y, -1)
 	testing.expect(t, same(r.color, {0, 1, 1, 1}) && r.phases[r.n - 1] == .Preview)

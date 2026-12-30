@@ -33,6 +33,19 @@ file_icon_classifies_common_extensions :: proc(t: ^testing.T) {
 	}
 }
 
+@(private = "file")
+check_slots :: proc(t: ^testing.T, gui: ^bf.UI, parent: int, out: []bf.Rect) -> int {
+	count := 0
+	for node in gui.nodes {
+		if node.parent != parent do continue
+		if count < len(out) do out[count] = node.bounds
+		testing.expect_value(t, node.bounds, bf.Rect{f32(count) * 18, 0, 18, 18})
+		quads_in(t, gui, node.bounds)
+		count += 1
+	}
+	return count
+}
+
 @(test)
 file_icon_siblings_are_eighteen_pixels_and_draw_themed_fills :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
@@ -46,14 +59,7 @@ file_icon_siblings_are_eighteen_pixels_and_draw_themed_fills :: proc(t: ^testing
 	testing.expect_value(t, len(gui.components), 0)
 	testing.expect_value(t, len(gui.states), 0)
 	testing.expect_value(t, len(gui.targets), 0)
-	count := 0
-	for node in gui.nodes {
-		if node.parent != row.index do continue
-		testing.expect_value(t, node.bounds, bf.Rect{f32(count) * 18, 0, 18, 18})
-		quads_in(t, &gui, node.bounds)
-		count += 1
-	}
-	testing.expect_value(t, count, len(samples))
+	testing.expect_value(t, check_slots(t, &gui, row.index, nil), len(samples))
 	for want in ([]bf.Color{
 		c.surface, c.info, c.success, c.warning, c.danger, c.accent, c.text, core.mix(c.surface, c.muted, 0.45),
 	}) {
@@ -72,15 +78,7 @@ file_icon_folders_open_and_closed_are_tabbed_amber_and_themed :: proc(t: ^testin
 		file_icon(row, th, "src", true, true)
 		bf.finish(&gui)
 		slots: [2]bf.Rect
-		count := 0
-		for node in gui.nodes {
-			if node.parent != row.index do continue
-			slots[count] = node.bounds
-			testing.expect_value(t, node.bounds, bf.Rect{f32(count) * 18, 0, 18, 18})
-			quads_in(t, &gui, node.bounds)
-			count += 1
-		}
-		testing.expect_value(t, count, 2)
+		testing.expect_value(t, check_slots(t, &gui, row.index, slots[:]), 2)
 		testing.expect(t, testutil.count_color(gui.quads, c.warning) >= 2, "both folders use theme warning amber")
 		testing.expect(t, testutil.count_color(gui.quads, back) >= 4, "both folders draw tabbed amber backs")
 		testing.expect(t, testutil.count_color(gui.quads, c.surface) > 0, "open folder draws peeking sheet")

@@ -81,64 +81,56 @@ calendar_normalizes_leap_dates_and_bounds :: proc(t: ^testing.T) {
 }
 
 @(test)
-calendar_clicks_select_days_and_navigates_months :: proc(t: ^testing.T) {
+calendar_navigation_and_bounds :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
-	s := Calendar_Test_State{value = {2024, 2, 10}}
-	o := Calendar_Options{on_change = calendar_test_on_change, user = &s}
-	calendar_test_build(&gui, &s, o)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 32))
-	expect_cal(t, s, {2024, 2, 29}, {1, 10})
-	calendar_test_build(&gui, &s, o)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 32))
-	testing.expect_value(t, s.hits, testutil.Hits{1, 10})
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	expect_cal(t, s, {2024, 3, 1}, {2, 10})
-	calendar_test_build(&gui, &s, o)
-	testing.expect(t, testutil.shown(&gui, "March 2024") == 1)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Previous))
-	expect_cal(t, s, {2024, 2, 1}, {3, 10})
-}
-
-@(test)
-calendar_min_max_disable_days_and_navigation :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
-	defer bf.destroy(&gui)
-	s := Calendar_Test_State{value = {2024, 2, 20}}
-	o := Calendar_Options{min = {2024, 2, 15}, max = {2024, 3, 5}, on_change = calendar_test_on_change, user = &s}
-	calendar_test_build(&gui, &s, o)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 17))
-	expect_cal(t, s, {2024, 2, 20}, {0, 0})
-	ctx := Calendar_Ctx{value = &s.value, month = date_first(s.value), id = 10, o = o}
-	calendar_move(&ctx, -1)
-	expect_cal(t, s, {2024, 2, 20}, {0, 0})
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	expect_cal(t, s, {2024, 3, 1}, {1, 10})
-	calendar_test_build(&gui, &s, o)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Day, 10))
-	testing.expect_value(t, s.value, Date{2024, 3, 1})
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	expect_cal(t, s, {2024, 3, 1}, {1, 10})
-}
-
-@(test)
-calendar_stops_at_year_one_on_prev :: proc(t: ^testing.T) {
-	gui := testutil.test_ui(t)
-	defer bf.destroy(&gui)
-	s := Calendar_Test_State{value = {1, 1, 15}}
-	o := Calendar_Options{on_change = calendar_test_on_change, user = &s}
-	calendar_test_build(&gui, &s, o)
-	testing.expect(t, testutil.shown(&gui, "January 1") == 1)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Previous))
-	expect_cal(t, s, {1, 1, 15}, {0, 0})
-	ctx := Calendar_Ctx{value = &s.value, month = date_first(s.value), id = 10, o = o}
-	calendar_move(&ctx, -1)
-	expect_cal(t, s, {1, 1, 15}, {0, 0})
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Next))
-	expect_cal(t, s, {1, 2, 1}, {1, 10})
-	calendar_test_build(&gui, &s, o)
-	testutil.click(&gui, bf.sub(10, Calendar_Part.Previous))
-	expect_cal(t, s, {1, 1, 1}, {2, 10})
+	Step :: struct {
+		target: u64,
+		want: Date,
+		hits: testutil.Hits,
+		label: string,
+	}
+	prev, next := bf.sub(10, Calendar_Part.Previous), bf.sub(10, Calendar_Part.Next)
+	Case :: struct {
+		start, min_d, max_d: Date,
+		move_back: bool,
+		steps: []Step,
+	}
+	cases := []Case{
+		{{2024, 2, 10}, {}, {}, false, {
+			{bf.sub(10, Calendar_Part.Day, 32), {2024, 2, 29}, {1, 10}, ""},
+			{bf.sub(10, Calendar_Part.Day, 32), {2024, 2, 29}, {1, 10}, ""},
+			{next, {2024, 3, 1}, {2, 10}, "March 2024"},
+			{prev, {2024, 2, 1}, {3, 10}, ""},
+		}},
+		{{2024, 2, 20}, {2024, 2, 15}, {2024, 3, 5}, true, {
+			{bf.sub(10, Calendar_Part.Day, 17), {2024, 2, 20}, {0, 0}, ""},
+			{next, {2024, 3, 1}, {1, 10}, ""},
+			{bf.sub(10, Calendar_Part.Day, 10), {2024, 3, 1}, {1, 10}, ""},
+			{next, {2024, 3, 1}, {1, 10}, ""},
+		}},
+		{{1, 1, 15}, {}, {}, true, {
+			{prev, {1, 1, 15}, {0, 0}, "January 1"},
+			{next, {1, 2, 1}, {1, 10}, ""},
+			{prev, {1, 1, 1}, {2, 10}, ""},
+		}},
+	}
+	for c in cases {
+		s := Calendar_Test_State{value = c.start}
+		o := Calendar_Options{min = c.min_d, max = c.max_d, on_change = calendar_test_on_change, user = &s}
+		calendar_test_build(&gui, &s, o)
+		if c.move_back {
+			ctx := Calendar_Ctx{value = &s.value, month = date_first(s.value), id = 10, o = o}
+			calendar_move(&ctx, -1)
+			expect_cal(t, s, c.start, {0, 0})
+		}
+		for st in c.steps {
+			testutil.click(&gui, st.target)
+			expect_cal(t, s, st.want, st.hits)
+			calendar_test_build(&gui, &s, o)
+			if st.label != "" do testing.expect_value(t, testutil.shown(&gui, st.label), 1)
+		}
+	}
 }
 
 @(test)

@@ -292,19 +292,18 @@ close_hit :: proc(user: rawptr, index: int) {
 }
 
 @(private = "file")
-dirty_tabs_build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, picks, closes: ^testutil.Hits, view, disabled: bool) {
-	o := Tabs{dirty = {false, true}, user = closes, on_close = close_hit,
-		style = {disabled = disabled, on_click = testutil.hit, user = picks}}
+tabs_build :: proc(
+	gui: ^bf.UI, th: core.Theme, sel: ^int, closes: ^testutil.Hits,
+	dirty := false, on_close := true, view := false, disabled := false, picks: ^testutil.Hits = nil,
+) {
+	o := Tabs{
+		dirty = {false, true} if dirty else nil,
+		user = closes,
+		on_close = close_hit if on_close else nil,
+		style = {disabled = disabled, on_click = testutil.hit if picks != nil else nil, user = picks},
+	}
 	if view do tab_view(test_page(gui), th, 1, {"One", "Two"}, sel, o)
 	else do tab_bar(test_page(gui), th, 1, {"One", "Two"}, sel, o)
-	bf.finish(gui)
-}
-
-@(private = "file")
-close_tabs_build :: proc(gui: ^bf.UI, th: core.Theme, sel: ^int, closes: ^testutil.Hits, on_close: bool) {
-	o := Tabs{user = closes}
-	if on_close do o.on_close = close_hit
-	tab_bar(test_page(gui), th, 1, {"One", "Two"}, sel, o)
 	bf.finish(gui)
 }
 
@@ -316,23 +315,23 @@ tabs_dirty_disabled_close_focus_and_dialog :: proc(t: ^testing.T) {
 	picks, closes := testutil.Hits{}, testutil.Hits{}
 	for view in ([]bool{false, true}) {
 		sel, picks, closes = 0, {}, {}
-		dirty_tabs_build(&gui, th, &sel, &picks, &closes, view, false)
+		tabs_build(&gui, th, &sel, &closes, dirty = true, view = view, picks = &picks)
 		testing.expect_value(t, testutil.count_color(gui.quads, th.colors.warning), 1)
 		testutil.click(&gui, bf.sub(1, core.Part.Close, 1))
-		dirty_tabs_build(&gui, th, &sel, &picks, &closes, view, false)
+		tabs_build(&gui, th, &sel, &closes, dirty = true, view = view, picks = &picks)
 		testing.expect(t, closes == testutil.Hits{1, 1} && picks.n == 0 && sel == 0)
 		testutil.click(&gui, bf.sub(1, core.Part.Item, 1))
 		testing.expect(t, sel == 1 && picks.n == 1)
 	}
 	sel, picks, closes = 0, {}, {}
-	dirty_tabs_build(&gui, th, &sel, &picks, &closes, true, true)
+	tabs_build(&gui, th, &sel, &closes, dirty = true, view = true, disabled = true, picks = &picks)
 	testutil.click(&gui, bf.sub(1, core.Part.Item, 1))
 	testutil.click(&gui, bf.sub(1, core.Part.Close, 1))
 	testing.expect(t, sel == 0 && picks.n == 0 && closes.n == 0)
 	sel, closes = 0, {}
-	close_tabs_build(&gui, th, &sel, &closes, true)
+	tabs_build(&gui, th, &sel, &closes)
 	testing.expect(t, bf.focus(&gui, bf.sub(1, core.Part.Item, 0)))
-	close_tabs_build(&gui, th, &sel, &closes, true)
+	tabs_build(&gui, th, &sel, &closes)
 	testutil.click(&gui, bf.sub(1, core.Part.Close, 1))
 	testing.expect(t, closes == testutil.Hits{1, 1} && bf.focused(&gui) == bf.sub(1, core.Part.Item, 0) && sel == 0)
 	for c in ([]struct {
@@ -343,9 +342,9 @@ tabs_dirty_disabled_close_focus_and_dialog :: proc(t: ^testing.T) {
 	} {
 		{1, .Delete, false, true, {2, 1}}, {0, .W, true, true, {3, 0}}, {1, .Delete, false, false, {3, 0}},
 	}) {
-		close_tabs_build(&gui, th, &sel, &closes, c.on_close)
+		tabs_build(&gui, th, &sel, &closes, on_close = c.on_close)
 		testing.expect(t, bf.focus(&gui, bf.sub(1, core.Part.Item, u64(c.item))))
-		close_tabs_build(&gui, th, &sel, &closes, c.on_close)
+		tabs_build(&gui, th, &sel, &closes, on_close = c.on_close)
 		testutil.key(&gui, c.key, ctrl = c.ctrl)
 		testing.expect_value(t, closes, c.want)
 	}

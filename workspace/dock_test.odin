@@ -52,9 +52,7 @@ drag_tab :: proc(
 	gui: ^bf.UI, root: u64, docs: []Dock_Document, active: ^[2]string, from_pane: int, key: string, tx: f32,
 ) {
 	build_area(gui, root, docs, active)
-	from := testutil.rect_of(gui, tab_id(root, from_pane, key))
-	sx, sy := from.x+4, from.y+from.h/2
-	testutil.point(gui, .Down, sx, sy)
+	_, sy := press_tab(gui, root, from_pane, key)
 	build_area(gui, root, docs, active)
 	testutil.point(gui, .Move, tx, sy)
 	build_area(gui, root, docs, active)
@@ -187,6 +185,15 @@ document_tabs_select_pin_close_and_style :: proc(t: ^testing.T) {
 	testing.expect(t, inner_ok, "inner not merged")
 }
 
+@(private = "file")
+press_tab :: proc(gui: ^bf.UI, root: u64, pane: int, key: string) -> (x, y: f32) {
+	r := testutil.rect_of(gui, tab_id(root, pane, key))
+	x, y = r.x + 4, r.y + r.h / 2
+	testutil.point(gui, .Move, x, y)
+	testutil.point(gui, .Down, x, y)
+	return
+}
+
 @(test)
 dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
@@ -203,10 +210,7 @@ dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 		{key = "c", title = "C", pane = 0}}
 	active2 := [2]string{"a", ""}
 	build_area(&gui, 91, abc, &active2)
-	r := testutil.rect_of(&gui, tab_id(91, 0, "c"))
-	x, y := r.x+4, r.y+r.h/2
-	testutil.point(&gui, .Move, x, y)
-	testutil.point(&gui, .Down, x, y)
+	x, y := press_tab(&gui, 91, 0, "c")
 	build_area(&gui, 91, abc, &active2)
 	expect_drag(t, &gui, 91, true, false, "click arms drag")
 	testutil.point(&gui, .Up, x, y)
@@ -215,10 +219,7 @@ dock_area_drag_keyboard_nudge_and_reorder :: proc(t: ^testing.T) {
 	docs3 := []Dock_Document{{key = "a", title = "A", pane = 0}, {key = "b", title = "B", pane = 0}}
 	active3 := [2]string{"a", ""}
 	build_area(&gui, 92, docs3, &active3)
-	r = testutil.rect_of(&gui, tab_id(92, 0, "a"))
-	x, y = r.x+4, r.y+r.h/2
-	testutil.point(&gui, .Move, x, y)
-	testutil.point(&gui, .Down, x, y)
+	press_tab(&gui, 92, 0, "a")
 	testing.expect(t, bf.captured(&gui, tab_id(92, 0, "a")))
 	bf.dispatch(&gui, {kind = .Blur})
 	build_area(&gui, 92, docs3, &active3)

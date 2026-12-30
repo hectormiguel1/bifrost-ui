@@ -2,6 +2,7 @@
 package workspace
 
 import bf "bifrost:."
+import "bifrost:input"
 import "core:testing"
 import "../core"
 import "../testutil"
@@ -245,12 +246,19 @@ asset_grid_layout_select_and_custom :: proc(t: ^testing.T) {
 		})
 		bf.finish(gui)
 	}
+	sec_click :: proc(gui: ^bf.UI, x, y: f32) {
+		testutil.point(gui, .Down, x, y, .Secondary)
+		testutil.point(gui, .Up, x, y, .Secondary)
+	}
+	tile_bot :: proc(gui: ^bf.UI, tile: u64) {
+		b := testutil.rect_of(gui, tile)
+		testutil.click_at(gui, b.x+b.w/2, b.y+b.h-10)
+	}
 	id := u64(300)
 	tile0, tile1 := item_id(id, 0), item_id(id, 1)
 	btn1, aux1 := bf.sub(id, "btn", 1), bf.sub(id, "aux", 1)
 	build_d(&gui, id, &d, false, false)
-	t0 := testutil.rect_of(&gui, tile0)
-	testutil.click_at(&gui, t0.x+t0.w/2, t0.y+t0.h-10)
+	tile_bot(&gui, tile0)
 	testutil.click(&gui, btn1)
 	testing.expect(t, d.selects == 1 && d.selected[0] && d.btn_clicks == 1 && bf.focused(&gui) == btn1, "enabled baseline")
 	build_d(&gui, id, &d, true, false)
@@ -258,17 +266,14 @@ asset_grid_layout_select_and_custom :: proc(t: ^testing.T) {
 		!bf.focus(&gui, tile0) && !bf.focus(&gui, btn1)
 	testing.expect(t, focus_blocked, "disabled focus blocked")
 	testutil.key(&gui, .Tab)
-	t0 = testutil.rect_of(&gui, tile0)
-	testutil.click_at(&gui, t0.x+t0.w/2, t0.y+t0.h-10)
+	tile_bot(&gui, tile0)
 	testutil.click(&gui, btn1)
 	ar := testutil.rect_of(&gui, aux1)
 	testutil.point(&gui, .Move, ar.x+ar.w/2, ar.y+ar.h/2)
-	testutil.point(&gui, .Down, ar.x+ar.w/2, ar.y+ar.h/2, .Secondary)
-	testutil.point(&gui, .Up, ar.x+ar.w/2, ar.y+ar.h/2, .Secondary)
+	sec_click(&gui, ar.x+ar.w/2, ar.y+ar.h/2)
 	gr := testutil.rect_of(&gui, id)
 	testutil.click_at(&gui, gr.x+20, gr.y+gr.h-10)
-	testutil.point(&gui, .Down, gr.x+20, gr.y+gr.h-10, .Secondary)
-	testutil.point(&gui, .Up, gr.x+20, gr.y+gr.h-10, .Secondary)
+	sec_click(&gui, gr.x+20, gr.y+gr.h-10)
 	testutil.key(&gui, .Enter)
 	testutil.key(&gui, .Space)
 	testutil.key(&gui, .X)
@@ -276,14 +281,12 @@ asset_grid_layout_select_and_custom :: proc(t: ^testing.T) {
 		d.style_clicks == 0 && d.style_events == 0 && d.behind_hits == 0
 	testing.expect(t, all_blocked, "disabled blocks all")
 	build_d(&gui, id, &d, false, true)
-	t1 := testutil.rect_of(&gui, tile1)
-	testutil.click_at(&gui, t1.x+t1.w/2, t1.y+t1.h-10)
+	tile_bot(&gui, tile1)
 	testutil.click(&gui, btn1)
 	testutil.key(&gui, .Enter)
 	testing.expect(t, !bf.focus(&gui, tile1) && d.selects == 1 && d.btn_clicks == 1, "parent-disabled blocks")
 	build_d(&gui, id, &d, false, false)
-	t0 = testutil.rect_of(&gui, tile0)
-	testutil.click_at(&gui, t0.x+t0.w/2, t0.y+t0.h-10)
+	tile_bot(&gui, tile0)
 	testing.expect(t, d.selects == 2 && !d.selected[0], "reenabled click")
 	testing.expect(t, bf.focus(&gui, tile1))
 	testutil.key(&gui, .Enter)
@@ -412,56 +415,43 @@ asset_grid_layout_select_and_custom :: proc(t: ^testing.T) {
 	testing.expect(t, rr.calls == 1 && rr.from == 4 && rr.to == 1, "release after secondary up")
 
 	// pan rules
+	pan_step :: proc(
+		gui: ^bf.UI, st: ^Image_Viewer_State, kind: input.Kind, x: f32, btn: bf.Button = .Primary, disabled := false,
+	) {
+		testutil.point(gui, kind, x, 40, btn)
+		build_viewer(gui, 96, st, 160, 120, disabled)
+	}
 	stp := Image_Viewer_State{}
 	build_viewer(&gui, 96, &stp, 160, 120)
-	testutil.point(&gui, .Down, 50, 40, .Secondary)
-	build_viewer(&gui, 96, &stp, 160, 120)
-	testutil.point(&gui, .Move, 30, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Down, 50, .Secondary)
+	pan_step(&gui, &stp, .Move, 30)
 	testing.expect(t, stp.pan_x == 0 && !stp.dragging, "secondary press ignored")
-	testutil.point(&gui, .Down, 50, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
-	for x in ([]f32{40, 35}) {
-		testutil.point(&gui, .Move, x, 40)
-		build_viewer(&gui, 96, &stp, 160, 120)
-	}
+	pan_step(&gui, &stp, .Down, 50)
+	for x in ([]f32{40, 35}) do pan_step(&gui, &stp, .Move, x)
 	testing.expect_value(t, stp.pan_x, f32(-15))
-	testutil.point(&gui, .Up, 50, 40, .Secondary)
-	build_viewer(&gui, 96, &stp, 160, 120)
-	testutil.point(&gui, .Move, 25, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Up, 50, .Secondary)
+	pan_step(&gui, &stp, .Move, 25)
 	testing.expect_value(t, stp.pan_x, f32(-25))
-	testutil.point(&gui, .Up, 25, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
-	testutil.point(&gui, .Move, 10, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Up, 25)
+	pan_step(&gui, &stp, .Move, 10)
 	testing.expect_value(t, stp.pan_x, f32(-25))
 	stp = Image_Viewer_State{}
 	build_viewer(&gui, 96, &stp, 160, 120)
-	testutil.point(&gui, .Down, 50, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Down, 50)
 	bf.dispatch(&gui, {kind = .Blur})
-	testutil.point(&gui, .Move, 30, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Move, 30)
 	testing.expect(t, stp.pan_x == 0 && !stp.dragging, "blur ends pan")
-	testutil.point(&gui, .Down, 20, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
-	testutil.point(&gui, .Move, 10, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Down, 20)
+	pan_step(&gui, &stp, .Move, 10)
 	testing.expect_value(t, stp.pan_x, f32(-10))
-	testutil.point(&gui, .Down, 50, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Down, 50)
 	testutil.key(&gui, .Escape)
-	testutil.point(&gui, .Move, 30, 40)
-	build_viewer(&gui, 96, &stp, 160, 120)
+	pan_step(&gui, &stp, .Move, 30)
 	testing.expect(t, stp.pan_x == -10 && !stp.dragging, "escape ends pan")
-	testutil.point(&gui, .Down, 50, 40)
-	build_viewer(&gui, 96, &stp, 160, 120, true)
-	testutil.point(&gui, .Move, 30, 40)
-	build_viewer(&gui, 96, &stp, 160, 120, true)
+	pan_step(&gui, &stp, .Down, 50, disabled = true)
+	pan_step(&gui, &stp, .Move, 30, disabled = true)
 	testing.expect(t, !stp.dragging, "disabled drops drag")
 	build_viewer(&gui, 96, &stp, 160, 120, false)
-	testutil.point(&gui, .Move, 40, 40)
-	build_viewer(&gui, 96, &stp, 160, 120, false)
+	pan_step(&gui, &stp, .Move, 40)
 	testing.expect_value(t, stp.pan_x, f32(-10))
 }

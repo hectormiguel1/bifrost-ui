@@ -31,6 +31,14 @@ import "../core"
 	editor_frame(g, id, l, o)
 }
 
+@(private = "file")
+editor_append :: proc(g: ^bf.UI, id: u64, l: ^[dynamic]edit.Edit, txt: string, o := Code_Editor{}, w: f32 = 640) {
+	click(g, row_id(id, 0))
+	key(g, .End)
+	type(g, txt)
+	editor_frame(g, id, l, o, w)
+}
+
 @(private = "file") row_id :: proc(id: u64, row: int) -> u64 {
 	return bf.sub(id, core.Part.Row, u64(row))
 }
@@ -79,10 +87,7 @@ code_editor_accepts_input_selection_and_undo_redo :: proc(t: ^testing.T) {
 	editor_frame(&gui, 31, &lines, o)
 	kw_s, _, has_kw := find_item(&gui, "abc")
 	testing.expect(t, shown(&gui, "1") > 0 && has_kw && kw_s.fg == HL_RED)
-	click(&gui, row_id(31, 0))
-	key(&gui, .End)
-	type(&gui, "d")
-	editor_frame(&gui, 31, &lines, o)
+	editor_append(&gui, 31, &lines, "d", o)
 	testing.expect_value(t, edit.value(&lines[0]), "abcd")
 	for step in ([]struct {
 		ev: bf.Event,
@@ -164,10 +169,7 @@ code_editor_undo_and_redo_keep_the_documents_allocator :: proc(t: ^testing.T) {
 	gui: bf.UI
 	if !testing.expect(t, bf.init(&gui, mem.tracking_allocator(&ui_track))) do return
 	editor_frame(&gui, 33, &lines)
-	click(&gui, row_id(33, 0))
-	key(&gui, .End)
-	type(&gui, "d")
-	editor_frame(&gui, 33, &lines)
+	editor_append(&gui, 33, &lines, "d")
 	editor_undo(&gui, 33, &lines)
 	testing.expect_value(t, edit.value(&lines[0]), "abc")
 	key(&gui, .Y, ctrl = true)
@@ -186,10 +188,7 @@ code_editor_generation_and_history_byte_budget :: proc(t: ^testing.T) {
 	doc := init_lines(t, "abc")
 	defer destroy_lines(&doc)
 	editor_frame(&gui, 81, &doc, {history_limit = 4, document_generation = 0})
-	click(&gui, row_id(81, 0))
-	key(&gui, .End)
-	type(&gui, "d")
-	editor_frame(&gui, 81, &doc, {history_limit = 4, document_generation = 0}, 320)
+	editor_append(&gui, 81, &doc, "d", {history_limit = 4, document_generation = 0}, 320)
 	h := bf.kept(&gui, bf.sub(81, "editor.history"), Editor_History)
 	st, sc := bf.kept(&gui, 81, Area), bf.kept(&gui, bf.sub(81, core.Part.Body), bf.Scroll)
 	testing.expect(t, h != nil && len(h.undo) == 1 && st != nil && sc != nil)

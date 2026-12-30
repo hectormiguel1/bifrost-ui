@@ -49,6 +49,12 @@ has_phase :: proc(r: ^Rig, phase: Phase) -> bool {
 	return false
 }
 
+@(private = "file")
+press_at :: proc(gui: ^bf.UI, x, y: f32) {
+	point(gui, .Move, x, y)
+	point(gui, .Down, x, y)
+}
+
 @(test)
 slider_commits_on_captured_release_and_confirmed_click :: proc(t: ^testing.T) {
 	r := Rig{gui = test_ui(t), v = 0.25, hi = 100}
@@ -56,8 +62,7 @@ slider_commits_on_captured_release_and_confirmed_click :: proc(t: ^testing.T) {
 	gui := &r.gui
 	build(&r)
 	// Press at a half, drag to three quarters, leave the track and release outside it.
-	point(gui, .Move, 100, 10)
-	point(gui, .Down, 100, 10)
+	press_at(gui, 100, 10)
 	testing.expect_value(t, r.v, 0.5)
 	build(&r)
 	point(gui, .Move, 150, 10)
@@ -68,8 +73,7 @@ slider_commits_on_captured_release_and_confirmed_click :: proc(t: ^testing.T) {
 	testing.expect(t, r.phases[r.n - 1] == .Commit && !has_phase(&r, .Cancel))
 	build(&r)
 	r.n = 0
-	point(gui, .Move, 50, 10)
-	point(gui, .Down, 50, 10)
+	press_at(gui, 50, 10)
 	point(gui, .Up, 60, 10)
 	testing.expect_value(t, r.v, 0.3)
 	testing.expect_value(t, [2]Phase{r.phases[0], r.phases[1]}, [2]Phase{.Preview, .Commit})
@@ -133,8 +137,7 @@ range_slider_moves_the_nearer_thumb_and_keeps_order :: proc(t: ^testing.T) {
 	build(&r)
 	y := rect_of(gui, 2).y + 10
 	// Near the low thumb: it follows, snapped to tens, and stops at the high thumb.
-	point(gui, .Move, 22, y)
-	point(gui, .Down, 22, y)
+	press_at(gui, 22, y)
 	testing.expect_value(t, [2]f64{r.lo, r.hi}, [2]f64{10, 80})
 	point(gui, .Move, 190, y)
 	testing.expect_value(t, [2]f64{r.lo, r.hi}, [2]f64{80, 80})
@@ -142,8 +145,7 @@ range_slider_moves_the_nearer_thumb_and_keeps_order :: proc(t: ^testing.T) {
 	point(gui, .Up, 100, 250)
 	testing.expect_value(t, [2]f64{r.lo, r.hi}, [2]f64{50, 80})
 	build(&r)
-	point(gui, .Move, 180, y)
-	point(gui, .Down, 180, y)
+	press_at(gui, 180, y)
 	point(gui, .Up, 180, y)
 	testing.expect_value(t, [2]f64{r.lo, r.hi}, [2]f64{50, 90})
 	key(gui, .Left)
@@ -164,8 +166,7 @@ slider_rolls_back_every_lost_drag :: proc(t: ^testing.T) {
 	for loss in Loss {
 		r.v, r.n = 0.25, 0
 		build(&r)
-		point(gui, .Move, 150, 10)
-		point(gui, .Down, 150, 10)
+		press_at(gui, 150, 10)
 		testing.expectf(t, r.v == 0.75, "%v: preview", loss)
 		switch loss {
 		case .Escape:          key(gui, .Escape)
@@ -207,8 +208,7 @@ slider_never_takes_a_non_finite_number :: proc(t: ^testing.T) {
 	testing.expect(t, r.lo == 0 && r.hi == 0)
 	r.v, r.n = 0.25, 0
 	build(&r)
-	point(gui, .Move, 100, 10)
-	point(gui, .Down, 100, 10)
+	press_at(gui, 100, 10)
 	point(gui, .Move, f32(nan), 10)
 	testing.expect_value(t, r.v, 0.5)
 	point(gui, .Up, f32(inf), 10)
@@ -282,8 +282,7 @@ drag_cancel_that_invalidates_cannot_eat_a_valid_release :: proc(t: ^testing.T) {
 		}}, {width = 200})
 		bf.finish(&tr.gui)
 		y := rect_of(&tr.gui, track).y + 10
-		point(&tr.gui, .Move, 100, y)
-		point(&tr.gui, .Down, 100, y)
+		press_at(&tr.gui, 100, y)
 		tr.gui.state.pressed = 0
 		key(&tr.gui, k)
 		testing.expectf(t, tr.actions == 2 && tr.last == .Seek_Cancel, "%v: %v, %v", k, tr.actions, tr.last)

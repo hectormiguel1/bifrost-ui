@@ -845,21 +845,20 @@ renderer_desc_and_bind_counts :: proc(t: ^testing.T) {
 	qb, ok2 := rig_quad(t, &rig, 0.25, {255, 255, 255, 255})
 	if !ok2 do return
 	red, green, white := [4]u8{255, 0, 0, 255}, [4]u8{0, 255, 0, 255}, [4]u8{255, 255, 255, 255}
-	t1, t2, t3: Texture
-	defer destroy_texture(&rig.g.c, &t1)
-	defer destroy_texture(&rig.g.c, &t2)
-	defer destroy_texture(&rig.g.c, &t3)
-	if res, _ := upload_rgba(&rig.g.c, &t1, 1, 1, red[:]); !testing.expect_value(t, res, vk.Result.SUCCESS) do return
-	if res, _ := upload_rgba(&rig.g.c, &t2, 1, 1, green[:]); !testing.expect_value(t, res, vk.Result.SUCCESS) do return
-	if res, _ := upload_rgba(&rig.g.c, &t3, 1, 1, white[:]); !testing.expect_value(t, res, vk.Result.SUCCESS) do return
+	texs: [3]Texture
+	defer for &tx in texs do destroy_texture(&rig.g.c, &tx)
+	for col, i in ([3][4]u8{red, green, white}) {
+		px := col
+		if res, _ := upload_rgba(&rig.g.c, &texs[i], 1, 1, px[:]); !testing.expect_value(t, res, vk.Result.SUCCESS) do return
+	}
 	// Borrowed image handles with distinct ids beyond upload_rgba's ids: do not destroy.
-	t_alias := Texture{image = t1.image, id = max(u64)}
+	t_alias := Texture{image = texs[0].image, id = max(u64)}
 	pool_texs := make([]Texture, MAX_DRAWS + 100)
 	batch1, batch2 := make([]Draw, 200), make([]Draw, 100)
 	defer delete(pool_texs)
 	defer delete(batch1)
 	defer delete(batch2)
-	for &tx, i in pool_texs do tx = Texture{image = t3.image, id = t3.id + 1 + u64(i)}
+	for &tx, i in pool_texs do tx = Texture{image = texs[2].image, id = texs[2].id + 1 + u64(i)}
 	for &d, i in batch1 do d = {mesh = qa, texture = &pool_texs[i]}
 	for &d, i in batch2 do d = {mesh = qa, texture = &pool_texs[200 + i]}
 
@@ -867,10 +866,10 @@ renderer_desc_and_bind_counts :: proc(t: ^testing.T) {
 	orig := test_count_begin(&rig.g, &counted)
 	defer rig.g.c.h.api = orig
 	nz := math.copy_sign(f32(0), f32(-1))
-	d_same := [3]Draw{{mesh = qa, texture = &t2}, {mesh = qa, texture = &t2}, {mesh = qa, texture = &t2}}
+	d_same := [3]Draw{{mesh = qa, texture = &texs[1]}, {mesh = qa, texture = &texs[1]}, {mesh = qa, texture = &texs[1]}}
 	d_mix := [4]Draw{
-		{mesh = qa, texture = &t2}, {mesh = qa, texture = &t3},
-		{mesh = qb, texture = &t3}, {mesh = qb, texture = &t3},
+		{mesh = qa, texture = &texs[1]}, {mesh = qa, texture = &texs[2]},
+		{mesh = qb, texture = &texs[2]}, {mesh = qb, texture = &texs[2]},
 	}
 	d_ps := [3]Draw{{mesh = qa}, {mesh = qa}, {mesh = qa}}
 	d_pv := [4]Draw{
@@ -885,10 +884,10 @@ renderer_desc_and_bind_counts :: proc(t: ^testing.T) {
 		destroy_t1: bool,
 		probe: Color_Check,
 	}{
-		{"steady_1", []Draw{{mesh = qa, texture = &t1}}, {-1, 1, 1, -1, -1, -1, -1, -1}, false, .None},
-		{"steady_2", []Draw{{mesh = qa, texture = &t1}}, {0, 0, 0, -1, -1, -1, -1, -1}, false, .Red},
+		{"steady_1", []Draw{{mesh = qa, texture = &texs[0]}}, {-1, 1, 1, -1, -1, -1, -1, -1}, false, .None},
+		{"steady_2", []Draw{{mesh = qa, texture = &texs[0]}}, {0, 0, 0, -1, -1, -1, -1, -1}, false, .Red},
 		{"alias_id", []Draw{{mesh = qa, texture = &t_alias}}, {-1, 1, 1, -1, -1, -1, -1, -1}, true, .None},
-		{"after_free", []Draw{{mesh = qa, texture = &t2}}, {-1, 1, -1, -1, -1, -1, -1, -1}, false, .Green},
+		{"after_free", []Draw{{mesh = qa, texture = &texs[1]}}, {-1, 1, -1, -1, -1, -1, -1, -1}, false, .Green},
 		{"bind_same", d_same[:], {-1, -1, -1, 1, 1, 1, -1, -1}, false, .None},
 		{"bind_mixed", d_mix[:], {-1, -1, -1, 2, 2, 2, -1, -1}, false, .None},
 		{"push_same", d_ps[:], {-1, -1, -1, -1, -1, -1, 1, -1}, false, .None},
@@ -909,6 +908,6 @@ renderer_desc_and_bind_counts :: proc(t: ^testing.T) {
 			testing.expectf(t, got[i] == s.want[i], "%s %s: %d want %d", s.name, labels[i], got[i], s.want[i])
 		}
 		test_check_probe(t, rig.out, 16, {8, 8, s.probe}, s.name)
-		if s.destroy_t1 do destroy_texture(&rig.g.c, &t1)
+		if s.destroy_t1 do destroy_texture(&rig.g.c, &texs[0])
 	}
 }

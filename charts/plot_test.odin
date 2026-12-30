@@ -160,9 +160,12 @@ node_editor_needs_the_capture_to_drag_or_pan :: proc(t: ^testing.T) {
 	view := bf.kept(&gui, 93, Node_View)
 	drag_seq(&gui, 30, 30, 50, 45)
 	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "child press no drag")
+	hold :: proc(gui: ^bf.UI, x, y: f32, btn: bf.Button = .Primary) {
+		testutil.point(gui, .Move, x, y, btn)
+		testutil.point(gui, .Down, x, y, btn)
+	}
 	// Capture loss ends a node drag.
-	testutil.point(&gui, .Move, 70, 50)
-	testutil.point(&gui, .Down, 70, 50)
+	hold(&gui, 70, 50)
 	testing.expect(t, view.dragging >= 0, "node press starts drag")
 	bf.invalidate(&gui)
 	build(&gui, nodes[:])
@@ -170,16 +173,14 @@ node_editor_needs_the_capture_to_drag_or_pan :: proc(t: ^testing.T) {
 	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "drag ends with capture")
 
 	// Escape ends a node drag.
-	testutil.point(&gui, .Move, 70, 50)
-	testutil.point(&gui, .Down, 70, 50)
+	hold(&gui, 70, 50)
 	testing.expect(t, view.dragging >= 0, "node press starts drag")
 	testutil.key(&gui, .Escape)
 	testutil.point(&gui, .Move, 100, 75)
 	testing.expect(t, nodes[0].x == 20 && nodes[0].y == 20, "Escape ends drag")
 
 	// Capture loss ends a canvas pan.
-	testutil.point(&gui, .Move, 250, 150)
-	testutil.point(&gui, .Down, 250, 150)
+	hold(&gui, 250, 150)
 	testing.expect(t, view.panning, "canvas press starts pan")
 	bf.invalidate(&gui)
 	build(&gui, nodes[:])
@@ -187,8 +188,7 @@ node_editor_needs_the_capture_to_drag_or_pan :: proc(t: ^testing.T) {
 	testing.expect(t, view.pan_x == 0 && view.pan_y == 0, "pan ends with capture")
 
 	// Escape ends a middle pan.
-	testutil.point(&gui, .Move, 250, 150, .Middle)
-	testutil.point(&gui, .Down, 250, 150, .Middle)
+	hold(&gui, 250, 150, .Middle)
 	testing.expect(t, view.panning, "middle press starts pan")
 	testutil.key(&gui, .Escape)
 	testutil.point(&gui, .Move, 260, 160, .Middle)
@@ -197,14 +197,12 @@ node_editor_needs_the_capture_to_drag_or_pan :: proc(t: ^testing.T) {
 	// After invalidated primary pan and drag, secondary press+move changes nothing;
 	// middle press+move on a node pans and never drags it.
 	for c in ([]struct {x, y: f32, pan: bool}{{250, 150, true}, {70, 50, false}}) {
-		testutil.point(&gui, .Move, c.x, c.y)
-		testutil.point(&gui, .Down, c.x, c.y)
+		hold(&gui, c.x, c.y)
 		testing.expect(t, view.panning if c.pan else view.dragging >= 0, "primary held")
 		bf.invalidate(&gui)
 		build(&gui, nodes[:])
 		last_x, last_y := view.last_x, view.last_y
-		testutil.point(&gui, .Move, c.x, c.y, .Secondary)
-		testutil.point(&gui, .Down, c.x, c.y, .Secondary)
+		hold(&gui, c.x, c.y, .Secondary)
 		testutil.point(&gui, .Move, c.x + 20, c.y + 20, .Secondary)
 		testing.expect(t, !node_held(&gui, 93), "secondary press is not held")
 		testing.expect(t, view.last_x == last_x && view.last_y == last_y, "secondary keeps last pointer")
@@ -212,8 +210,7 @@ node_editor_needs_the_capture_to_drag_or_pan :: proc(t: ^testing.T) {
 		testutil.point(&gui, .Up, c.x + 20, c.y + 20, .Secondary)
 		build(&gui, nodes[:])
 	}
-	testutil.point(&gui, .Move, 70, 50, .Middle)
-	testutil.point(&gui, .Down, 70, 50, .Middle)
+	hold(&gui, 70, 50, .Middle)
 	testutil.point(&gui, .Move, 85, 62, .Middle)
 	testutil.point(&gui, .Up, 85, 62, .Middle)
 	testing.expect(t, view.pan_x == 15 && view.pan_y == 12 && nodes[0].x == 20 && nodes[0].y == 20, "middle pans node")
