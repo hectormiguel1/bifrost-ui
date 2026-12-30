@@ -4,6 +4,7 @@ import "../core"
 
 import bf "bifrost:."
 import "bifrost:input"
+import "core:slice"
 import "core:strings"
 import "../controls"
 import "../overlays"
@@ -160,84 +161,28 @@ shortcut_to_string :: proc(s: Shortcut, allocator := context.allocator) -> strin
 	return strings.clone(string(buf[:pos]), allocator)
 }
 
+@(private, rodata)
+KEY_NAMES := #partial [Key]string {
+	.Tab = "Tab", .Enter = "Enter", .Space = "Space", .Escape = "Escape",
+	.Left = "Left", .Right = "Right", .Up = "Up", .Down = "Down", .Home = "Home", .End = "End",
+	.Backspace = "Backspace", .Delete = "Delete", .Page_Up = "Page Up", .Page_Down = "Page Down",
+	.F1 = "F1", .F2 = "F2", .F3 = "F3", .F4 = "F4", .F5 = "F5", .F6 = "F6",
+	.F7 = "F7", .F8 = "F8", .F9 = "F9", .F10 = "F10", .F11 = "F11", .F12 = "F12",
+	.D0 = "0", .D1 = "1", .D2 = "2", .D3 = "3", .D4 = "4", .D5 = "5", .D6 = "6", .D7 = "7", .D8 = "8", .D9 = "9",
+	.Comma = ",", .Period = ".", .Slash = "/", .Semicolon = ";", .Apostrophe = "'", .Minus = "-", .Equal = "=",
+	.Backslash = "\\", .Bracket_Left = "[", .Bracket_Right = "]", .Grave = "`",
+	.A = "A", .B = "B", .C = "C", .D = "D", .E = "E", .F = "F", .G = "G", .H = "H", .I = "I",
+	.J = "J", .K = "K", .L = "L", .M = "M", .N = "N", .O = "O", .P = "P", .Q = "Q", .R = "R",
+	.S = "S", .T = "T", .U = "U", .V = "V", .W = "W", .X = "X", .Y = "Y", .Z = "Z",
+}
+
 key_to_string :: proc(key: Key) -> string {
-	#partial switch key {
-	case .Unknown: return ""
-	case .Tab: return "Tab"
-	case .Enter: return "Enter"
-	case .Space: return "Space"
-	case .Escape: return "Escape"
-	case .Left: return "Left"
-	case .Right: return "Right"
-	case .Up: return "Up"
-	case .Down: return "Down"
-	case .Home: return "Home"
-	case .End: return "End"
-	case .Backspace: return "Backspace"
-	case .Delete: return "Delete"
-	case .Page_Up: return "Page Up"
-	case .Page_Down: return "Page Down"
-	case .F1: return "F1"
-	case .F2: return "F2"
-	case .F3: return "F3"
-	case .F4: return "F4"
-	case .F5: return "F5"
-	case .F6: return "F6"
-	case .F7: return "F7"
-	case .F8: return "F8"
-	case .F9: return "F9"
-	case .F10: return "F10"
-	case .F11: return "F11"
-	case .F12: return "F12"
-	case .D0: return "0"
-	case .D1: return "1"
-	case .D2: return "2"
-	case .D3: return "3"
-	case .D4: return "4"
-	case .D5: return "5"
-	case .D6: return "6"
-	case .D7: return "7"
-	case .D8: return "8"
-	case .D9: return "9"
-	case .Comma: return ","
-	case .Period: return "."
-	case .Slash: return "/"
-	case .Semicolon: return ";"
-	case .Apostrophe: return "'"
-	case .Minus: return "-"
-	case .Equal: return "="
-	case .Backslash: return "\\"
-	case .Bracket_Left: return "["
-	case .Bracket_Right: return "]"
-	case .Grave: return "`"
-	case .A: return "A"
-	case .B: return "B"
-	case .C: return "C"
-	case .D: return "D"
-	case .E: return "E"
-	case .F: return "F"
-	case .G: return "G"
-	case .H: return "H"
-	case .I: return "I"
-	case .J: return "J"
-	case .K: return "K"
-	case .L: return "L"
-	case .M: return "M"
-	case .N: return "N"
-	case .O: return "O"
-	case .P: return "P"
-	case .Q: return "Q"
-	case .R: return "R"
-	case .S: return "S"
-	case .T: return "T"
-	case .U: return "U"
-	case .V: return "V"
-	case .W: return "W"
-	case .X: return "X"
-	case .Y: return "Y"
-	case .Z: return "Z"
-	}
-	return ""
+	if int(key) < 0 || int(key) >= len(Key) do return ""
+	return KEY_NAMES[key]
+}
+
+@(private) category_of :: proc(a: ^Action) -> string {
+	return a.category if a.category != "" else "Other"
 }
 
 // Render one dropdown for each non-empty category. Each popup uses the shared dropdown primitives.
@@ -246,17 +191,13 @@ menu_bar :: proc(parent: bf.Element, th: core.Theme, id: u64, commands: Commands
 	bar := bf.div(parent, {id = id, direction = .Row, align = .Center, gap = th.space.xs})
 	groups := make([dynamic]string, 0, len(commands.actions), alloc)
 	for a in commands.actions {
-		name := a.category if a.category != "" else "Other"
-		found := false
-		for existing in groups do if existing == name do found = true
-		if !found do append(&groups, name)
+		if !slice.contains(groups[:], category_of(a)) do append(&groups, category_of(a))
 	}
 	for group in groups {
 		items := make([dynamic]overlays.Option, 0, len(commands.actions), alloc)
 		indices := make([dynamic]int, 0, len(commands.actions), alloc)
 		for a, ai in commands.actions {
-			name := a.category if a.category != "" else "Other"
-			if name != group do continue
+			if category_of(a) != group do continue
 			o := action_to_option(a, parent.ui)
 			for binding in commands.bindings {
 				if binding.action == a && binding.focus == .Menu {

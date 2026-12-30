@@ -324,17 +324,9 @@ radio :: proc(
 	return row
 }
 
-// Flips value when clicked, then runs style.on_click.
+// animated_switch without the motion.
 toggle_switch :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, value: ^bool, style := bf.Style{}) -> bf.Element {
-	c := th.colors
-	row, dim := option_row(parent, th, id, style, flag = value)
-	track := bf.div(row, {
-		direction = .Row, align = .Center, justify = .End if value^ else .Start, width = 32, height = 18, radius = 9,
-		padding = bf.xy(2, 0), bg = core.fade(c.accent if value^ else c.outline, dim),
-	})
-	bf.div(track, {width = 14, height = 14, radius = 7, bg = core.fade(c.on_accent if value^ else c.text, dim)})
-	if text != "" do bf.label(row, text)
-	return row
+	return animated_switch(parent, th, id, text, value, style, 0)
 }
 
 // Keep the hit target fixed while the thumb moves. Zero duration snaps.

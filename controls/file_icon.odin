@@ -1,10 +1,23 @@
 package controls
 
 import bf "bifrost:."
+import "core:strings"
 import "../core"
 
 @(private)
 File_Kind :: enum u8 {Generic, Source, Image, Archive, Music, Data, Text}
+
+// Space separated, lower case.
+@(private, rodata)
+FILE_EXTENSIONS := [File_Kind]string {
+	.Generic = "",
+	.Source  = "odin go rs c h cpp js ts py lua java cs zig sh",
+	.Image   = "png jpg jpeg gif webp bmp svg ico tif tiff",
+	.Archive = "zip 7z rar tar gz bz2 xz tgz",
+	.Music   = "mp3 wav flac ogg m4a aac mid midi",
+	.Data    = "json toml yaml yml csv db sqlite xml",
+	.Text    = "txt md log rst pdf doc docx",
+}
 
 // Pure static bf.div geometry so sibling icons need no IDs and parent cached rows replay cleanly.
 file_icon :: proc(parent: bf.Element, th: core.Theme, name: string, folder, expanded: bool) {
@@ -30,16 +43,11 @@ file_icon :: proc(parent: bf.Element, th: core.Theme, name: string, folder, expa
 
 	kind := file_kind(name)
 	paper := c.surface
-	ink := c.muted
-	switch kind {
-	case .Source:  ink = c.info
-	case .Image:   ink = c.success
-	case .Archive: ink = c.warning
-	case .Music:   ink = c.danger
-	case .Data:    ink = c.accent
-	case .Text:    ink = c.text
-	case .Generic: ink = c.muted
+	inks := [File_Kind]bf.Color {
+		.Generic = c.muted, .Source = c.info, .Image = c.success, .Archive = c.warning,
+		.Music = c.danger, .Data = c.accent, .Text = c.text,
 	}
+	ink := inks[kind]
 	edge := core.mix(paper, ink, 0.7)
 	fold := core.mix(paper, ink, 0.35)
 	soft := core.mix(paper, ink, 0.45)
@@ -118,27 +126,14 @@ icon_rect :: proc(slot: bf.Element, x, y, w, h: f32, bg: bf.Color, radius: f32 =
 
 @(private)
 file_kind :: proc(name: string) -> File_Kind {
-	dot := -1
-	for i in 0 ..< len(name) do if name[i] == '.' do dot = i
-	if dot < 0 || dot + 1 >= len(name) do return .Generic
+	dot := strings.last_index_byte(name, '.')
+	if dot < 0 do return .Generic
 	ext := name[dot + 1:]
-	for suffix in ([]string{"odin", "go", "rs", "c", "h", "cpp", "js", "ts", "py", "lua", "java", "cs", "zig", "sh"}) {
-		if core.fold_equal(ext, suffix) do return .Source
-	}
-	for suffix in ([]string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "tif", "tiff"}) {
-		if core.fold_equal(ext, suffix) do return .Image
-	}
-	for suffix in ([]string{"zip", "7z", "rar", "tar", "gz", "bz2", "xz", "tgz"}) {
-		if core.fold_equal(ext, suffix) do return .Archive
-	}
-	for suffix in ([]string{"mp3", "wav", "flac", "ogg", "m4a", "aac", "mid", "midi"}) {
-		if core.fold_equal(ext, suffix) do return .Music
-	}
-	for suffix in ([]string{"json", "toml", "yaml", "yml", "csv", "db", "sqlite", "xml"}) {
-		if core.fold_equal(ext, suffix) do return .Data
-	}
-	for suffix in ([]string{"txt", "md", "log", "rst", "pdf", "doc", "docx"}) {
-		if core.fold_equal(ext, suffix) do return .Text
+	for list, kind in FILE_EXTENSIONS {
+		rest := list
+		for suffix in strings.split_iterator(&rest, " ") {
+			if core.fold_equal(ext, suffix) do return kind
+		}
 	}
 	return .Generic
 }

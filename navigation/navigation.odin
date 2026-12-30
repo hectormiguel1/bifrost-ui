@@ -109,9 +109,26 @@ Wizard :: struct {
 	user:      rawptr,
 }
 
-@(private = "file") Wizard_Go :: struct {
-	w:  Wizard,
-	to: int,
+// A press on a step button or slide dot of a wizard or carousel.
+@(private = "file") Step_Go :: struct {
+	current:   ^int,
+	count, to: int,
+	on_change: proc(user: rawptr, index: int),
+	user:      rawptr,
+}
+
+@(private = "file") step_target :: proc(ui: ^bf.UI, go: Step_Go) -> rawptr {
+	g := bf.frame_new(ui, Step_Go)
+	g^ = go
+	return g
+}
+
+@(private = "file") step_go :: proc(user: rawptr, _: u64) {
+	g := cast(^Step_Go)user
+	to := clamp(g.to, 0, g.count - 1)
+	if to == g.current^ do return
+	g.current^ = to
+	if g.on_change != nil do g.on_change(g.user, to)
 }
 
 // Builds the stepper and its Back and Next buttons into parent. Returns the root, so the caller can add the
@@ -125,33 +142,22 @@ wizard_stepper :: proc(parent: bf.Element, th: core.Theme, id: u64, w: Wizard) -
 	cur := clamp(w.current^, 0, last)
 	w.current^ = cur
 	header := bf.div(root, {direction = .Row, align = .Center, gap = th.space.sm})
+	go := Step_Go{w.current, len(w.steps), 0, w.on_change, w.user}
 	for step, i in w.steps {
-		g := bf.frame_new(ui, Wizard_Go)
-		g^ = {w, i}
+		go.to = i
 		variant := core.Variant.Tonal if i == cur else core.Variant.Ghost
 		mark := controls.Icon.Check if i < cur else controls.Icon.None
-		controls.button(header, th, bf.sub(id, Nav_Part.Step, u64(i)), step, variant, {on_click = wizard_go, user = rawptr(g)}, mark)
+		controls.button(header, th, bf.sub(id, Nav_Part.Step, u64(i)), step, variant,
+			{on_click = step_go, user = step_target(ui, go)}, mark)
 	}
 	actions := controls.action_row(root, th)
-	back := bf.frame_new(ui, Wizard_Go)
-	back^ = {w, cur - 1}
-	controls.button(actions, th, bf.sub(id, Nav_Part.Prev), "Back", .Outlined, {
-		disabled = cur == 0, on_click = wizard_go, user = rawptr(back),
-	})
-	next := bf.frame_new(ui, Wizard_Go)
-	next^ = {w, cur + 1}
-	controls.button(actions, th, bf.sub(id, Nav_Part.Next), "Next", .Filled, {
-		disabled = cur == last, on_click = wizard_go, user = rawptr(next),
-	})
+	go.to = cur - 1
+	controls.button(actions, th, bf.sub(id, Nav_Part.Prev), "Back", .Outlined,
+		{disabled = cur == 0, on_click = step_go, user = step_target(ui, go)})
+	go.to = cur + 1
+	controls.button(actions, th, bf.sub(id, Nav_Part.Next), "Next", .Filled,
+		{disabled = cur == last, on_click = step_go, user = step_target(ui, go)})
 	return root
-}
-
-@(private = "file") wizard_go :: proc(user: rawptr, _: u64) {
-	g := cast(^Wizard_Go)user
-	to := clamp(g.to, 0, len(g.w.steps) - 1)
-	if to == g.w.current^ do return
-	g.w.current^ = to
-	if g.w.on_change != nil do g.w.on_change(g.w.user, to)
 }
 
 // A stage that shows one of count slides, with Back, Next and a dot per slide.
@@ -163,11 +169,6 @@ Carousel :: struct {
 	slide:     proc(stage: bf.Element, index: int, user: rawptr),
 	on_change: proc(user: rawptr, index: int),
 	user:      rawptr,
-}
-
-@(private = "file") Carousel_Go :: struct {
-	c:  Carousel,
-	to: int,
 }
 
 // Builds the carousel into parent and returns its root. The slide callback fills the stage with the current slide.
@@ -185,27 +186,22 @@ carousel :: proc(parent: bf.Element, th: core.Theme, id: u64, c: Carousel) -> bf
 	if c.slide != nil do c.slide(stage, cur, c.user)
 
 	bar := bf.div(root, {direction = .Row, align = .Center, justify = .Center, gap = th.space.md})
-	back_to, has_back := carousel_target(c, cur, -1)
-	back := bf.frame_new(ui, Carousel_Go)
-	back^ = {c, back_to}
-	controls.button(bar, th, bf.sub(id, Nav_Part.Prev), "", .Ghost, {
-		disabled = !has_back, on_click = carousel_go, user = rawptr(back),
-	}, .Left)
+	go := Step_Go{c.current, c.count, 0, c.on_change, c.user}
+	has_back, has_next: bool
+	go.to, has_back = carousel_target(c, cur, -1)
+	controls.button(bar, th, bf.sub(id, Nav_Part.Prev), "", .Ghost,
+		{disabled = !has_back, on_click = step_go, user = step_target(ui, go)}, .Left)
 	dots := bf.div(bar, {direction = .Row, align = .Center, gap = th.space.sm})
 	for i in 0 ..< c.count {
-		g := bf.frame_new(ui, Carousel_Go)
-		g^ = {c, i}
+		go.to = i
 		bf.div(dots, {
 			id = bf.sub(id, Nav_Part.Dot, u64(i)), width = 8, height = 8, min_width = 8, min_height = 8, radius = 4,
-			bg = th.colors.accent if i == cur else th.colors.muted, on_click = carousel_go, user = rawptr(g),
+			bg = th.colors.accent if i == cur else th.colors.muted, on_click = step_go, user = step_target(ui, go),
 		})
 	}
-	next_to, has_next := carousel_target(c, cur, 1)
-	next := bf.frame_new(ui, Carousel_Go)
-	next^ = {c, next_to}
-	controls.button(bar, th, bf.sub(id, Nav_Part.Next), "", .Ghost, {
-		disabled = !has_next, on_click = carousel_go, user = rawptr(next),
-	}, .Right)
+	go.to, has_next = carousel_target(c, cur, 1)
+	controls.button(bar, th, bf.sub(id, Nav_Part.Next), "", .Ghost,
+		{disabled = !has_next, on_click = step_go, user = step_target(ui, go)}, .Right)
 	return root
 }
 
@@ -214,14 +210,6 @@ carousel :: proc(parent: bf.Element, th: core.Theme, id: u64, c: Carousel) -> bf
 	to = cur + dir
 	if c.loop do to = (to + c.count) % c.count
 	return to, to >= 0 && to < c.count
-}
-
-@(private = "file") carousel_go :: proc(user: rawptr, _: u64) {
-	g := cast(^Carousel_Go)user
-	to := clamp(g.to, 0, g.c.count - 1)
-	if to == g.c.current^ do return
-	g.c.current^ = to
-	if g.c.on_change != nil do g.c.on_change(g.c.user, to)
 }
 
 // A panel under a trigger button. The caller keeps open. The trigger sets it, and Escape or a press outside clears it.
