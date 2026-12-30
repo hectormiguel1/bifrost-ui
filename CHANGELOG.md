@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased (next)
+## 0.2.0 · 2026-12-30
+
+This release needs the pinned Bifröst revision, `3015e99`. Run `git submodule update --init --recursive` after upgrading.
+
+- Added `commands_validate` to find missing IDs, duplicate IDs and duplicate shortcuts in a scope.
+- A disabled scoped shortcut now consumes its key, so a global binding does not run in its place. Shortcut recording captures Tab and stops when the recorder loses focus.
+- Editable grids follow the selected row across reorders when you supply `row_keys`.
+- Tag fields and multi-selects can keep their choices in caller-owned arrays, so they survive unmounts.
+- Code editors clear history and selection when `document_generation` changes.
+- Custom file listers can supply their own path and filename rules with `Path_Policy`. Added `background_init_with_wake`, a [Weave example](picker/README.md#weave-example) and an [asset workflow example](examples/asset_workflow/).
+- Plots skip points with a non-finite coordinate when choosing axis ranges, and bound the work for segments that fold back across the plot.
+- The browser gallery accepts plain-text pastes up to 64 KiB, and a multiline paste undoes in one step.
 
 - Native file pickers stop after detecting a 4,097th visible entry. Open an omitted file by typing its exact name. The [Weave example](picker/README.md#weave-example) demonstrates background scans of virtual folders.
 

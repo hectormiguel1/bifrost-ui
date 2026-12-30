@@ -10,3 +10,6 @@ build/
 
 # Local Graphify indexes, memories and reflections
 /graphify-out/
+
+# Graphify query cache
+/graphs/cache/
