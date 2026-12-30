@@ -62,26 +62,11 @@ Sheet :: struct {
 }
 
 // A card on its own layer over a scrim: the base of dialog, drawer, side_sheet and bottom_sheet.
-// It takes the focus when it opens, keeps Tab inside, and gives the focus back when it closes.
 // Build it every frame and fill the card only when visible.
 // A raw disabled bf.div inside takes the press without bubbling, so the focus drops until the next rebuild returns it here.
 sheet :: proc(ui: ^bf.UI, th: core.Theme, id: u64, open: ^bool, o := Sheet{}) -> (card: bf.Element, visible: bool) {
-	st, _ := bf.keep(ui, id, Sheet_State)
-	if !open^ {
-		if st.shown && bf.focused(ui) not_in ui.indices do ui.state.focused = st.back
-		st.shown = false
-		return
-	}
-	if !st.shown {
-		st.shown, st.back = true, bf.focused(ui)
-		ui.state.focused = id // The card is built below; finish drops a focus it cannot find.
-	} else {
-		overlay_focus(ui, id)
-	}
-	c := bf.frame_new(ui, Sheet_Ctx)
-	c^ = {ui, id, open, st, o.sticky}
 	col, vp, pad := th.colors, ui.viewport, th.space.xl
-	root := bf.Style{id = bf.sub(id, core.Part.Scrim), bg = col.scrim, clip = true, on_click = sheet_dismiss, on_event = sheet_event, user = c}
+	root := bf.Style{bg = col.scrim, clip = true}
 	base := bf.Style{
 		align = .Stretch, shrink = 1, clip = true, bg = col.surface, fg = col.text, font_size = th.font.body,
 		border = col.outline, border_width = 1, focus = col.outline,
@@ -97,17 +82,41 @@ sheet :: proc(ui: ^bf.UI, th: core.Theme, id: u64, open: ^bool, o := Sheet{}) ->
 		root.align, root.justify = .Stretch, .End if o.side == .Bottom else .Start
 		base.height, base.max_height = o.size, vp.h
 	}
-	s := core.style_merge(base, o.style)
+	return layer_card(ui, id, open, root, core.style_merge(base, o.style), o.sticky)
+}
+
+// A card on a new layer styled as root. While open is set the card takes the focus, keeps Tab inside and
+// closes on Escape or a press on the layer, unless sticky. However it closes, the focus goes back.
+// Build it every frame and fill the card only when visible.
+layer_card :: proc(
+	ui: ^bf.UI, id: u64, open: ^bool, root, card: bf.Style, sticky := false,
+) -> (el: bf.Element, visible: bool) {
+	st, _ := bf.keep(ui, id, Sheet_State)
+	if !open^ {
+		if st.shown && bf.focused(ui) not_in ui.indices do ui.state.focused = st.back
+		st.shown = false
+		return
+	}
+	if !st.shown {
+		st.shown, st.back = true, bf.focused(ui)
+		ui.state.focused = id // The card is built below; finish drops a focus it cannot find.
+	} else {
+		overlay_focus(ui, id)
+	}
+	c := bf.frame_new(ui, Sheet_Ctx)
+	c^ = {ui, id, open, st, sticky}
+	under, s := root, card
+	under.id, under.on_click, under.on_event, under.user = bf.sub(id, core.Part.Scrim), sheet_dismiss, sheet_event, c
 	s.id, s.focusable = id, true
 	core.hook(ui, &s, c, on_event = sheet_event)
-	scrim := layer(ui, root)
+	scrim := layer(ui, under)
 	trap := bf.Style{focusable = true, on_event = sheet_trap, user = c}
 	trap.id = bf.sub(id, core.Part.Trap)
 	bf.div(scrim, trap)
-	card = bf.div(scrim, s)
+	el = bf.div(scrim, s)
 	trap.id = bf.sub(id, core.Part.Trap, 1)
 	bf.div(scrim, trap)
-	return card, true
+	return el, true
 }
 
 @(private) sheet_close :: proc(c: ^Sheet_Ctx) {

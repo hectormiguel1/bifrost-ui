@@ -7,7 +7,7 @@ import "../core"
 import "../overlays"
 
 // Ids of the controls inside the widgets below. bf.sub derives each one from the widget's own id.
-@(private) Nav_Part :: enum {Back, Forward, Prev, Next, Step, Dot, Trigger, Body, Catcher, Read, Dismiss, Clear}
+@(private) Nav_Part :: enum {Back, Forward, Prev, Next, Step, Dot, Trigger, Body, Read, Dismiss, Clear}
 
 // Back and forward history. The stack owns its entries array. data is borrowed: the caller frees it.
 Navigation_Entry :: struct {
@@ -223,44 +223,29 @@ Popover :: struct {
 
 // The state of one popover, kept under its id. The trigger's paint records where the trigger is.
 @(private) Popover_State :: struct {
-	ui:     ^bf.UI,
 	flag:   ^bool,
-	shown:  bool,
 	anchor: bf.Rect,
-	back:   u64, // focus to restore on close
 }
 
 // Builds the trigger into parent and returns it. When open, the panel goes on a layer above the page, so call
-// it after ui.layers and after the page is built. Escape and a click outside close the panel and restore focus.
+// it after ui.layers and after the page is built. It takes the focus and keeps Tab inside. Escape and a click
+// outside close it, and the focus returns to where it was however it closes.
 popover :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, p: Popover) -> bf.Element {
 	assert(p.open != nil)
 	ui := parent.ui
 	st, _ := bf.keep(ui, id, Popover_State)
-	st.ui, st.flag = ui, p.open
+	st.flag = p.open
 	trigger := controls.button(parent, th, bf.sub(id, Nav_Part.Trigger), text, .Outlined, {
 		on_click = popover_open, paint = popover_anchor, user = st,
 	})
-	if !p.open^ {
-		st.shown = false
-		return trigger
-	}
-	body := bf.sub(id, Nav_Part.Body)
-	if !st.shown {
-		st.shown, st.back = true, bf.focused(ui)
-		ui.state.focused = body // The panel is built below. Finish drops a focus it cannot find.
-	}
 	w := p.width if p.width > 0 else 240
 	b := overlays.anchor_place(st.anchor, ui.viewport, w, p.height)
-	catch := overlays.layer(ui, {
-		id = bf.sub(id, Nav_Part.Catcher), padding = {left = b.x, top = b.y},
-		on_click = popover_dismiss, on_event = popover_key, user = st,
-	})
-	panel := bf.div(catch, {
-		id = body, width = b.w, height = b.h, direction = .Column, align = .Stretch, gap = th.space.sm,
+	panel, visible := overlays.layer_card(ui, bf.sub(id, Nav_Part.Body), p.open, {padding = {left = b.x, top = b.y}}, {
+		width = b.w, height = b.h, direction = .Column, align = .Stretch, gap = th.space.sm,
 		padding = bf.all(th.space.md), bg = th.colors.surface, fg = th.colors.text, border = th.colors.outline,
-		border_width = 1, radius = th.radii.medium, font_size = th.font.body, clip = true, focusable = true,
+		border_width = 1, radius = th.radii.medium, font_size = th.font.body, clip = true,
 	})
-	if p.content != nil do p.content(panel, p.user)
+	if visible && p.content != nil do p.content(panel, p.user)
 	return trigger
 }
 
@@ -269,27 +254,11 @@ popover :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, p: Po
 	st.flag^ = true
 }
 
-@(private = "file") popover_dismiss :: proc(user: rawptr, _: u64) {
-	popover_close(cast(^Popover_State)user)
-}
-
-// Escape from the panel or anything in it. Other keys and presses pass through.
-@(private = "file") popover_key :: proc(user: rawptr, _: u64, ev: bf.Event) -> bool {
-	if ev.kind != .Key_Down || ev.key != .Escape do return false
-	popover_close(cast(^Popover_State)user)
-	return true
-}
-
-@(private = "file") popover_close :: proc(st: ^Popover_State) {
-	st.flag^, st.shown = false, false
-	if !bf.focus(st.ui, st.back) do bf.focus(st.ui, 0)
-}
-
 @(private = "file") popover_anchor :: proc(c: bf.Canvas, user: rawptr) {
 	st := cast(^Popover_State)user
 	if st.anchor == c.bounds do return
 	st.anchor = c.bounds
-	if st.shown do bf.notify(c.ui)
+	if st.flag^ do bf.notify(c.ui)
 }
 
 // A notice with a tone. The center owns its message until the notice is dismissed or the center is destroyed.

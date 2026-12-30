@@ -3,6 +3,7 @@ package ui_navigation
 
 import bf "bifrost:."
 import "core:testing"
+import "../controls"
 import "../core"
 import "../overlays"
 import "../testutil"
@@ -299,6 +300,47 @@ popover_anchors_under_its_trigger_and_dismisses :: proc(t: ^testing.T) {
 	testing.expect(t, testutil.has(&r.gui, panel))
 	testutil.click_at(&r.gui, 5, 5)
 	testing.expect(t, !r.open, "a press outside closes it")
+}
+
+@(private = "file") pop_buttons :: proc(body: bf.Element, _: rawptr) {
+	controls.button(body, core.dark_theme(), 41, "One")
+	controls.button(body, core.dark_theme(), 42, "Two")
+}
+
+@(test)
+popover_keeps_focus_inside_and_restores_it_on_external_close :: proc(t: ^testing.T) {
+	gui := testutil.test_ui(t)
+	defer bf.destroy(&gui)
+	open := false
+	build :: proc(gui: ^bf.UI, open: ^bool) {
+		page := test_page(gui)
+		popover(page, core.dark_theme(), 43, "Open", {open = open, content = pop_buttons})
+		controls.button(page, core.dark_theme(), 44, "Behind")
+		bf.finish(gui)
+	}
+	trigger, panel := bf.sub(43, Nav_Part.Trigger), bf.sub(43, Nav_Part.Body)
+	build(&gui, &open)
+	testing.expect(t, bf.focus(&gui, trigger))
+	testutil.key(&gui, .Enter)
+	testing.expect(t, open)
+	build(&gui, &open)
+	testing.expect(t, bf.focus(&gui, 41))
+
+	for shift in ([]bool{false, true}) {
+		for _ in 0 ..< 4 {
+			testutil.key(&gui, .Tab, shift = shift)
+			at := bf.focused(&gui)
+			testing.expectf(t, at == 41 || at == 42 || at == panel, "Tab left the popover for %v, shift %v", at, shift)
+		}
+	}
+	r := testutil.rect_of(&gui, panel)
+	testutil.click_at(&gui, r.x + r.w - 2, r.y + r.h - 2)
+	testing.expect_value(t, bf.focused(&gui), panel)
+
+	testing.expect(t, bf.focus(&gui, 42))
+	open = false
+	build(&gui, &open)
+	testing.expect_value(t, bf.focused(&gui), trigger)
 }
 
 @(private = "file") Notice_Rig :: struct {
