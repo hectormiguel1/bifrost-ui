@@ -61,7 +61,8 @@ fold_contains :: #force_inline proc(s: string, f: ^Fold_Needle) -> bool {
 	w, last := len(fm), f.n - 1
 	starts := len(s) - f.n + 1
 	base := cast([^]u8)raw_data(s)
-	#no_bounds_check for p := 0; p < starts; {
+	p := 0
+	#no_bounds_check for p < starts {
 		// The block at q is w starts. Its loads end by q + last + w <= len(s), so they stay inside s.
 		q := min(p, starts - w)
 		a := intrinsics.unaligned_load(cast(^V)&base[q])

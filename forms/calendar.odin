@@ -52,7 +52,9 @@ calendar :: proc(parent: bf.Element, th: core.Theme, id: u64, value: ^Date, o :=
 	outer := core.widget_box(parent, id, outer_style)
 	header := bf.div(outer, {direction = .Row, align = .Center, gap = th.space.sm})
 	cell := core.control_height(th)
-	arrow :: proc(header: bf.Element, th: core.Theme, ctx: ^Calendar_Ctx, part: Calendar_Part, delta: int, kind: controls.Icon) {
+	arrow :: proc(
+		header: bf.Element, th: core.Theme, ctx: ^Calendar_Ctx, part: Calendar_Part, delta: int, kind: controls.Icon,
+	) {
 		nav := bf.frame_new(header.ui, Calendar_Nav)
 		nav^ = {ctx, delta}
 		s := controls.icon_btn_style(th, core.control_height(th))
@@ -60,11 +62,14 @@ calendar :: proc(parent: bf.Element, th: core.Theme, id: u64, value: ^Date, o :=
 		controls.button_from(header, bf.sub(ctx.id, part), "", s, kind)
 	}
 	arrow(header, th, ctx, .Previous, -1, .Left)
-	bf.label(header, core.fstr(parent.ui, "%s %d", month_name(month.month), month.year), {grow = 1, text_align = .Center, bold = true})
+	title := core.fstr(parent.ui, "%s %d", month_name(month.month), month.year)
+	bf.label(header, title, {grow = 1, text_align = .Center, bold = true})
 	arrow(header, th, ctx, .Next, 1, .Right)
 	week := bf.div(outer, {direction = .Row, gap = th.space.xs})
 	for name in ([7]string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"}) {
-		bf.label(week, name, {width = cell, height = cell, text_align = .Center, fg = th.colors.muted, font_size = th.font.caption})
+		bf.label(week, name, {
+			width = cell, height = cell, text_align = .Center, fg = th.colors.muted, font_size = th.font.caption,
+		})
 	}
 	first_offset := weekday(month)
 	first_cell := 1 - first_offset

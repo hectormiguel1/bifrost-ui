@@ -225,7 +225,13 @@ Node_Editor :: struct {nodes: []Node, edges: ^[dynamic]Node_Edge, style: bf.Styl
 
 @(private) Node_View :: struct {selected, dragging: int, last_x, last_y, pan_x, pan_y: f32, panning: bool}
 
-@(private) Node_Ctx :: struct {th: core.Theme, nodes: []Node, edges: ^[dynamic]Node_Edge, view: ^Node_View, el: bf.Element}
+@(private) Node_Ctx :: struct {
+	th:    core.Theme,
+	nodes: []Node,
+	edges: ^[dynamic]Node_Edge,
+	view:  ^Node_View,
+	el:    bf.Element,
+}
 
 // Nodes can be selected and dragged with the primary button, connected by Ctrl-clicking a source
 // then destination, and panned with the middle button or by dragging empty canvas with primary.

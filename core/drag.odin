@@ -19,7 +19,8 @@ Dragger :: struct {
 	ui:    ^bf.UI,
 	el:    bf.Element,
 	d:     ^Drag,
-	take:  proc(g: ^Dragger, ev: bf.Event) -> bool, // optional, at the press: picks d.part and loads its value; false refuses
+	// optional, at the press: picks d.part and loads its value; false refuses
+	take:  proc(g: ^Dragger, ev: bf.Event) -> bool,
 	seek:  proc(g: ^Dragger, ev: bf.Event, down: bool) -> bool, // moves d.value to the pointer; false leaves it
 	keys:  proc(g: ^Dragger, ev: bf.Event) -> bool,
 	apply: proc(g: ^Dragger, phase: Phase), // writes d.value to the caller and reports

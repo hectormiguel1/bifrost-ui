@@ -186,7 +186,8 @@ Reorderable_List :: struct {
 reorderable_list :: proc(parent: bf.Element, th: core.Theme, id: u64, l: Reorderable_List) -> bf.Element {
 	c := bf.frame_new(parent.ui, Reorder_Ctx)
 	c.state, _ = bf.keep(parent.ui, bf.sub(id, core.Part.Body, 1), Reorder_State)
-	c.id, c.count, c.row_h, c.user, c.move, c.render, c.th = id, max(l.count, 0), l.row_height, l.user, l.move, l.render, th
+	c.id, c.count, c.row_h, c.th = id, max(l.count, 0), l.row_height, th
+	c.user, c.move, c.render = l.user, l.move, l.render
 	if !(c.row_h > 0) do c.row_h = core.row_height(th)
 	d := c.state
 	if d.active && (d.count != l.count || d.revision != l.revision || !bf.captured(parent.ui, id)) {
