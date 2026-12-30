@@ -162,8 +162,8 @@ shortcut_to_string :: proc(s: Shortcut, allocator := context.allocator) -> strin
 }
 
 @(private, rodata)
-KEY_NAMES := #partial [Key]string {
-	.Tab = "Tab", .Enter = "Enter", .Space = "Space", .Escape = "Escape",
+KEY_NAMES := [Key]string{
+	.Unknown = "", .Tab = "Tab", .Enter = "Enter", .Space = "Space", .Escape = "Escape",
 	.Left = "Left", .Right = "Right", .Up = "Up", .Down = "Down", .Home = "Home", .End = "End",
 	.Backspace = "Backspace", .Delete = "Delete", .Page_Up = "Page Up", .Page_Down = "Page Down",
 	.F1 = "F1", .F2 = "F2", .F3 = "F3", .F4 = "F4", .F5 = "F5", .F6 = "F6",
