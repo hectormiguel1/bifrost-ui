@@ -2,7 +2,7 @@
 
 ## Unreleased (next)
 
-This release needs the pinned Bifröst revision, `0cb811e`. Run `git submodule update --init --recursive` after upgrading.
+This release needs the pinned Bifröst revision, `9058546`. Run `git submodule update --init --recursive` after upgrading.
 
 - Removed duplicate widget names: `flat_button`, `filled_button`, `tonal_button` and `outlined_button` are replaced by `button` with a variant, `select_menu` is replaced by `dropdown`, and `snackbar` is replaced by `toast` with `side = .Bottom`.
 - Made internal types and constants private: `forms.Calendar_Part`, `forms.Calendar_Ctx`, `forms.Calendar_Day`, `forms.Time_Part`, `text.Line`, `picker.Row_Ctx`, `picker.ROW_ICON_SLOT` and `picker.SIZE_COLUMN`. Removed `picker.Nav_Ctx` and the root aliases for the `forms` types and `text.Line` from `aliases.odin`.
