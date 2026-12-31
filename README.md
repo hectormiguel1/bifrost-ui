@@ -203,13 +203,13 @@ odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:buil
 | Package | Widgets and helpers |
 | --- | --- |
 | [core](core/) | `dark_theme`, `light_theme`, `row`, `column`, `fill` |
-| [controls](controls/) | `button`, `flat_button`, `filled_button`, `tonal_button`, `outlined_button`, `icon`, `file_icon`, `icon_button`, `toggle_button`, `segmented_button`, `chip`, `toolbar`, `action_row` |
+| [controls](controls/) | `button`, `icon`, `file_icon`, `icon_button`, `toggle_button`, `segmented_button`, `chip`, `toolbar`, `action_row` |
 | [controls](controls/) | `text_field`, `password_field`, `search_bar`, `number_stepper`, `vec_row`, `prop_row`, `path_row`, `checkbox`, `radio`, `toggle_switch`, `animated_switch`, `slider`, `range_slider`, `color_swatch`, `color_picker` |
 | [forms](forms/) | `validated_field`, `autocomplete_field`, `tag_input_field`, `multi_select_field`, `calendar`, `time_field` |
 | [layout](layout/) | `scaffold`, `app_bar`, `tab_bar`, `tab_view`, `nav_rail`, `breadcrumbs`, `expansion_tile`, `accordion`, `drawer`, `side_sheet`, `bottom_sheet`, `split_pane`, `pager`, `studio` |
 | [navigation](navigation/) | `navigation_bar`, `wizard_stepper`, `carousel`, `popover`, `notification_center` |
 | [overlays](overlays/) | `layers`, `surface`, `card`, `glass`, `panel`, `scroll_view`, `divider`, `badge`, `pill`, `status_banner`, `empty_state`, `progress_bar`, `spinner`, `clock_spinner` |
-| [overlays](overlays/) | `dialog`, `modal_card`, `sheet`, `toast`, `timed_toast`, `snackbar`, `tooltip`, `hover_tooltip`, `split_button`, `dropdown`, `select_menu`, `combobox`, `popup_menu`, `context_menu`, `command_palette` |
+| [overlays](overlays/) | `dialog`, `modal_card`, `sheet`, `toast`, `timed_toast`, `tooltip`, `hover_tooltip`, `split_button`, `dropdown`, `combobox`, `popup_menu`, `context_menu`, `command_palette` |
 | [commands](commands/) | `commands_scope`, `menu_bar`, `shortcut_recorder` |
 | [data](data/) | `list_view`, `list_tile`, `property_grid`, `tree_view`, `data_table`, `keyed_table`, `data_grid`, `tree_table` |
 | [text](text/) | `paragraph`, `paragraph_clamped`, `selectable_paragraph`, `text_area`, `rich_text`, `markdown_view`, `code_editor`, `diff_view`, `hex_view`, `code_view`, `log_view` |

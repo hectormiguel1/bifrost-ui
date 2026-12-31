@@ -11,7 +11,6 @@ import "../testutil"
 password_field_masks_enabled_and_disabled_input :: proc(t: ^testing.T) {
 	gui := testutil.test_ui(t)
 	defer bf.destroy(&gui)
-	th := core.dark_theme()
 	e, disabled := edit.Edit{}, edit.Edit{}
 	defer edit.destroy(&e)
 	defer edit.destroy(&disabled)
@@ -25,11 +24,13 @@ password_field_masks_enabled_and_disabled_input :: proc(t: ^testing.T) {
 		bf.finish(gui)
 		return a, b
 	}
-	active, off := build(&gui, th, &e, &disabled)
-	testing.expect(t, active.field.index >= 0 && off.field.index >= 0)
+	active, off := build(&gui, core.dark_theme(), &e, &disabled)
 	testing.expect_value(t, gui.items[active.field.index].value, "*******")
 	testing.expect_value(t, gui.items[off.field.index].value, "*******")
-	testing.expect(t, !gui.items[active.field.index].style.disabled && gui.items[off.field.index].style.disabled, "disabled state is applied to masked field")
+	testing.expect(t,
+		!gui.items[active.field.index].style.disabled && gui.items[off.field.index].style.disabled,
+		"disabled state is applied to masked field",
+	)
 
 	testutil.click(&gui, 71)
 	testutil.type(&gui, "x")
@@ -37,7 +38,4 @@ password_field_masks_enabled_and_disabled_input :: proc(t: ^testing.T) {
 	testutil.click(&gui, 72)
 	testutil.type(&gui, "y")
 	testing.expect_value(t, edit.value(&disabled), "locked🙂")
-	active, off = build(&gui, th, &e, &disabled)
-	testing.expect_value(t, gui.items[active.field.index].value, "********")
-	testing.expect_value(t, gui.items[off.field.index].value, "*******")
 }

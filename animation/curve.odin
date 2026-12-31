@@ -1,7 +1,6 @@
 package ui_animation
 
 import bf "bifrost:."
-import "../controls"
 import "../core"
 
 Curve_Key :: struct {
@@ -50,7 +49,7 @@ Curve :: struct {
 }
 
 @(private) Curve_Ctx :: struct {
-	using g: controls.Dragger,
+	using g: core.Dragger,
 	pts:     []Curve_Key,
 	id:      u64,
 	o:       Curve,
@@ -67,37 +66,26 @@ curve_plot :: proc(parent: bf.Element, th: core.Theme, id: u64, keys: []Curve_Ke
 	for &k in keys {
 		k.t, k.v = (k.t if core.finite(k.t) else 0), (k.v if core.finite(k.v) else 0)
 	}
-	if !controls.valid_span(o.range_t) || !controls.valid_span(o.range_v) {
+	if !core.valid_span(o.range_t) || !core.valid_span(o.range_v) {
 		lo, hi := Curve_Key{max(f64), max(f64), 0}, Curve_Key{-max(f64), -max(f64), 0}
 		for k in keys do lo, hi = {min(lo.t, k.t), min(lo.v, k.v), 0}, {max(hi.t, k.t), max(hi.v, k.v), 0}
-		x.o.range_t = curve_range(o.range_t, lo.t, hi.t)
-		x.o.range_v = curve_range(o.range_v, lo.v, hi.v)
+		// A flat fit runs one unit up from the value.
+		x.o.range_t = core.fit_range(o.range_t, lo.t, lo.t + 1 if hi.t == lo.t else hi.t)
+		x.o.range_v = core.fit_range(o.range_v, lo.v, lo.v + 1 if hi.v == lo.v else hi.v)
 	}
 	if x.o.grid[0] <= 0 do x.o.grid[0] = 8
 	if x.o.grid[1] <= 0 do x.o.grid[1] = 4
 	x.take, x.seek, x.keys, x.apply, x.same = curve_take, curve_seek, curve_keys, curve_apply, curve_same
-	d := controls.drag_keep(ui, id, x)
+	d := core.drag_keep(ui, id, x)
 	// The dragged key is gone, or another key has shifted into its place: its value must not move onto it.
-	if d.active && (d.part >= len(keys) || controls.drag_moved(x)) do controls.drag_cancel(x)
+	if d.active && (d.part >= len(keys) || core.drag_moved(x)) do core.drag_cancel(x)
 	if d.part >= len(keys) do d.part = 0
 	if !d.active && len(keys) > 0 do d.value[0], d.value[1] = keys[d.part].t, keys[d.part].v
 	s := core.style_merge({height = 160, radius = th.radii.small, clip = true, bg = c.inset, focus = c.accent}, o.style)
-	controls.drag_style(&s, id, x, curve_paint)
+	core.drag_style(&s, id, x, curve_paint)
 	if s.disabled do core.inert_disabled(&s) // drops the key events with the presses
 	x.el = bf.div(parent, s)
 	return x.el
-}
-
-// The range as given when it is a span, else lo..hi, else 0..1.
-@(private) curve_range :: proc(range: [2]f64, lo, hi: f64) -> [2]f64 {
-	if controls.valid_span(range) do return range
-	if !(core.finite(lo) && core.finite(hi) && hi >= lo) do return {0, 1}
-	inferred := [2]f64{lo, hi if hi > lo else lo + 1}
-	if lo == hi && inferred[1] == lo {
-		pad := max(abs(lo) * 1e-6, 1.0)
-		inferred = {lo - pad, hi + pad}
-	}
-	return inferred if controls.valid_span(inferred) else {0, 1}
 }
 
 // Where a key sits in the plot, in pixels from its top left.
@@ -107,7 +95,7 @@ curve_plot :: proc(parent: bf.Element, th: core.Theme, id: u64, keys: []Curve_Ke
 }
 
 // The press takes the nearest key within ten pixels, or nothing.
-@(private) curve_take :: proc(g: ^controls.Dragger, ev: bf.Event) -> bool {
+@(private) curve_take :: proc(g: ^core.Dragger, ev: bf.Event) -> bool {
 	x := cast(^Curve_Ctx)g
 	b := bf.bounds(g.el)
 	best, reach := -1, f32(10 * 10)
@@ -125,7 +113,7 @@ curve_plot :: proc(parent: bf.Element, th: core.Theme, id: u64, keys: []Curve_Ke
 // Whether the key the drag took is still at its index and unchanged. A removed key counts as still
 // the same here: curve_plot cancels it, and the cancel writes nothing. With a zero id, a key still there
 // after any change in the key count counts as changed, since its values alone cannot tell it apart.
-@(private) curve_same :: proc(g: ^controls.Dragger) -> bool {
+@(private) curve_same :: proc(g: ^core.Dragger) -> bool {
 	x := cast(^Curve_Ctx)g
 	if g.d.part >= len(x.pts) do return true
 	if g.d.id == 0 && len(x.pts) != g.d.count do return false
@@ -133,11 +121,11 @@ curve_plot :: proc(parent: bf.Element, th: core.Theme, id: u64, keys: []Curve_Ke
 	return (g.d.id == 0 || k.id == g.d.id) && k.t == g.d.value[0] && k.v == g.d.value[1]
 }
 
-@(private) curve_seek :: proc(g: ^controls.Dragger, ev: bf.Event, down: bool) -> bool {
+@(private) curve_seek :: proc(g: ^core.Dragger, ev: bf.Event, down: bool) -> bool {
 	x := cast(^Curve_Ctx)g
 	b := bf.bounds(g.el)
-	fx := controls.axis(ev.x, b.x, b.w) or_return
-	fy := controls.axis(ev.y, b.y, b.h) or_return
+	fx := core.axis(ev.x, b.x, b.w) or_return
+	fy := core.axis(ev.y, b.y, b.h) or_return
 	if down do return true // The press only takes hold of the key.
 	rt, rv := x.o.range_t, x.o.range_v
 	curve_set(x, rt[0] + fx * (rt[1] - rt[0]), rv[1] - fy * (rv[1] - rv[0]))
@@ -153,7 +141,7 @@ curve_plot :: proc(parent: bf.Element, th: core.Theme, id: u64, keys: []Curve_Ke
 	x.d.value[1] = clamp(v, x.o.range_v[0], x.o.range_v[1])
 }
 
-@(private) curve_keys :: proc(g: ^controls.Dragger, ev: bf.Event) -> bool {
+@(private) curve_keys :: proc(g: ^core.Dragger, ev: bf.Event) -> bool {
 	x := cast(^Curve_Ctx)g
 	if len(x.pts) == 0 do return false
 	rt, rv := x.o.range_t, x.o.range_v
@@ -171,7 +159,7 @@ curve_plot :: proc(parent: bf.Element, th: core.Theme, id: u64, keys: []Curve_Ke
 	return true
 }
 
-@(private) curve_apply :: proc(g: ^controls.Dragger, phase: core.Phase) {
+@(private) curve_apply :: proc(g: ^core.Dragger, phase: core.Phase) {
 	x := cast(^Curve_Ctx)g
 	if g.d.part < len(x.pts) do x.pts[g.d.part].t, x.pts[g.d.part].v = g.d.value[0], g.d.value[1]
 	if x.o.on != nil do x.o.on(x.o.user, phase, g.d.part)

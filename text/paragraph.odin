@@ -9,8 +9,8 @@ import "../core"
 
 // The measured width and a stable address for the wrapped lines.
 @(private) Para :: struct {
-	width: f32,
-	lines: Para_Lines,
+	using size: core.Measured,
+	lines:      Para_Lines,
 }
 
 // Every input the wrapped labels depend on. The wrap width is the box's width less its padding.
@@ -42,13 +42,13 @@ paragraph_clamped :: proc(parent: bf.Element, th: core.Theme, id: u64, text: str
 	state, created := bf.keep(ui, id, Para)
 	if created do state.lines.widget = bf.widget(para_lines_key)
 	s := core.style_merge({align = .Stretch, fg = th.colors.text, font_size = th.font.body}, style)
-	core.hook(ui, &s, state, paint = para_measure)
+	core.hook(ui, &s, &state.size, paint = core.measure_hook)
 	box := core.widget_box(parent, id, s)
 
-	width := state.width
+	width := state.w
 	if width <= 0 {
 		width = para_first_width(parent, s)
-		state.width = width
+		state.w = width
 	}
 	width -= s.padding.left + s.padding.right
 	// The component reads the text only while it builds, so the kept model never holds a stale string.
@@ -105,14 +105,6 @@ paragraph_clamped :: proc(parent: bf.Element, th: core.Theme, id: u64, text: str
 	if w <= 0 do return 0
 	if p.max_width > 0 do w = min(w, p.max_width)
 	return w - p.padding.left - p.padding.right
-}
-
-@(private) para_measure :: proc(c: bf.Canvas, user: rawptr) {
-	p := cast(^Para)user
-	if p.width != c.bounds.w {
-		p.width = c.bounds.w
-		bf.notify(c.ui)
-	}
 }
 
 // What a paragraph measures its glyphs with, read once per paragraph. The advances are the ones

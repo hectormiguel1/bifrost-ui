@@ -1,7 +1,6 @@
 package forms
 
 import bf "bifrost:."
-import "core:fmt"
 import "core:math"
 import "../controls"
 import "../core"
@@ -16,11 +15,11 @@ Calendar_Options :: struct {
 	user: rawptr,
 }
 
-Calendar_Part :: enum {Previous, Next, Day = 16}
+@(private) Calendar_Part :: enum {Previous, Next, Day = 16}
 
 @(private) Calendar_Nav :: struct {ctx: ^Calendar_Ctx, delta: int}
-Calendar_Ctx :: struct {value: ^Date, month: Date, id: u64, o: Calendar_Options}
-Calendar_Day :: struct {ctx: ^Calendar_Ctx, date: Date}
+@(private) Calendar_Ctx :: struct {value: ^Date, month: Date, id: u64, o: Calendar_Options}
+@(private) Calendar_Day :: struct {ctx: ^Calendar_Ctx, date: Date}
 
 // A 24-hour wall-clock time. Invalid input values are clamped when passed to time_field.
 Time :: struct {hour, minute: int}
@@ -31,7 +30,7 @@ Time_Options :: struct {
 	user: rawptr,
 }
 
-Time_Part :: enum {Hour, Minute}
+@(private) Time_Part :: enum {Hour, Minute}
 
 @(private) Time_Ctx :: struct {
 	value: ^Time,
@@ -46,25 +45,31 @@ calendar :: proc(parent: bf.Element, th: core.Theme, id: u64, value: ^Date, o :=
 	month := date_first(value^)
 	ctx := bf.frame_new(parent.ui, Calendar_Ctx)
 	ctx^ = {value, month, id, o}
-	outer_style := core.style_merge({direction = .Column, gap = th.space.sm, padding = bf.xy(th.space.md, th.space.md), bg = th.colors.surface, radius = th.radii.medium, fg = th.colors.text, font_size = th.font.body}, o.style)
+	outer_style := core.style_merge({
+		direction = .Column, gap = th.space.sm, padding = bf.xy(th.space.md, th.space.md), bg = th.colors.surface,
+		radius = th.radii.medium, fg = th.colors.text, font_size = th.font.body,
+	}, o.style)
 	outer := core.widget_box(parent, id, outer_style)
 	header := bf.div(outer, {direction = .Row, align = .Center, gap = th.space.sm})
-	prev := controls.button_style(th, .Ghost)
-	prev.width, prev.min_width, prev.height, prev.padding = core.control_height(th), core.control_height(th), core.control_height(th), {}
-	prev_nav := bf.frame_new(parent.ui, Calendar_Nav)
-	prev_nav^ = {ctx, -1}
-	prev.disabled, prev.user, prev.on_click = !calendar_can_month(month, -1, o.min, o.max), prev_nav, calendar_nav
-	controls.button_from(header, bf.sub(id, Calendar_Part.Previous), "", prev, .Left)
-	label := bf.frame_string(parent.ui, fmt.tprintf("%s %d", month_name(month.month), month.year))
-	bf.label(header, label, {grow = 1, text_align = .Center, bold = true})
-	next := prev
-	next_nav := bf.frame_new(parent.ui, Calendar_Nav)
-	next_nav^ = {ctx, 1}
-	next.disabled, next.user, next.on_click = !calendar_can_month(month, 1, o.min, o.max), next_nav, calendar_nav
-	controls.button_from(header, bf.sub(id, Calendar_Part.Next), "", next, .Right)
+	cell := core.control_height(th)
+	arrow :: proc(
+		header: bf.Element, th: core.Theme, ctx: ^Calendar_Ctx, part: Calendar_Part, delta: int, kind: controls.Icon,
+	) {
+		nav := bf.frame_new(header.ui, Calendar_Nav)
+		nav^ = {ctx, delta}
+		s := controls.icon_btn_style(th, core.control_height(th))
+		s.disabled, s.user, s.on_click = !calendar_can_month(ctx.month, delta, ctx.o.min, ctx.o.max), nav, calendar_nav
+		controls.button_from(header, bf.sub(ctx.id, part), "", s, kind)
+	}
+	arrow(header, th, ctx, .Previous, -1, .Left)
+	title := core.fstr(parent.ui, "%s %d", month_name(month.month), month.year)
+	bf.label(header, title, {grow = 1, text_align = .Center, bold = true})
+	arrow(header, th, ctx, .Next, 1, .Right)
 	week := bf.div(outer, {direction = .Row, gap = th.space.xs})
 	for name in ([7]string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"}) {
-		bf.label(week, name, {width = core.control_height(th), height = core.control_height(th), text_align = .Center, fg = th.colors.muted, font_size = th.font.caption})
+		bf.label(week, name, {
+			width = cell, height = cell, text_align = .Center, fg = th.colors.muted, font_size = th.font.caption,
+		})
 	}
 	first_offset := weekday(month)
 	first_cell := 1 - first_offset
@@ -75,13 +80,12 @@ calendar :: proc(parent: bf.Element, th: core.Theme, id: u64, value: ^Date, o :=
 			d := shift_date(month, n - 1)
 			in_month := d.month == month.month
 			enabled := in_month && date_in_bounds(d, o.min, o.max)
-			s := controls.button_style(th, .Tonal if d == value^ else .Ghost)
-			s.width, s.min_width, s.height, s.padding = core.control_height(th), core.control_height(th), core.control_height(th), {}
+			s := controls.icon_btn_style(th, cell, .Tonal if d == value^ else .Ghost)
 			day_ctx := bf.frame_new(parent.ui, Calendar_Day)
 			day_ctx^ = {ctx, d}
 			s.disabled, s.user, s.on_click = !enabled, day_ctx, calendar_choose
 			if !in_month do s.fg = th.colors.muted
-			controls.button_from(line, bf.sub(id, Calendar_Part.Day, u64(row * 7 + col)), bf.frame_string(parent.ui, fmt.tprintf("%d", d.day)), s)
+			controls.button_from(line, bf.sub(id, Calendar_Part.Day, u64(row * 7 + col)), core.fstr(parent.ui, "%d", d.day), s)
 		}
 	}
 	return outer
@@ -114,12 +118,24 @@ calendar :: proc(parent: bf.Element, th: core.Theme, id: u64, value: ^Date, o :=
 
 @(private) shift_date :: proc(d: Date, delta: int) -> Date {
 	y, m, day := d.year, d.month, d.day + delta
-	for day < 1 { m -= 1; if m < 1 { m, y = 12, y - 1 }; day += days_in_month(y, m) }
-	for day > days_in_month(y, m) { day -= days_in_month(y, m); m += 1; if m > 12 { m, y = 1, y + 1 } }
+	for day < 1 {
+		m -= 1
+		if m < 1 do m, y = 12, y - 1
+		day += days_in_month(y, m)
+	}
+	for day > days_in_month(y, m) {
+		day -= days_in_month(y, m)
+		m += 1
+		if m > 12 do m, y = 1, y + 1
+	}
 	return {y, m, day}
 }
 
-@(private) date_before :: proc(a, b: Date) -> bool { return a.year < b.year || (a.year == b.year && (a.month < b.month || (a.month == b.month && a.day < b.day))) }
+@(private) date_before :: proc(a, b: Date) -> bool {
+	if a.year != b.year do return a.year < b.year
+	if a.month != b.month do return a.month < b.month
+	return a.day < b.day
+}
 
 @(private) date_in_bounds :: proc(d, lo, hi: Date) -> bool {
 	return (lo == {} || !date_before(d, date_sane(lo))) && (hi == {} || !date_before(date_sane(hi), d))
@@ -187,8 +203,11 @@ time_field :: proc(parent: bf.Element, th: core.Theme, id: u64, value: ^Time, o 
 }
 
 @(private) month_name :: proc(m: int) -> string {
-	names := [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
-	return names[m-1]
+	names := [12]string{
+		"January", "February", "March", "April", "May", "June",
+		"July", "August", "September", "October", "November", "December",
+	}
+	return names[m - 1]
 }
 
 @(private) calendar_nav :: proc(user: rawptr, _: u64) {

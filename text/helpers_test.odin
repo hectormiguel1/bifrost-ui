@@ -15,7 +15,6 @@ key :: testutil.key
 type :: testutil.type
 shown :: testutil.shown
 near :: testutil.near
-quad_of :: testutil.quad_of
 count_color :: testutil.count_color
 Hits :: testutil.Hits
 hit :: testutil.hit

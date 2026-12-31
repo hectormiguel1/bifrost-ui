@@ -1,20 +1,13 @@
 package viewport
 
-import "core:testing"
 import "core:math"
+import "core:testing"
 
 @(test)
-bounds_of_empty_is_refused :: proc(t: ^testing.T) {
-	_, ok := bounds_of(nil)
-	testing.expect(t, !ok)
-}
-
-// The normal sits in the lane next to position.z, so a leak would show as a wrong extent.
-@(test)
-bounds_of_matches_scalar :: proc(t: ^testing.T) {
-	seed := u32(7)
-	vertices: [67]Vertex
-	want: Bounds
+mesh_bounds_and_validation :: proc(t: ^testing.T) {
+	_, empty := bounds_of(nil)
+	testing.expect(t, !empty)
+	seed, vertices, want := u32(7), [67]Vertex{}, Bounds{}
 	for &v, i in vertices {
 		for &p in v.position {
 			seed = seed * 1664525 + 1013904223
@@ -27,18 +20,13 @@ bounds_of_matches_scalar :: proc(t: ^testing.T) {
 			want.max[k] = max(want.max[k], v.position[k])
 		}
 		got, ok := bounds_of(vertices[:i + 1])
-		testing.expect(t, ok)
-		testing.expect_value(t, got, want)
+		testing.expect(t, ok && got == want)
 	}
-}
-
-@(test)
-mesh_rejects_nonfinite_positions_in_any_vertex :: proc(t: ^testing.T) {
 	for bad in ([3]f32{math.nan_f32(), math.inf_f32(1), math.inf_f32(-1)}) {
 		for i in 0 ..< 3 {
-			vertices: [3]Vertex
-			vertices[i].position[i] = bad
-			_, ok := check_source(vertices[:], {0, 1, 2})
+			tri: [3]Vertex
+			tri[i].position[i] = bad
+			_, ok := check_source(tri[:], {0, 1, 2})
 			testing.expect(t, !ok)
 		}
 	}

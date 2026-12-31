@@ -13,8 +13,7 @@ Background_Lister :: struct {
 	thread:       ^thread.Thread,
 	mutex:        sync.Mutex,
 	cond:         sync.Cond,
-	wake:         proc(),
-	wake_with_user: proc(rawptr),
+	wake:         proc(rawptr),
 	wake_user:    rawptr,
 	scan:         Background_Scan,
 	user:         rawptr,
@@ -64,17 +63,16 @@ background_discard :: proc(queued: Background_Job, completed: Background_Complet
 }
 
 background_init :: proc(b: ^Background_Lister, wake: proc() = nil, scan: Background_Scan = nil, user: rawptr = nil) -> bool {
-	return background_init_internal(b, wake, nil, nil, scan, user)
+	if wake == nil do return background_init_with_wake(b, nil, nil, scan, user)
+	plain :: proc(wake: rawptr) {
+		(cast(proc())wake)()
+	}
+	return background_init_with_wake(b, plain, rawptr(wake), scan, user)
 }
 
 background_init_with_wake :: proc(b: ^Background_Lister, wake: proc(rawptr), wake_user: rawptr, scan: Background_Scan = nil, user: rawptr = nil) -> bool {
-	return background_init_internal(b, nil, wake, wake_user, scan, user)
-}
-
-@(private)
-background_init_internal :: proc(b: ^Background_Lister, wake: proc(), wake_with_user: proc(rawptr), wake_user: rawptr, scan: Background_Scan, user: rawptr) -> bool {
 	if b == nil do return false
-	b^ = {wake = wake, wake_with_user = wake_with_user, wake_user = wake_user, scan = scan, user = user}
+	b^ = {wake = wake, wake_user = wake_user, scan = scan, user = user}
 	t := thread.create(background_worker)
 	if t == nil {
 		b^ = {}
@@ -218,28 +216,21 @@ background_worker :: proc(t: ^thread.Thread) {
 		res := background_scan(b, job)
 
 		discard := true
-		wake: proc()
-		wake_with_user: proc(rawptr)
+		wake: proc(rawptr)
 		wake_user: rawptr
 		sync.mutex_lock(&b.mutex)
 		if !b.stop && job.token == b.latest_token {
 			// Start clears completed before advancing latest_token, and only one worker publishes.
 			b.completed = {token = job.token, allocator = job.allocator, result = res}
-			wake = b.wake
-			wake_with_user = b.wake_with_user
-			wake_user = b.wake_user
+			wake, wake_user = b.wake, b.wake_user
 			discard = false
 		}
 		sync.mutex_unlock(&b.mutex)
 
 		if discard {
 			result_destroy(res, job.allocator)
-		} else {
-			if wake_with_user != nil {
-				wake_with_user(wake_user)
-			} else if wake != nil {
-				wake()
-			}
+		} else if wake != nil {
+			wake(wake_user)
 		}
 	}
 }

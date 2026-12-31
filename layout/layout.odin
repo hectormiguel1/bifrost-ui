@@ -294,7 +294,7 @@ Split :: struct {
 }
 
 @(private) Split_Ctx :: struct {
-	using g: controls.Dragger,
+	using g: core.Dragger,
 	o:       Split,
 	ratio:   ^f64,
 }
@@ -308,7 +308,7 @@ split_pane :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Split{}) ->
 	if x.o.max <= x.o.min || x.o.max >= 1 || x.o.max != x.o.max do x.o.max = max(0.9, x.o.min)
 	x.ratio = core.kept_or(ui, bf.sub(id, core.Part.Second), x.ratio, 0.5)
 	x.seek, x.keys, x.apply = split_seek, split_keys, split_apply
-	d := controls.drag_keep(ui, id, x)
+	d := core.drag_keep(ui, id, x)
 	if !d.active {
 		x.ratio^ = clamp(x.ratio^ if x.ratio^ == x.ratio^ else 0.5, x.o.min, x.o.max)
 		d.value[0] = x.ratio^
@@ -324,7 +324,7 @@ split_pane :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Split{}) ->
 	pane.width, pane.height = (0 if o.vertical else core.FLEX_BASIS), (core.FLEX_BASIS if o.vertical else 0)
 	bar.width, bar.height = (0 if o.vertical else 5), (5 if o.vertical else 0)
 	first = bf.div(x.el, pane)
-	controls.drag_style(&bar, id, x)
+	core.drag_style(&bar, id, x)
 	if off do core.inert_disabled(&bar)
 	bf.div(x.el, bar)
 	pane.grow = (1 - r) * 1000
@@ -332,15 +332,15 @@ split_pane :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Split{}) ->
 	return
 }
 
-@(private) split_seek :: proc(g: ^controls.Dragger, ev: bf.Event, _: bool) -> bool {
+@(private) split_seek :: proc(g: ^core.Dragger, ev: bf.Event, _: bool) -> bool {
 	x := cast(^Split_Ctx)g
 	b := bf.bounds(g.el)
-	t := controls.axis(ev.y, b.y, b.h) or_return if x.o.vertical else controls.axis(ev.x, b.x, b.w) or_return
+	t := core.axis(ev.y, b.y, b.h) or_return if x.o.vertical else core.axis(ev.x, b.x, b.w) or_return
 	g.d.value[0] = clamp(t, x.o.min, x.o.max)
 	return true
 }
 
-@(private) split_keys :: proc(g: ^controls.Dragger, ev: bf.Event) -> bool {
+@(private) split_keys :: proc(g: ^core.Dragger, ev: bf.Event) -> bool {
 	x := cast(^Split_Ctx)g
 	step: f64
 	#partial switch ev.key {
@@ -353,7 +353,7 @@ split_pane :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Split{}) ->
 	return true
 }
 
-@(private) split_apply :: proc(g: ^controls.Dragger, _: core.Phase) {
+@(private) split_apply :: proc(g: ^core.Dragger, _: core.Phase) {
 	(cast(^Split_Ctx)g).ratio^ = g.d.value[0]
 }
 

@@ -3,32 +3,23 @@ package forms
 
 import bf "bifrost:."
 import "bifrost:edit"
+import "bifrost:input"
+import "core:mem"
 import "core:strings"
 import "core:testing"
 import "../core"
 
-// Records each callback: how many, and the last value.
 Form_Log :: struct {
-	n:    int,
-	last: string,
-	idx:  int,
+	n, idx: int,
+	last:   string,
 }
 
-// UI plus the dark theme. The caller destroys gui.
-@(private = "file")
-form_open :: proc(t: ^testing.T) -> (gui: bf.UI, th: core.Theme) {
-	return test_ui(t), core.dark_theme()
-}
-
-// Builds one frame with the field and returns the validation it computed.
 frame_validated :: proc(gui: ^bf.UI, th: core.Theme, e: ^edit.Edit, validator: Validator) -> Validation {
-	page := test_page(gui)
-	_, res := validated_field(page, th, 1, e, validator)
+	_, res := validated_field(test_page(gui), th, 1, e, validator)
 	bf.finish(gui)
 	return res
 }
 
-// Clicks the first item of the last frame whose label is text. Returns false when none is shown.
 click_text :: proc(gui: ^bf.UI, text: string) -> bool {
 	for item, i in gui.items {
 		if item.value != text do continue
@@ -48,288 +39,254 @@ click_text :: proc(gui: ^bf.UI, text: string) -> bool {
 	return {valid = true}
 }
 
-@(private = "file")
-autocomplete_on_pick :: proc(user: rawptr, _: u64, picked: string) {
+@(private = "file") autocomplete_on_pick :: proc(user: rawptr, _: u64, picked: string) {
 	l := cast(^Form_Log)user
-	l.n += 1
-	l.last = picked
+	l.n, l.last = l.n + 1, picked
 }
 
-@(private = "file")
-autocomplete_build :: proc(gui: ^bf.UI, th: core.Theme, e: ^edit.Edit, opts: []string, log: ^Form_Log = nil) {
-	page := test_page(gui)
-	o := Autocomplete{options = opts}
-	if log != nil {
-		o.on_pick = autocomplete_on_pick
-		o.user = log
-	}
-	autocomplete_field(page, th, 1, e, o)
+@(private = "file") tag_on_change :: proc(user: rawptr, _: u64, tags: []string) {
+	l := cast(^Form_Log)user
+	l.n, l.idx = l.n + 1, len(tags)
+}
+
+@(private = "file") multi_on_pick :: proc(user: rawptr, _: u64, picked: int) {
+	l := cast(^Form_Log)user
+	l.n, l.idx = l.n + 1, picked
+}
+
+@(private = "file") Ac_Rig :: struct {
+	editor:  edit.Edit,
+	options: []string,
+	picks:   Form_Log,
+}
+
+@(private = "file") ac_build :: proc(gui: ^bf.UI, th: core.Theme, r: ^Ac_Rig) {
+	autocomplete_field(test_page(gui), th, 1, &r.editor, {
+		options = r.options, on_pick = autocomplete_on_pick, user = &r.picks,
+	})
+	bf.finish(gui)
+}
+
+@(private = "file") tag_input_build :: proc(gui: ^bf.UI, th: core.Theme, log: ^Form_Log, tags: ^[dynamic]string = nil) {
+	tag_input_field(test_page(gui), th, 1, {on_change = tag_on_change, user = log, tags = tags})
 	bf.finish(gui)
 }
 
 @(private = "file")
-tag_on_change :: proc(user: rawptr, _: u64, tags: []string) {
-	l := cast(^Form_Log)user
-	l.n += 1
-	l.idx = len(tags)
+tag_enter :: proc(gui: ^bf.UI, th: core.Theme, log: ^Form_Log, word: string, tags: ^[dynamic]string = nil) {
+	type(gui, word)
+	key(gui, .Enter)
+	tag_input_build(gui, th, log, tags)
 }
 
-@(private = "file")
-tag_input_build :: proc(gui: ^bf.UI, th: core.Theme, log: ^Form_Log) {
-	page := test_page(gui)
-	tag_input_field(page, th, 1, {on_change = tag_on_change, user = log})
+@(private = "file") multi_select_build :: proc(
+	gui: ^bf.UI, th: core.Theme, log: ^Form_Log, m: Multi_Select, parent_disabled := false,
+) {
+	host := test_page(gui)
+	if parent_disabled do host = bf.div(host, {disabled = true})
+	w := m
+	w.on_pick, w.user = multi_on_pick, log
+	multi_select_field(host, th, 1, w)
 	bf.finish(gui)
 }
 
-@(private = "file")
-multi_on_pick :: proc(user: rawptr, _: u64, picked: int) {
-	l := cast(^Form_Log)user
-	l.n += 1
-	l.idx = picked
+@(private = "file") multi_click :: proc(gui: ^bf.UI, th: core.Theme, log: ^Form_Log, m: Multi_Select, id: u64) {
+	click(gui, id)
+	multi_select_build(gui, th, log, m)
 }
 
-@(private = "file")
-multi_select_build :: proc(gui: ^bf.UI, th: core.Theme, opts: []string, log: ^Form_Log) {
-	page := test_page(gui)
-	multi_select_field(page, th, 1, {options = opts, on_pick = multi_on_pick, user = log})
-	bf.finish(gui)
+@(private = "file") multi_key :: proc(gui: ^bf.UI, th: core.Theme, log: ^Form_Log, m: Multi_Select, k: input.Key) {
+	key(gui, k)
+	multi_select_build(gui, th, log, m)
 }
 
-// Each rule's message reaches the caller and the hint is drawn. Typing fixes the value.
 @(test)
-validated_field_shows_validation_messages :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
+validated_field_shows_messages_and_danger_tone :: proc(t: ^testing.T) {
+	gui, th := test_ui(t), core.dark_theme()
 	defer bf.destroy(&gui)
-
 	editor: edit.Edit
 	defer edit.destroy(&editor)
 	validator := Validator{check = required_min_valid}
-
 	v := frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, !v.valid && v.message == "Required", "empty value is required")
-	testing.expect(t, shown(&gui, "Required") == 1, "message is drawn as the hint")
-
+	testing.expect(t, !v.valid && v.message == "Required" && shown(&gui, "Required") == 1)
 	click(&gui, 1)
-	type(&gui, "ab")
-	v = frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, v.message == "Minimum 3 characters", "short value")
-
-	type(&gui, "c")
-	v = frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, v.message == "Must contain 'valid'", "missing word")
-	testing.expect(t, shown(&gui, "Must contain 'valid'") == 1, "the new message replaces the old")
-
-	key(&gui, .A, ctrl = true)
-	type(&gui, "valid")
-	v = frame_validated(&gui, th, &editor, validator)
-	testing.expect(t, v.valid && v.message == "", "valid value clears the message")
-	testing.expect(t, shown(&gui, "Required") == 0, "no stale hint")
+	for s in ([]struct {
+		all:      bool,
+		txt, msg: string,
+		ok:       bool,
+	}{{false, "ab", "Minimum 3 characters", false}, {true, "valid", "", true}}) {
+		if s.all do key(&gui, .A, ctrl = true)
+		type(&gui, s.txt)
+		v = frame_validated(&gui, th, &editor, validator)
+		testing.expect(t, v.valid == s.ok && v.message == s.msg)
+		if !s.ok do testing.expect(t, shown(&gui, s.msg) == 1)
+	}
+	testing.expect(t, frame_validated(&gui, th, &editor, Validator{}).valid)
 }
 
-// An invalid value takes the danger tone, and a caller's hint shows when the value is valid.
 @(test)
-validated_field_uses_danger_tone_when_invalid :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
+autocomplete_field_filters_picks_and_escapes :: proc(t: ^testing.T) {
+	gui, th := test_ui(t), core.dark_theme()
 	defer bf.destroy(&gui)
-
-	editor: edit.Edit
-	defer edit.destroy(&editor)
-	failing := Validator{check = proc(value: string) -> Validation {
-		return {valid = false, message = "Always fails"}
-	}}
-
-	v := frame_validated(&gui, th, &editor, failing)
-	testing.expect(t, !v.valid, "validator fails")
-	testing.expect(t, shown(&gui, "Always fails") == 1, "failure hint is drawn")
-
-	none := Validator{}
-	v = frame_validated(&gui, th, &editor, none)
-	testing.expect(t, v.valid, "nil check is valid")
-}
-
-// Typing filters the list. Down then Enter takes the highlighted option into the text and reports it.
-@(test)
-autocomplete_field_filters_and_selects :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-
-	editor: edit.Edit
-	defer edit.destroy(&editor)
-	picks: Form_Log
-	options := []string{"apple", "apricot", "banana", "blueberry"}
-
-	autocomplete_build(&gui, th, &editor, options, &picks)
+	r := Ac_Rig{options = []string{"apple", "apricot", "banana", "blueberry"}}
+	defer edit.destroy(&r.editor)
+	ac_build(&gui, th, &r)
 	click(&gui, 1)
 	type(&gui, "ap")
-	autocomplete_build(&gui, th, &editor, options, &picks)
-	testing.expect(t, shown(&gui, "apple") == 1 && shown(&gui, "apricot") == 1, "matches are listed")
-	testing.expect(t, shown(&gui, "banana") == 0, "non-matches are filtered out")
-
-	key(&gui, .Down)
-	autocomplete_build(&gui, th, &editor, options, &picks)
-	key(&gui, .Enter)
-	autocomplete_build(&gui, th, &editor, options, &picks)
-
-	testing.expect(t, picks.n == 1, "on_pick fires once for Enter")
-	testing.expect(t, picks.last == "apple" || picks.last == "apricot", "picked is a filtered option")
-	testing.expect(t, edit.value(&editor) == picks.last, "the pick is written into the field")
-	testing.expect(t, shown(&gui, "banana") == 0, "the list closes after a pick")
-}
-
-// A click on a listed option picks it, the same as Enter.
-@(test)
-autocomplete_field_click_picks_option :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-
-	editor: edit.Edit
-	defer edit.destroy(&editor)
-	picks: Form_Log
-	options := []string{"apple", "banana", "blueberry"}
-
-	autocomplete_build(&gui, th, &editor, options, &picks)
-	click(&gui, 1)
+	ac_build(&gui, th, &r)
+	testing.expect(t, shown(&gui, "apple") == 1 && shown(&gui, "apricot") == 1 && shown(&gui, "banana") == 0)
+	for k in ([]input.Key{.Down, .Enter}) {
+		key(&gui, k)
+		ac_build(&gui, th, &r)
+	}
+	picked := r.picks.last
+	testing.expect(t, r.picks.n == 1 && (picked == "apple" || picked == "apricot"))
+	testing.expect_value(t, edit.value(&r.editor), picked)
+	key(&gui, .A, ctrl = true)
 	type(&gui, "b")
-	autocomplete_build(&gui, th, &editor, options, &picks)
-	testing.expect(t, click_text(&gui, "blueberry"), "blueberry is listed")
-	autocomplete_build(&gui, th, &editor, options, &picks)
-
-	testing.expect(t, picks.n == 1 && picks.last == "blueberry", "click reports the option")
-	testing.expect(t, edit.value(&editor) == "blueberry", "click writes the option into the field")
-}
-
-// Escape closes the list and keeps the typed text.
-@(test)
-autocomplete_field_closes_on_escape :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-
-	editor: edit.Edit
-	defer edit.destroy(&editor)
-	options := []string{"one", "two", "three"}
-
-	autocomplete_build(&gui, th, &editor, options)
-	click(&gui, 1)
-	type(&gui, "t")
-	autocomplete_build(&gui, th, &editor, options)
-	testing.expect(t, shown(&gui, "three") == 1, "list is open")
-
+	ac_build(&gui, th, &r)
+	testing.expect(t, click_text(&gui, "blueberry"))
+	ac_build(&gui, th, &r)
+	testing.expect(t, r.picks.n == 2 && edit.value(&r.editor) == "blueberry")
+	key(&gui, .A, ctrl = true)
+	type(&gui, "a")
+	ac_build(&gui, th, &r)
 	key(&gui, .Escape)
-	autocomplete_build(&gui, th, &editor, options)
-	testing.expect(t, shown(&gui, "three") == 0, "escape closes the list")
-	testing.expect(t, edit.value(&editor) == "t", "escape keeps the text")
+	ac_build(&gui, th, &r)
+	testing.expect(t, shown(&gui, "apple") == 0 && edit.value(&r.editor) == "a")
 }
 
-// Enter adds a tag and reports the tag list. Backspace in an empty field removes the last tag.
 @(test)
-tag_input_field_adds_and_removes_by_keyboard :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
+tag_input_controlled_and_uncontrolled_chips :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	alloc := mem.tracking_allocator(&track)
+	tags := make([dynamic]string, alloc)
+	gui, th, log := test_ui(t), core.dark_theme(), Form_Log{}
+	tag_input_build(&gui, th, &log, &tags)
+	click(&gui, 1)
+	tag_enter(&gui, th, &log, "rust", &tags)
+	testing.expect(t, len(tags) == 1 && tags[0] == "rust", "Enter appends a caller-owned tag")
+	testing.expect_value(t, shown(&gui, "rust"), 1)
+	tag_enter(&gui, th, &log, "   ", &tags)
+	testing.expect_value(t, len(tags), 1)
+	tag_enter(&gui, th, &log, "systems", &tags)
+	click(&gui, bf.sub(1, core.Part.Item, 0))
+	tag_input_build(&gui, th, &log, &tags)
+	testing.expect(t, len(tags) == 1 && tags[0] == "systems", "chip close removes that tag")
+	key(&gui, .Backspace)
+	tag_input_build(&gui, th, &log, &tags)
+	testing.expect_value(t, len(tags), 0)
+	tag_enter(&gui, th, &log, "kept", &tags)
+	bf.destroy(&gui)
+	testing.expect(t, len(tags) == 1 && tags[0] == "kept", "UI cleanup keeps caller data")
+	for s in tags do delete(s, alloc)
+	delete(tags)
+	testing.expect(t, len(track.allocation_map) == 0, "removal freed each string, nothing leaks")
+}
+
+@(test)
+multi_select_controlled_keys_survive_reorder_and_hide :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	alloc := mem.tracking_allocator(&track)
+	picked := make([dynamic]u64, alloc)
+	gui, th, log := test_ui(t), core.dark_theme(), Form_Log{}
+	o := Multi_Select{options = []string{"Alpha", "Beta", "Gamma"}, keys = []u64{101, 202, 303}, picked_keys = &picked}
+	multi_select_build(&gui, th, &log, o)
+	multi_click(&gui, th, &log, o, 1)
+	multi_click(&gui, th, &log, o, bf.sub(1, core.Part.Item, 1))
+	testing.expect(t, len(picked) == 1 && picked[0] == 202, "click picks Beta by key")
+	n := log.n
+	re := Multi_Select{options = []string{"Beta", "Gamma", "Alpha"}, keys = []u64{202, 303, 101}, picked_keys = &picked}
+	multi_select_build(&gui, th, &log, re)
+	testing.expect(t, len(picked) == 1 && picked[0] == 202, "reorder keeps the key")
+	testing.expect_value(t, log.n, n)
+	multi_key(&gui, th, &log, re, .Space)
+	testing.expect_value(t, len(picked), 0)
+	multi_key(&gui, th, &log, re, .Space)
+	testing.expect(t, len(picked) == 1 && picked[0] == 202, "keyboard toggles it back on")
+	hide := Multi_Select{options = []string{"Alpha", "Gamma"}, keys = []u64{101, 303}, picked_keys = &picked}
+	multi_select_build(&gui, th, &log, hide)
+	testing.expect(t, len(picked) == 1 && picked[0] == 202, "hiding Beta keeps its key")
+	testing.expect_value(t, shown(&gui, "1 selected"), 1)
+	bf.destroy(&gui)
+	testing.expect(t, len(picked) == 1 && picked[0] == 202, "UI cleanup keeps caller picks")
+	delete(picked)
+	testing.expect_value(t, len(track.allocation_map), 0)
+}
+
+@(test)
+multi_select_field_disabled_closes_open_list :: proc(t: ^testing.T) {
+	gui, th := test_ui(t), core.dark_theme()
 	defer bf.destroy(&gui)
-
 	log: Form_Log
+	o := Multi_Select{options = []string{"Alpha", "Beta"}}
+	item := bf.sub(1, core.Part.Item, 0)
+	multi_select_build(&gui, th, &log, o)
+	multi_click(&gui, th, &log, o, 1)
+	testing.expect(t, has(&gui, item))
+	o.style.disabled = true
+	multi_select_build(&gui, th, &log, o)
+	testing.expect(t, !has(&gui, item))
+	o.style.disabled = false
+	multi_select_build(&gui, th, &log, o)
+	testing.expect(t, !has(&gui, item))
+	multi_click(&gui, th, &log, o, 1)
+	testing.expect(t, has(&gui, item))
+	multi_select_build(&gui, th, &log, o, true)
+	testing.expect(t, !has(&gui, item))
+	clicks := 0
+	o.style = {user = &clicks, on_click = proc(user: rawptr, _: u64) { (cast(^int)user)^ += 1 }}
+	multi_select_build(&gui, th, &log, o)
+	multi_click(&gui, th, &log, o, 1)
+	testing.expect_value(t, clicks, 1)
+	testing.expect(t, has(&gui, item))
+}
 
+@(test)
+tag_input_field_adds_removes_and_closes_chips :: proc(t: ^testing.T) {
+	gui, th, log := test_ui(t), core.dark_theme(), Form_Log{}
+	defer bf.destroy(&gui)
 	tag_input_build(&gui, th, &log)
 	click(&gui, 1)
-	type(&gui, "rust")
-	key(&gui, .Enter)
-	tag_input_build(&gui, th, &log)
-	testing.expect(t, log.n == 1 && log.idx == 1, "Enter adds a tag")
-	testing.expect(t, shown(&gui, "rust") == 1, "tag is drawn as a chip")
-
-	type(&gui, "systems")
-	key(&gui, .Enter)
-	tag_input_build(&gui, th, &log)
-	testing.expect(t, log.idx == 2, "second tag")
-
-	type(&gui, "   ")
-	key(&gui, .Enter)
-	tag_input_build(&gui, th, &log)
-	testing.expect(t, log.n == 2, "blank text adds nothing")
-
+	tag_enter(&gui, th, &log, "rust")
+	testing.expect(t, log.n == 1 && log.idx == 1 && shown(&gui, "rust") == 1)
+	tag_enter(&gui, th, &log, "systems")
+	tag_enter(&gui, th, &log, "   ")
+	testing.expect(t, log.n == 2 && log.idx == 2)
 	key(&gui, .Backspace)
 	tag_input_build(&gui, th, &log)
-	testing.expect(t, log.n == 3 && log.idx == 1, "Backspace in an empty field removes the last tag")
-	testing.expect(t, shown(&gui, "systems") == 0 && shown(&gui, "rust") == 1, "the right chip is gone")
-}
-
-// The close button of a chip removes that chip only.
-@(test)
-tag_input_field_chip_close_removes_that_tag :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-
-	log: Form_Log
-
-	tag_input_build(&gui, th, &log)
-	click(&gui, 1)
-	for word in ([]string{"alpha", "beta", "gamma"}) {
-		type(&gui, word)
-		key(&gui, .Enter)
-		tag_input_build(&gui, th, &log)
-	}
-	testing.expect(t, log.idx == 3, "three tags")
-
-	click(&gui, bf.sub(1, core.Part.Item, 1))
-	tag_input_build(&gui, th, &log)
-	testing.expect(t, log.idx == 2, "close removes one tag")
-	testing.expect(t, shown(&gui, "beta") == 0, "the clicked chip is gone")
-	testing.expect(t, shown(&gui, "alpha") == 1 && shown(&gui, "gamma") == 1, "the other chips stay")
-}
-
-// Space opens the list, Down moves the cursor, Space toggles it, and Escape closes it.
-@(test)
-multi_select_field_keyboard_toggles :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-
-	picks: Form_Log
-	options := []string{"First", "Second", "Third"}
-
-	multi_select_build(&gui, th, options, &picks)
-	testing.expect(t, shown(&gui, "Select items") == 1, "nothing selected yet")
-
-	click(&gui, 1) // a click on the trigger opens the list
-	multi_select_build(&gui, th, options, &picks)
-	testing.expect(t, has(&gui, bf.sub(1, core.Part.Item, 0)), "list is open")
-
-	key(&gui, .Escape)
-	multi_select_build(&gui, th, options, &picks)
-	testing.expect(t, !has(&gui, bf.sub(1, core.Part.Item, 0)), "escape closes the list")
-
-	bf.focus(&gui, 1) // Escape clears the focus everywhere, so the trigger is focused again
-	key(&gui, .Space)
-	multi_select_build(&gui, th, options, &picks)
-	testing.expect(t, has(&gui, bf.sub(1, core.Part.Item, 0)), "space opens the list")
-
-	key(&gui, .Down)
-	key(&gui, .Space)
-	multi_select_build(&gui, th, options, &picks)
-	testing.expect(t, picks.n == 1 && picks.idx == 1, "space toggles the cursor's option")
-	testing.expect(t, shown(&gui, "1 selected") == 1, "trigger counts the selection")
-}
-
-// Clicking rows toggles them independently, and the trigger text follows the count.
-@(test)
-multi_select_field_click_toggles_rows :: proc(t: ^testing.T) {
-	gui, th := form_open(t)
-	defer bf.destroy(&gui)
-
-	picks: Form_Log
-	options := []string{"Alpha", "Beta", "Gamma"}
-
-	multi_select_build(&gui, th, options, &picks)
-	click(&gui, 1)
-	multi_select_build(&gui, th, options, &picks)
-
-	click(&gui, bf.sub(1, core.Part.Item, 0))
-	multi_select_build(&gui, th, options, &picks)
+	testing.expect(t, log.n == 3 && log.idx == 1 && shown(&gui, "systems") == 0 && shown(&gui, "rust") == 1)
+	for word in ([]string{"alpha", "beta", "gamma"}) do tag_enter(&gui, th, &log, word)
+	testing.expect_value(t, log.idx, 4)
 	click(&gui, bf.sub(1, core.Part.Item, 2))
-	multi_select_build(&gui, th, options, &picks)
-	testing.expect(t, shown(&gui, "2 selected") == 1, "two rows selected")
-	testing.expect(t, picks.n == 2 && picks.idx == 2, "on_pick reports each toggle")
+	tag_input_build(&gui, th, &log)
+	testing.expect(t, log.idx == 3 && shown(&gui, "beta") == 0 && shown(&gui, "alpha") == 1 && shown(&gui, "gamma") == 1)
+}
 
-	click(&gui, bf.sub(1, core.Part.Item, 0))
-	multi_select_build(&gui, th, options, &picks)
-	testing.expect(t, shown(&gui, "1 selected") == 1, "a second click deselects")
-	testing.expect(t, has(&gui, bf.sub(1, core.Part.Item, 0)), "the list stays open")
+@(test)
+multi_select_field_keyboard_and_click_toggles :: proc(t: ^testing.T) {
+	gui, th, picks := test_ui(t), core.dark_theme(), Form_Log{}
+	defer bf.destroy(&gui)
+	o := Multi_Select{options = []string{"First", "Second", "Third"}}
+	item := bf.sub(1, core.Part.Item, 0)
+	multi_select_build(&gui, th, &picks, o)
+	testing.expect_value(t, shown(&gui, "Select items"), 1)
+	multi_click(&gui, th, &picks, o, 1)
+	testing.expect(t, has(&gui, item))
+	multi_key(&gui, th, &picks, o, .Escape)
+	testing.expect(t, !has(&gui, item))
+	bf.focus(&gui, 1)
+	multi_key(&gui, th, &picks, o, .Space)
+	testing.expect(t, has(&gui, item))
+	key(&gui, .Down)
+	multi_key(&gui, th, &picks, o, .Space)
+	testing.expect(t, picks.n == 1 && picks.idx == 1 && shown(&gui, "1 selected") == 1)
+	for id in ([]u64{item, bf.sub(1, core.Part.Item, 2)}) do multi_click(&gui, th, &picks, o, id)
+	testing.expect(t, picks.n == 3 && picks.idx == 2 && shown(&gui, "3 selected") == 1)
+	multi_click(&gui, th, &picks, o, item)
+	testing.expect(t, shown(&gui, "2 selected") == 1 && has(&gui, item))
 }

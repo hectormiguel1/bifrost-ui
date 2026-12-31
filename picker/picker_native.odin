@@ -2,6 +2,8 @@
 
 package picker
 
+import "../core"
+
 import "base:runtime"
 import "core:os"
 import "core:slice"
@@ -161,7 +163,7 @@ regular_file :: proc(path: string) -> bool {
 		return token, true
 	}
 	slice.sort_by(job.result.entries, proc(a, b: Entry) -> bool {
-		return a.is_dir if a.is_dir != b.is_dir else name_compare_fold(a.name, b.name) < 0
+		return a.is_dir if a.is_dir != b.is_dir else core.fold_compare(a.name, b.name) < 0
 	})
 	return token, true
 }

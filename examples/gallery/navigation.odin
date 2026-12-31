@@ -234,7 +234,7 @@ navigation_tab_overview :: proc(grid: bf.Element, th: ui.Theme, d: ^Navigation) 
 	box := section(left, th, "History & breadcrumbs")
 	bar_row := ui.row(box, th, {justify = .Space_Between})
 	ui.navigation_bar(bar_row, th, NAV_ID_BAR, {stack = &d.stack})
-	ui.tonal_button(bar_row, th, NAV_ID_PUSH, "Push scene", {on_click = nav_push_scene, user = d})
+	ui.button(bar_row, th, NAV_ID_PUSH, "Push scene", .Tonal, {on_click = nav_push_scene, user = d})
 	current := ui.navigation_stack_current(&d.stack)
 	entry_label := bf.frame_string(box.ui, fmt.tprintf("Scene %d", current.id))
 	meta_row := ui.row(box, th, {justify = .Space_Between})
@@ -304,7 +304,7 @@ navigation_tab_overview :: proc(grid: bf.Element, th: ui.Theme, d: ^Navigation) 
 	for spec in tones {
 		ctx := bf.frame_new(notif.ui, Notice_Add_Ctx)
 		ctx^ = {d, spec.tone, spec.msg}
-		ui.outlined_button(add_row, th, spec.id, spec.label, {on_click = nav_add_notice, user = ctx, grow = 1})
+		ui.button(add_row, th, spec.id, spec.label, .Outlined, {on_click = nav_add_notice, user = ctx, grow = 1})
 	}
 	nc_wrap := bf.div(notif, {
 		align        = .Stretch,
@@ -336,7 +336,7 @@ navigation_tab_layout :: proc(grid: bf.Element, th: ui.Theme, d: ^Navigation) {
 	leading, actions := ui.app_bar(sc.top, th, "Northstar", "Intro Scene")
 	ui.tab_bar(leading, th, NAV_ID_APP_TABS, NAV_APP_TABS[:], &d.app_tab)
 	ui.icon_button(actions, th, NAV_ID_APP_SEARCH, .Search)
-	ui.outlined_button(actions, th, NAV_ID_APP_SHARE, "Share")
+	ui.button(actions, th, NAV_ID_APP_SHARE, "Share", .Outlined)
 
 	ui.nav_rail(sc.left, th, NAV_ID_RAIL, NAV_RAIL_LABELS[:], &d.rail, {width = 136})
 
@@ -414,7 +414,7 @@ navigation_tab_paging :: proc(grid: bf.Element, th: ui.Theme, d: ^Navigation) {
 	ui.status_banner(prev, th, .Info, "Section tabs, pager, and tab_view each maintain independent state.")
 	summary := bf.frame_string(prev.ui, fmt.tprintf("%s · Page %d of 12 · %s", NAV_SECTION_TABS[sec_idx], d.pager + 1, NAV_VIEW_TABS[clamp(d.view, 0, len(NAV_VIEW_TABS) - 1)]))
 	eact := ui.empty_state(prev, th, NAV_SECTION_TABS[sec_idx], summary)
-	ui.outlined_button(eact, th, NAV_ID_PAGE_RESET, "Reset paging", {on_click = nav_reset_paging, user = d})
+	ui.button(eact, th, NAV_ID_PAGE_RESET, "Reset paging", .Outlined, {on_click = nav_reset_paging, user = d})
 }
 
 @(private = "file")
@@ -458,8 +458,8 @@ navigation_tab_studio :: proc(grid: bf.Element, th: ui.Theme, d: ^Navigation) {
 	bf.label(top_bar, "Studio viewport", {bold = true})
 	ui.pill(top_bar, th, "ui.glass + ui.panel", .Info)
 	ui.spacer(top_bar)
-	ui.outlined_button(top_bar, th, NAV_ID_STUDIO_FIT, "Fit view")
-	ui.filled_button(top_bar, th, NAV_ID_STUDIO_RENDER, "Render")
+	ui.button(top_bar, th, NAV_ID_STUDIO_FIT, "Fit view", .Outlined)
+	ui.button(top_bar, th, NAV_ID_STUDIO_RENDER, "Render", .Filled)
 
 	if lbody, _, open := ui.panel(st.left, th, NAV_ID_PANEL_LAYERS, "Scene layers", {badge = "4", tone = .Accent, collapsible = true, collapsed = &d.panel_collapsed, style = {width = 224}}); open {
 		for layer in NAV_LAYERS {

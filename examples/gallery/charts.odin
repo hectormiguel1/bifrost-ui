@@ -129,7 +129,7 @@ charts_page :: proc(parent: bf.Element, th: ui.Theme, d: ^Charts) {
 		ui.Node_Editor{nodes = d.nodes[:], edges = &d.edges, style = {height = 180}},
 	)
 	foot := ui.row(nodes, th)
-	ui.flat_button(foot, th, CHARTS_RESET, "Reset", {on_click = charts_reset_click, user = d})
+	ui.button(foot, th, CHARTS_RESET, "Reset", .Flat, {on_click = charts_reset_click, user = d})
 	bf.label(foot, "Drag nodes, Ctrl-click to link", {fg = th.colors.muted, font_size = th.font.caption})
 }
 

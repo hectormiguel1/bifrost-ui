@@ -2,7 +2,7 @@ package forms
 
 import bf "bifrost:."
 import "bifrost:edit"
-import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "../controls"
 import "../core"
@@ -234,12 +234,6 @@ Multi_Select :: struct {
 	controlled: bool, // keys and picked select by key
 }
 
-// True when the row's key is in the caller selection.
-@(private) multi_select_has_key :: proc(picked: ^[dynamic]u64, key: u64) -> bool {
-	for k in picked^ do if k == key do return true
-	return false
-}
-
 multi_select_field :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Multi_Select{}) -> bf.Element {
 	ui := parent.ui
 	state, created := bf.keep(ui, id, Multi_Select_State, proc(s: rawptr) {
@@ -257,12 +251,7 @@ multi_select_field :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Mul
 	if controlled {
 		count = len(o.picked_keys^)
 		if state.keyed && state.open {
-			for k, i in o.keys {
-				if k == state.cursor_key {
-					state.cursor = i
-					break
-				}
-			}
+			if at, found := slice.linear_search(o.keys, state.cursor_key); found do state.cursor = at
 		}
 	} else {
 		resize(&state.selected, len(o.options))
@@ -287,7 +276,7 @@ multi_select_field :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Mul
 	if ui.items[trigger.index].style.disabled do state.open = false
 
 	text := "Select items"
-	if count > 0 do text = fmt.aprintf("%d selected", count, allocator = bf.frame_allocator(ui))
+	if count > 0 do text = core.fstr(ui, "%d selected", count)
 	bf.label(trigger, text, {fg = c.text})
 
 	if state.open && len(o.options) > 0 {
@@ -305,7 +294,7 @@ multi_select_field :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Mul
 				bg = c.hover if i == state.cursor else bf.Color{},
 				on_click = multi_select_row_click, user = row_ctx,
 			})
-			picked := multi_select_has_key(ctx.picked, ctx.keys[i]) if ctx.controlled else state.selected[i]
+			picked := slice.contains(ctx.picked[:], ctx.keys[i]) if ctx.controlled else state.selected[i]
 			check := bf.div(row, {
 				width = 16, height = 16, radius = th.radii.small, border_width = 1,
 				border = c.accent if picked else c.outline,
@@ -363,15 +352,11 @@ multi_select_field :: proc(parent: bf.Element, th: core.Theme, id: u64, o := Mul
 		if i < 0 || i >= len(ctx.keys) do return
 		key := ctx.keys[i]
 		ctx.state.cursor_key = key
-		found := false
-		for k, j in ctx.picked^ {
-			if k == key {
-				ordered_remove(ctx.picked, j)
-				found = true
-				break
-			}
+		if at, found := slice.linear_search(ctx.picked[:], key); found {
+			ordered_remove(ctx.picked, at)
+		} else {
+			append(ctx.picked, key)
 		}
-		if !found do append(ctx.picked, key)
 	} else {
 		if i < 0 || i >= len(ctx.state.selected) do return
 		ctx.state.selected[i] = !ctx.state.selected[i]

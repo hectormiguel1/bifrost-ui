@@ -127,22 +127,6 @@ button_from :: proc(
 	return el
 }
 
-flat_button :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, style := bf.Style{}) -> bf.Element {
-	return button(parent, th, id, text, .Flat, style)
-}
-
-filled_button :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, style := bf.Style{}) -> bf.Element {
-	return button(parent, th, id, text, .Filled, style)
-}
-
-tonal_button :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, style := bf.Style{}) -> bf.Element {
-	return button(parent, th, id, text, .Tonal, style)
-}
-
-outlined_button :: proc(parent: bf.Element, th: core.Theme, id: u64, text: string, style := bf.Style{}) -> bf.Element {
-	return button(parent, th, id, text, .Outlined, style)
-}
-
 // A square button holding one icon.
 icon_button :: proc(
 	parent: bf.Element, th: core.Theme, id: u64, kind: Icon,

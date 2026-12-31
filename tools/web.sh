@@ -50,6 +50,7 @@ done
 mkdir -p docs
 echo "==> build examples/gallery (js_wasm32)"
 "$ODIN" build examples/gallery "${flags[@]}" \
+	-source-code-locations:filename \
 	-o:speed \
 	-extra-linker-flags:"-z stack-size=8388608" \
 	-out:build/gallery.wasm

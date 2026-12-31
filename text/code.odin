@@ -34,12 +34,17 @@ code_view :: proc(parent: bf.Element, th: core.Theme, id: u64, lines: []string, 
 		id = id, theme_key = core.row_theme_key(th), lines = lines, th = th,
 		first = first, marked = o.marked, alloc = bf.frame_allocator(ui),
 	}
-	digits := 1
-	for n := first + len(lines); n >= 10; n /= 10 do digits += 1
 	s := core.style_merge({bg = c.inset, fg = c.text, font_size = th.font.body}, o.style)
 	cw, _ := bft.measure(&ui.font, "0", s.font_size, mono = true)
-	x.gutter = f32(digits + 2) * cw
+	x.gutter = gutter_width(first + len(lines), 2, cw)
 	return core.view_list(parent, id, v, len(lines), core.row_height(th) - 6, o.height, code_row, x, s)
+}
+
+// Width of a right aligned number column that holds values up to largest, plus pad characters.
+@(private) gutter_width :: proc(largest, pad: int, cw: f32) -> f32 {
+	digits := 1
+	for n := largest; n >= 10; n /= 10 do digits += 1
+	return f32(digits + pad) * cw
 }
 
 @(private) code_row :: proc(row: bf.Element, index: int, user: rawptr) {
