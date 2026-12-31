@@ -15,7 +15,6 @@ struct VertexIn {
     @location(3) border: vec4f,
     @location(4) shape: vec2f,
     @location(5) uv: vec4f,
-    @location(6) image: u32,
     @builtin(vertex_index) vertex: u32,
 };
 
@@ -29,7 +28,6 @@ struct VertexOut {
     @location(5) @interpolate(flat) style: vec2f,
     @location(6) texcoord: vec2f,
     @location(7) @interpolate(flat) glyph: u32,
-    @location(8) @interpolate(flat) image: u32,
 };
 
 @vertex fn vs_main(input: VertexIn) -> VertexOut {
@@ -46,7 +44,6 @@ struct VertexOut {
     out.style = input.shape;
     out.texcoord = mix(input.uv.xy, input.uv.zw, unit);
     out.glyph = select(0u, 1u, any(input.uv != vec4f(0.0)));
-    out.image = input.image;
     return out;
 }
 
@@ -58,16 +55,22 @@ fn premultiply(color: vec4f) -> vec4f {
     return vec4f(rgb * color.a, color.a);
 }
 
-@fragment fn fs_main(input: VertexOut) -> @location(0) vec4f {
+fn box_coverage(input: VertexOut) -> vec2f {
     let half_size = input.rect.zw * 0.5;
     let radius = clamp(input.style.x, 0.0, min(half_size.x, half_size.y));
     let d = abs(input.point - input.rect.xy - half_size) - half_size + radius;
     let dist = length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - radius;
     let aa = max(fwidth(dist), 0.0001);
     if (any(input.point < input.mask.xy) || any(input.point >= input.mask.xy + input.mask.zw)) { discard; }
-    var outer = clamp(0.5 - dist / aa, 0.0, 1.0);
-    var inner = clamp(0.5 - (dist + max(0.0, input.style.y)) / aa, 0.0, 1.0);
-    if (radius == 0.0 && input.style.y <= 0.0) { outer = 1.0; inner = 1.0; }
+    if (radius == 0.0 && input.style.y <= 0.0) { return vec2f(1.0); }
+    return vec2f(
+        clamp(0.5 - dist / aa, 0.0, 1.0),
+        clamp(0.5 - (dist + max(0.0, input.style.y)) / aa, 0.0, 1.0),
+    );
+}
+
+@fragment fn fs_main(input: VertexOut) -> @location(0) vec4f {
+    let cov = box_coverage(input);
     var base = input.fill;
     if (input.glyph != 0u) {
         let ink = textureSampleLevel(source_texture, source_sampler, input.texcoord, 0.0).r;
@@ -79,15 +82,10 @@ fn premultiply(color: vec4f) -> vec4f {
         }
         base.a *= coverage;
     }
-    return premultiply(base) * inner + premultiply(input.edge) * (outer - inner);
+    return premultiply(base) * cov.y + premultiply(input.edge) * (cov.x - cov.y);
 }
 
 @fragment fn fs_image(input: VertexOut) -> @location(0) vec4f {
-    let half_size = input.rect.zw * 0.5;
-    let radius = clamp(input.style.x, 0.0, min(half_size.x, half_size.y));
-    let d = abs(input.point - input.rect.xy - half_size) - half_size + radius;
-    let dist = length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - radius;
-    let aa = max(fwidth(dist), 0.0001);
     // Derivatives must execute before discard; guard zero point delta.
     let dpx = vec2f(dpdx(input.point.x), dpdy(input.point.y));
     let dtc = vec2f(dpdx(input.texcoord.x), dpdy(input.texcoord.y));
@@ -95,10 +93,7 @@ fn premultiply(color: vec4f) -> vec4f {
         select(0.0, dtc.x / dpx.x, dpx.x != 0.0),
         select(0.0, dtc.y / dpx.y, dpx.y != 0.0),
     );
-    if (any(input.point < input.mask.xy) || any(input.point >= input.mask.xy + input.mask.zw)) { discard; }
-    var outer = clamp(0.5 - dist / aa, 0.0, 1.0);
-    var inner = clamp(0.5 - (dist + max(0.0, input.style.y)) / aa, 0.0, 1.0);
-    if (radius == 0.0 && input.style.y <= 0.0) { outer = 1.0; inner = 1.0; }
+    let cov = box_coverage(input);
     var sample_color: vec4f;
     if (input.style.y < 0.0) {
         let half_texel = 0.5 / vec2f(textureDimensions(source_texture, 0));
@@ -126,7 +121,7 @@ fn premultiply(color: vec4f) -> vec4f {
         sample_color = textureSampleLevel(source_texture, source_sampler, input.texcoord, 0.0);
     }
     let base = input.fill * sample_color;
-    return premultiply(base) * inner + premultiply(input.edge) * (outer - inner);
+    return premultiply(base) * cov.y + premultiply(input.edge) * (cov.x - cov.y);
 }
 `;
 
@@ -152,7 +147,6 @@ export async function createRenderer(device, format) {
                 { shaderLocation: 3, offset: 48, format: "float32x4" },
                 { shaderLocation: 4, offset: 64, format: "float32x2" },
                 { shaderLocation: 5, offset: 72, format: "float32x4" },
-                { shaderLocation: 6, offset: IMAGE_OFFSET, format: "uint32" },
             ],
         }],
     };
