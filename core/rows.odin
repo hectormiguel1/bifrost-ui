@@ -1,6 +1,6 @@
 package core
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:hash"
 import "core:mem"
 import "core:time"

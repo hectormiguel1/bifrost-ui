@@ -1,7 +1,7 @@
 package gallery
 
 import "base:runtime"
-import bf "bifrost:."
+import bf "shared:bifrost"
 import ui "../.."
 import picker "../../picker"
 import "core:fmt"

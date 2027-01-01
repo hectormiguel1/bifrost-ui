@@ -1,11 +1,11 @@
 #+build !js
 package ui_text
 
-import bf "bifrost:."
-import "bifrost:edit"
-import "bifrost:input"
-import "bifrost:scene"
-import bft "bifrost:text"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import "shared:bifrost/input"
+import "shared:bifrost/scene"
+import bft "shared:bifrost/text"
 import "core:strings"
 import "core:testing"
 import "../core"

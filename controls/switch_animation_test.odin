@@ -1,8 +1,8 @@
 #+build !js
 package controls
 
-import bf "bifrost:."
-import "bifrost:scene"
+import bf "shared:bifrost"
+import "shared:bifrost/scene"
 import "core:testing"
 import "core:time"
 import "../core"

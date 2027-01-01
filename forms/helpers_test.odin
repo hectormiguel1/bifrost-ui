@@ -1,7 +1,7 @@
 #+build !js
 package forms
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../overlays"
 import "../testutil"
 

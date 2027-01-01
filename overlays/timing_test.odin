@@ -1,7 +1,7 @@
 #+build !js
 package overlays
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:testing"
 import "core:time"
 import "../core"

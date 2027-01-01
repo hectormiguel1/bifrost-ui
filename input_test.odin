@@ -1,8 +1,8 @@
 #+build !js
 package ui
-import bf "bifrost:."
-import "bifrost:edit"
-import "bifrost:input"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import "shared:bifrost/input"
 import "core:math"
 import "core:testing"
 import "controls"

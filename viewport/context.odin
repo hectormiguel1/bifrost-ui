@@ -1,6 +1,6 @@
 package viewport
 
-import "bifrost:present"
+import "shared:bifrost/present"
 import "core:log"
 import "core:math/bits"
 import "core:time"

@@ -2,7 +2,7 @@
 package viewport
 
 import "core:math"
-import "bifrost:input"
+import "shared:bifrost/input"
 
 ORBIT_RATE :: 0.01 // radians per dragged pixel
 KEY_ORBIT :: 0.05 // radians per arrow key press

@@ -15,9 +15,9 @@ This window starts with an empty scene. The image fills the window, so multiply 
 ```odin
 package main
 
-import bf "bifrost:."
-import "bifrost:desktop"
-import "bifrost_ui:viewport"
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import "shared:bifrost-ui/viewport"
 
 view :: proc(root: bf.Element, model: rawptr) {
 	stage := cast(^viewport.Stage)model

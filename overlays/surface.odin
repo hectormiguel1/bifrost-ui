@@ -1,7 +1,7 @@
 package overlays
 
-import bf "bifrost:."
-import bft "bifrost:text"
+import bf "shared:bifrost"
+import bft "shared:bifrost/text"
 import "core:math"
 import "../controls"
 import "../core"

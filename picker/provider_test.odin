@@ -3,8 +3,8 @@ package picker
 
 import "core:strings"
 import "core:testing"
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import "../testutil"
 
 policy_copy_buf :: proc(buf: []u8, text: string) -> string {

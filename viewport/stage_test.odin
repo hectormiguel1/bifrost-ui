@@ -8,9 +8,9 @@ import "core:testing"
 @(require) import "core:sync"
 @(require) import "core:time"
 @(require) import vk "vendor:vulkan"
-@(require) import "bifrost:."
-import "bifrost:host"
-@(require) import "bifrost:desktop"
+@(require) import "shared:bifrost"
+import "shared:bifrost/host"
+@(require) import "shared:bifrost/desktop"
 
 STAGE_PIXELS :: 64 * 48 * 4
 STAGE_LIVE_WINDOW :: desktop.Options{title = "viewport live", width = 240, height = 160, hidden = true}

@@ -1,6 +1,6 @@
 package ui_animation
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../controls"
 import "../core"
 

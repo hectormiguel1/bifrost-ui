@@ -2,14 +2,14 @@
 package asset_workflow
 
 import "../../core"
-import bf "bifrost:."
-import "bifrost:edit"
-import "bifrost:input"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import "shared:bifrost/input"
 import "core:sync"
 import "core:testing"
 import "core:thread"
 import ui "../.."
-import w "weave:."
+import w "shared:weave"
 
 click_id :: proc(gui: ^bf.UI, id: u64) {
 	idx, ok := gui.indices[id]

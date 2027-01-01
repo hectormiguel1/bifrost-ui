@@ -1,6 +1,6 @@
 package gallery
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import ui "../.."
 import controls "../../controls"
 import "core:strings"

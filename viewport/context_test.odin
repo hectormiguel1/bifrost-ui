@@ -5,7 +5,7 @@ package viewport
 @(require) import "core:sync"
 @(require) import "core:thread"
 @(require) import "core:testing"
-@(require) import "bifrost:host"
+@(require) import "shared:bifrost/host"
 @(require) import "core:log"
 @(require) import "core:strings"
 @(require) import vk "vendor:vulkan"

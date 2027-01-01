@@ -2,7 +2,7 @@ package viewport
 
 import "core:testing"
 import vk "vendor:vulkan"
-import "bifrost:desktop"
+import "shared:bifrost/desktop"
 
 // Headless host binding: a zero Render never reaches Vulkan. render_set_image only
 // validates the index and the descriptor, then stores it, so fake nonzero handles stay safe.

@@ -1,11 +1,11 @@
 // Renders three widget galleries to 1440x900 PNG files with the offscreen Vulkan path.
 package showcase
 
-import bf "bifrost:."
-import "bifrost:edit"
-import "bifrost:gpu"
-import sc "bifrost:scene"
-import "bifrost:tests/offscreen"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import "shared:bifrost/gpu"
+import sc "shared:bifrost/scene"
+import "shared:bifrost/tests/offscreen"
 import ui "../.."
 import "core:fmt"
 import "core:image"

@@ -1,9 +1,9 @@
 #+build !js
 package forms
 
-import bf "bifrost:."
-import "bifrost:edit"
-import "bifrost:input"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import "shared:bifrost/input"
 import "core:mem"
 import "core:strings"
 import "core:testing"
