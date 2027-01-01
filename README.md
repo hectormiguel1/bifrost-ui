@@ -4,7 +4,7 @@ Bifröst UI is a set of Odin controls for [Bifröst](https://github.com/hectormi
 
 [Quick start](#quick-start) · [Widgets](#widgets) · [Editor views](#reusable-editor-views) · [Caching](#what-gets-cached) · [Text and input](#text-and-input) · [Animation](#animation-and-timers) · [File picker](picker/README.md) · [3D viewport](viewport/README.md) · [Changelog](CHANGELOG.md)
 
-**[Try the interactive gallery in your browser](https://hectormiguel1.github.io/bifrost-ui/)** · [Gallery source](examples/gallery/) · [Bifröst engine playground](https://hectormiguel1.github.io/bifrost/)
+**[Try the interactive gallery in your browser](https://hectormiguel1.github.io/bifrost-ui/)** · [Docs](https://hectormiguel1.github.io/bifrost-ui/docs.html) · [Architecture](https://hectormiguel1.github.io/bifrost-ui/architecture.html) · [Usage](https://hectormiguel1.github.io/bifrost-ui/usage.html) · [API](https://hectormiguel1.github.io/bifrost-ui/api.html) · [Wiki](https://hectormiguel1.github.io/bifrost-ui/wiki.html) · [Gallery source](examples/gallery/) · [Bifröst engine playground](https://hectormiguel1.github.io/bifrost/)
 
 [![A project tree and a tree table sharing the same selection in the Bifröst UI gallery.](docs/trees.png)](https://hectormiguel1.github.io/bifrost-ui/)
 

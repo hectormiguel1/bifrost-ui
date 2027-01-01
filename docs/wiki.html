@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Bifrost UI engineering wiki and maintainer handbook: widget changes, boundary gate, caching, benchmarks, testing matrix, gallery pipeline, releases and gotchas.">
+<title>Engineering wiki - Bifrost UI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect x='1' y='2' width='24' height='3.4' rx='1.7' fill='%23f26d6d'/%3E%3Crect x='1' y='6.6' width='24' height='3.4' rx='1.7' fill='%23f5a524'/%3E%3Crect x='1' y='11' width='24' height='3.4' rx='1.7' fill='%234ade80'/%3E%3Crect x='1' y='15.4' width='24' height='3.4' rx='1.7' fill='%2360a5fa'/%3E%3Crect x='1' y='19.8' width='24' height='3.4' rx='1.7' fill='%23a78bfa'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+<header class="topbar">
+<button class="nav-toggle" id="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+<a class="brand" href="docs.html">
+<svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true">
+<rect x="1" y="2" width="24" height="3.4" rx="1.7" fill="#f26d6d"/>
+<rect x="1" y="6.6" width="24" height="3.4" rx="1.7" fill="#f5a524"/>
+<rect x="1" y="11" width="24" height="3.4" rx="1.7" fill="#4ade80"/>
+<rect x="1" y="15.4" width="24" height="3.4" rx="1.7" fill="#60a5fa"/>
+<rect x="1" y="19.8" width="24" height="3.4" rx="1.7" fill="#a78bfa"/>
+</svg>
+<b>Bifröst UI</b><span>Docs</span>
+</a>
+<nav class="topnav" aria-label="Primary">
+<a href="index.html">Gallery</a>
+<a href="docs.html">Docs</a>
+<a href="architecture.html">Architecture</a>
+<a href="usage.html">Usage</a>
+<a href="api.html">API</a>
+<a href="wiki.html" aria-current="page">Wiki</a>
+</nav>
+<span class="spacer"></span>
+<div class="topbar-actions">
+<a class="pill-link" href="https://hectormiguel1.github.io/bifrost/" target="_blank" rel="noopener">Engine ↗</a>
+<a class="pill-link" href="https://github.com/hectormiguel1/bifrost-ui/tree/next" target="_blank" rel="noopener">GitHub</a>
+<button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle color theme">Light</button>
+</div>
+</header>
+<div class="layout">
+<aside class="sidebar" id="sidebar" aria-label="Documentation navigation">
+<nav aria-label="Site pages">
+<h4>Site</h4>
+<ul>
+<li><a href="index.html">Gallery</a></li>
+<li><a href="docs.html">Docs</a></li>
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="usage.html">Usage</a></li>
+<li><a href="api.html">API</a></li>
+<li><a href="wiki.html" aria-current="page">Wiki</a></li>
+</ul>
+</nav>
+<nav aria-label="Wiki sections">
+<h4>Wiki</h4>
+<ul>
+<li><a href="#adding-widgets">Adding a widget</a></li>
+<li><a href="#boundary-gate">Boundary gate</a></li>
+<li><a href="#caching-benchmarks">Caching and benchmarks</a></li>
+<li><a href="#testing-matrix">Testing matrix</a></li>
+<li><a href="#gallery-pipeline">Gallery pipeline</a></li>
+<li><a href="#releases">Releases</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+</ul>
+</nav>
+</aside>
+<main class="content" id="main">
+<article class="prose">
+<header class="hero">
+<h1>Engineering wiki</h1>
+<p class="lead">Maintainer notes for Bifröst UI: contributor workflows, verification gates, browser gallery assets, releases and past bugs. Every command and path here comes from repository scripts and docs. Use <code>odin-version.txt</code> for the pinned Odin SDK and run <code>git submodule update --init --recursive</code> in a fresh checkout.</p>
+</header>
+
+<section>
+<h2 id="adding-widgets">Adding or modifying a widget</h2>
+<p>Widget code lives in a family package. Pick the owning family from the package DAG before writing code. The root <code>ui</code> package is a facade over the families, so a family must never import the root <code>.</code> package. That import creates a cycle. A family may import a lower-level package directly.</p>
+<ol>
+<li>Put the implementation and its <code>*_test.odin</code> input tests in the same family directory. Tests that need several families belong at the repository root.</li>
+<li>Export public control names and option structs in <code>aliases.odin</code>. Existing applications reach them through <code>ui</code>. Run <code>python3 -B tools/check-boundaries.py</code> so rule 5 checks that every root facade alias targets an imported package and a symbol declared in that package, with one name per symbol.</li>
+<li>If the widget caches content with <code>bf.mount</code>, add a cache-invalidation test. Change the source data after a cache hit and assert that the next frame reflects the change. A builder that reads frame memory or kept state also needs a test for the next visit.</li>
+<li>Regenerate the API data after changing public names: <code>python3 -B tools/gen-api-docs.py --write</code> updates <code>docs/site/api-data.js</code>. <code>python3 -B tools/gen-api-docs.py --check</code> fails when the file is stale.</li>
+<li>If the change touches <code>examples/gallery</code>, check both targets. Desktop: <code>odin build examples/gallery -collection:shared=vendor -out:build/widget-gallery</code>. Browser: <code>tools/web.sh check</code>, then <code>tools/web.sh build</code> and <code>node tools/test-web.mjs</code> when a shared view changed. Open the affected pages in a browser as well.</li>
+</ol>
+<p>Public API changes are easiest to review with an issue first, per <code>CONTRIBUTING.md</code>. For a bug fix, add a test that fails on the old code. For any speedup, run the benchmarks on both revisions and confirm the same rows stay visible.</p>
+</section>
+
+<section>
+<h2 id="boundary-gate">Working with the static boundary gate</h2>
+<p><code>tools/check-boundaries.py</code> is a read-only static check of production <code>*.odin</code> files. It uses only the Python standard library, writes nothing and returns 0 on pass, 1 on violations and 2 on a usage error. Run it from any directory:</p>
+<pre><code>python3 -B tools/check-boundaries.py
+python3 -B tools/check-boundaries.py /path/to/repo</code></pre>
+<p>With no argument it scans the repository root that contains the script. Production scope skips <code>*_test.odin</code>, hidden directories and <code>vendor</code>, <code>examples</code>, <code>tests</code>, <code>testutil</code>, <code>docs</code>, <code>tools</code>, <code>build</code>, <code>graphs</code> and <code>graphify-out</code>. Untracked production files are scanned too, so the gate does not call Git. Portable packages are every package except the native list (<code>viewport</code>), and the root package is portable.</p>
+<div class="table-wrap"><table>
+<caption>Boundary rules</caption>
+<thead>
+<tr><th>Rule</th><th>What it rejects</th><th>Finding message</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>A subpackage that imports the root facade <code>.</code></td><td><code>subpackage imports root facade</code></td></tr>
+<tr><td>2</td><td>A portable package that imports a native directory (currently <code>viewport</code>)</td><td><code>portable package imports native dir 'viewport'</code></td></tr>
+<tr><td>3</td><td>A portable package that imports <code>shared:bifrost/desktop</code>, <code>shared:bifrost/present</code>, <code>vendor:vulkan</code> or <code>shared:weave</code></td><td><code>portable package imports shared:bifrost/desktop</code> (collection and path vary)</td></tr>
+<tr><td>4</td><td>A JS-capable file that imports <code>core:os</code> at top level</td><td><code>JS-capable file imports core:os</code></td></tr>
+<tr><td>5</td><td>Root facade <code>NAME :: pkg.SYM</code> lines with a duplicate name, an unimported package, an undeclared symbol or two names for one symbol</td><td><code>duplicate facade declaration</code>, <code>alias ... targets ..., which the facade does not import</code>, <code>stale alias ...</code>, <code>duplicate alias ...</code></td></tr>
+</tbody>
+</table></div>
+<p>Rule 5 also reports duplicate top-level declarations in root files, even when they are not simple aliases. A final check reports a native directory with no production files and asks for an update to <code>NATIVE_DIRS</code>. Rule 4 parses <code>#+build</code> constraints before the first code line: comma means OR, space means AND, multiple lines mean AND and <code>!</code> means NOT. The JS tags are <code>js</code> and <code>wasm32</code>, so a file guarded by <code>#+build !js</code> is exempt.</p>
+<div class="table-wrap"><table>
+<caption>Typical failures and fixes</caption>
+<thead>
+<tr><th>Failure</th><th>Fix</th></tr>
+</thead>
+<tbody>
+<tr><td><code>subpackage imports root facade</code></td><td>Import the owning lower-level family or move the shared helper into it. Never import <code>.</code> from a subpackage.</td></tr>
+<tr><td><code>portable package imports native dir 'viewport'</code></td><td>Keep Vulkan and desktop code inside <code>viewport</code>. Pass data or callbacks into the portable widget instead of importing the stage.</td></tr>
+<tr><td><code>portable package imports shared:bifrost/desktop</code>, <code>present</code>, <code>vendor:vulkan</code> or <code>shared:weave</code></td><td>Move host, presentation and Weave work into <code>viewport</code> or an example application. Portable widgets accept a <code>picker.Lister</code>, callbacks or copied data.</td></tr>
+<tr><td><code>JS-capable file imports core:os</code></td><td>Guard the OS code with <code>#+build !js</code> in its own file, or move the package file under a native build tag. Do not hide the import with indentation; rule 4 skips indented imports only as a parser limit.</td></tr>
+<tr><td><code>stale alias 'Name': 'pkg.sym' is not declared in 'family'</code></td><td>Remove the alias or point it at a symbol the production files of that package declare.</td></tr>
+<tr><td><code>duplicate alias 'B' of 'family.sym' (also 'A')</code></td><td>Keep one root name and delete the duplicate.</td></tr>
+<tr><td><code>alias 'Name' targets 'pkg', which the facade does not import</code></td><td>Import that package in <code>aliases.odin</code> or remove the alias.</td></tr>
+<tr><td><code>duplicate facade declaration</code></td><td>Remove or rename the second declaration in the root package.</td></tr>
+</tbody>
+</table></div>
+<p>Limits to remember: the gate uses line regexes, not an Odin parser. Declarations count at any indentation, so a local name can hide a stale alias. Compound alias forms are skipped, indented imports skip rule 4 because the guard is not evaluated, and block comments are not stripped. A passing gate does not prove the code compiles.</p>
+</section>
+
+<section>
+<h2 id="caching-benchmarks">Caching, measurement, and performance benchmarks</h2>
+<p>Bifröst UI mounts widget builders with <code>bf.mount</code> for wrapped paragraph text and for the contents of visible rows in hex, code, diff, tree, log and picker views. Rows leave the cache when they leave the built range. The command palette caches its ranking separately and invalidates it when the query or searchable options change. Filtered logs scan entries on each build so edits appear.</p>
+<h3><code>bf.mount</code> rules</h3>
+<ul>
+<li>A builder that uses frame memory or kept state runs again on the next visit. Keep editors and scroll containers outside the mounted builder or in their own child widgets.</li>
+<li>Include every external input that changes the output in the hash or revision, such as number format, custom colors, column widths and record identity. Omit <code>revision</code> or return zero to run the builder on every visit. Selection, focus and scrolling stay live either way.</li>
+<li>Use <code>bf.set_state</code> (for example <code>bf.set_state(root.ui, widget.id)</code>) to force a rebuild when a hash would otherwise match.</li>
+<li>To deliver worker results, copy the mounted widget's <code>target</code> on the UI thread and pass the copy, the result and a callback to <code>bf.set_state</code>.</li>
+</ul>
+<h3><code>core.view_list</code> virtualization</h3>
+<p><code>data_table</code>, <code>tree_view</code>, <code>list_view</code>, <code>hex_view</code>, <code>log_view</code> and <code>code_view</code> build the visible rows plus a small margin. Pass a fixed <code>height</code> or leave it zero to fill a bounded parent. With zero height the wrapper measures its available height while painting through <code>core.measure</code> and requests another frame; the next frame builds that many rows and can show a scrollbar. <code>asset_grid</code> and <code>reorderable_list</code> use <code>core.view_list</code> as well. <code>core.Measured</code>, <code>core.measure</code> and <code>core.measure_hook</code> in <code>core/measure.odin</code> record painted bounds and call <code>bf.notify</code> when a side changes.</p>
+<h3>Benchmarks</h3>
+<p>Run the root UI benchmark suite from the repository root:</p>
+<pre><code>tools/verify.sh bench</code></pre>
+<p>The script runs <code>odin test . -collection:shared=$SHARED_DIR -o:speed -define:UI_BENCH=true -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1</code> and selects 11 benchmark tests. Each runs 300 frames. The bench mode does not run the boundary gate.</p>
+<ul>
+<li><code>ui.bench_1000_buttons</code></li>
+<li><code>ui.bench_100k_row_data_table</code></li>
+<li><code>ui.bench_50k_node_tree_view</code></li>
+<li><code>ui.bench_100k_entry_log_view</code></li>
+<li><code>ui.bench_100k_entry_log_view_varied_filtered</code></li>
+<li><code>ui.bench_2000_clip_timeline</code></li>
+<li><code>ui.bench_50_closed_dropdowns_500_options</code></li>
+<li><code>ui.bench_200_key_curve_plot</code></li>
+<li><code>ui.bench_paragraph</code></li>
+<li><code>ui.bench_editor_rows</code></li>
+<li><code>ui.bench_palette</code></li>
+</ul>
+<p>For a speedup, compare <code>tools/verify.sh bench</code> on both revisions and verify that the same rows are visible. Optional timing measurements:</p>
+<ul>
+<li><code>VIEWPORT_GPU=1 VIEWPORT_BENCH=1</code> on the viewport tests prints mesh upload, render, camera and resize times in nanoseconds. The timing fixture alternates 640 and 800 pixels at a fixed height of 360. The draw-limit fixtures test a different boundary.</li>
+<li><code>GALLERY_BENCH=1</code> enables timing in the gallery and picker tests. Set <code>GALLERY_OUTPUT</code> to a new directory to include offscreen Vulkan timing. The submission measurement includes command recording and the fence wait. It cannot isolate GPU execution or presentation.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="testing-matrix">Testing and CI verification matrix</h2>
+<p>Use the pinned Odin SDK from <code>odin-version.txt</code> and initialize the <code>vendor/bifrost</code> submodule first. <code>tools/verify.sh</code> and <code>tools/web.sh</code> read <code>ODIN</code> (default <code>odin</code>) and <code>SHARED_DIR</code> (default <code>vendor</code>). They set <code>TMPDIR</code>, <code>TEMP</code> and <code>TMP</code> to <code>build/tmp</code> inside the checkout and fail with a <code>git submodule update --init --recursive</code> hint when <code>$SHARED_DIR/bifrost/bifrost.odin</code> is missing. To test against sibling checkouts, override <code>SHARED_DIR</code>: for example <code>SHARED_DIR=.. tools/verify.sh unit</code> or <code>SHARED_DIR=/path/to/vendor tools/verify.sh all</code>. <code>tools/gallery-renderer.mjs</code> reads the same <code>SHARED_DIR</code> variable (default <code>vendor</code>) to locate <code>bifrost/docs/renderer.js</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr><th>Command</th><th>What it covers</th><th>Prerequisites and notes</th></tr>
+</thead>
+<tbody>
+<tr><td><code>python3 -B tools/check-boundaries.py</code></td><td>Static boundary gate: import rules 1 to 4 and facade alias rule 5.</td><td>Python standard library only. Read-only, no compiler needed.</td></tr>
+<tr><td><code>tools/verify.sh unit</code></td><td>Boundary gate, then <code>odin test tests</code> with <code>-all-packages</code>, <code>-vet</code>, <code>-strict-style</code>, <code>-define:ODIN_TEST_FANCY=false</code>, <code>-define:ODIN_TEST_THREADS=2</code>, tracked memory and fail on bad memory.</td><td>Default mode when no argument is given. Needs the pinned Odin SDK and initialized submodule.</td></tr>
+<tr><td><code>tools/verify.sh asan</code></td><td>Boundary gate, then the same test suite compiled with <code>-sanitize:address</code>.</td><td>No tracked-memory defines in this mode. Needs an AddressSanitizer-capable toolchain.</td></tr>
+<tr><td><code>tools/verify.sh gpu</code></td><td>Boundary gate, then <code>VIEWPORT_GPU=1 odin test viewport</code> with single-threaded tests and tracked memory.</td><td>Needs a Vulkan device. GLFW opens a display even for a hidden window; the CI container runs it under <code>xvfb-run</code> with X11.</td></tr>
+<tr><td><code>tools/verify.sh platforms</code></td><td>Boundary gate, then <code>odin check</code> for <code>linux_amd64</code>, <code>windows_amd64</code> and <code>darwin_arm64</code> on <code>.</code>, <code>picker</code> and <code>viewport</code> (with <code>-no-entry-point</code>), plus <code>examples/showcase</code>.</td><td>Type checks only, no cross-target runtimes.</td></tr>
+<tr><td><code>tools/verify.sh bench</code></td><td>Root UI benchmarks with <code>-o:speed</code>, 300 frames each, 11 named tests listed above.</td><td>Does not run the boundary gate. Needs only the root package and submodule.</td></tr>
+<tr><td><code>tools/verify.sh all</code></td><td>Boundary gate, <code>unit</code>, <code>asan</code>, <code>gpu</code> and <code>platforms</code> in sequence.</td><td>Required before submitting widget, memory, renderer or platform changes. Does not include <code>bench</code>.</td></tr>
+<tr><td><code>tools/web.sh check</code></td><td>Checks <code>examples/gallery</code> for <code>js_wasm32</code> with <code>-vet -strict-style -thread-count:2</code>, then runs <code>node tools/gallery-renderer.mjs --check</code>.</td><td>Needs the pinned Odin SDK, initialized submodule and Node. Does not compile Wasm.</td></tr>
+<tr><td><code>tools/web.sh build</code></td><td>Checks required assets, builds <code>examples/gallery</code> to <code>build/gallery.wasm</code>, writes <code>docs/renderer.js</code> and copies browser assets and licenses into <code>docs</code>.</td><td>Run before <code>node tools/test-web.mjs</code> or after changing shared gallery views.</td></tr>
+<tr><td><code>node tools/test-web.mjs</code></td><td>Loads <code>docs/odin.js</code> and <code>docs/gallery.wasm</code> in Node, calls <code>web_init</code>, checks quads and font atlas, clicks all 12 sidebar pages, exercises editor paste with Unicode and undo (including the 64 KiB paste limit), toggles the theme and returns to the Trees page.</td><td>Run from the checkout root after <code>tools/web.sh build</code>. Set <code>WEBGPU_MODULE</code> to an absolute Dawn module entry path to add an offscreen WebGPU render, pixel variety check and optional <code>WEBGPU_PIXELS</code> dump.</td></tr>
+<tr><td><code>node tools/test-input.mjs</code></td><td>Adapter regression for <code>docs/input.js</code> with a fake canvas and wasm export table: pointer, keyboard, clipboard, modifiers and focus paths.</td><td>No browser or <code>gallery.wasm</code> needed. Needs Node 20.19 or later.</td></tr>
+<tr><td><code>tools/test-browser.html</code></td><td>Browser input test that dispatches DOM pointer and keyboard events at two canvas CSS widths, checks page selection, focus, blur, theme switch and forces a second run on WebGL 2.</td><td>Serve the repository root over localhost and open it in a browser. Record the browser version and both reported backends. A fallback-only pass leaves WebGPU unverified. Synthetic DOM events do not cover native keyboard layouts, clipboard or IME.</td></tr>
+<tr><td><code>ci/verify.sh</code></td><td>Debian trixie container gate with lavapipe only and no network: checks the pinned Odin version, checks the <code>vendor/bifrost</code> gitlink matches the checkout and is clean, checks a lavapipe ICD, runs <code>tools/verify.sh all</code> under <code>xvfb-run</code> with <code>VK_DRIVER_FILES</code>, runs <code>tools/web.sh build</code>, then <code>node tools/test-web.mjs</code>.</td><td>Defaults <code>ODIN</code> to <code>/opt/odin/odin</code> when <code>CI</code> is set. Defaults <code>WEBGPU_MODULE</code> to <code>/opt/dawn/node_modules/webgpu/index.js</code> and requires the file. Skips GPU runs beyond lavapipe, native macOS and Windows runtimes and hardware Vulkan.</td></tr>
+<tr><td><code>odin run examples/weave_picker -collection:shared=..</code></td><td>Headless picker example with two virtual folders: starts reading <code>/slow</code>, navigates to <code>/fast</code> while the first read is blocked, releases it and checks that only the two visible <code>/fast</code> entries reach the picker.</td><td>Place Bifröst and Weave next branch checkouts beside Bifröst UI. Linux amd64 needs NASM on <code>PATH</code>. <code>odin test examples/weave_picker -collection:shared=..</code> runs the same check through <code>main_test.odin</code>.</td></tr>
+<tr><td><code>odin test examples/asset_workflow -collection:shared=.. -define:ODIN_TEST_THREADS=1</code></td><td>Headless asset workflow test: clicks tiles, holds one request while selecting another, edits the inspector, injects an I/O error, cancels and removes pending assets, and checks shutdown.</td><td>Needs sibling Bifröst and Weave checkouts. Record all three revisions.</td></tr>
+<tr><td><code>odin test examples/asset_workflow -collection:shared=.. -define:WORKFLOW_OWNED=true -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true</code></td><td>Owned transfer test for <code>weave.then_on_owned</code> and <code>bifrost.set_state_owned</code>. Counts one release per Blob after application, unmount before delivery and dispatcher discard.</td><td>Needs matching sibling checkouts with both transfer APIs and all three revisions recorded.</td></tr>
+<tr><td><code>python3 -B tools/gen-api-docs.py --check</code></td><td>Checks that <code>docs/site/api-data.js</code> matches the current public API.</td><td>Run <code>--write</code> to regenerate after public name or alias changes.</td></tr>
+</tbody>
+</table></div>
+<p>Release evidence requires a clean checkout per repository and a record of the date, host OS and architecture, CPU, GPU and driver, display scale, exact command and exit code for each log, including skips. Record a missing prerequisite as incomplete. Before testing, save the output of <code>git rev-parse HEAD</code>, <code>git status --short</code>, <code>git submodule status --recursive</code>, <code>odin version</code> and <code>odin root</code>. See <code>tools/release-evidence.md</code> for the per-repository native jobs, browser checks and optional measurements.</p>
+</section>
+
+<section>
+<h2 id="gallery-pipeline">Browser gallery and GitHub Pages asset pipeline</h2>
+<p>The gallery has 12 pages defined in <code>examples/gallery/main.odin</code> (<code>PAGES</code>, 1440 by 900 logical pixels). Both hosts call the same view code. <code>desktop.odin</code> is guarded by <code>#+build !js</code> and uses SDL3 with Vulkan (<code>shared:bifrost/desktop/sdl</code>). It also supports <code>--capture build/shots</code>, which saves a 1440 by 900 PNG of each page in both themes using an offscreen Vulkan target and no window. <code>web_js.odin</code> is guarded by <code>#+build js</code> and exports the <code>web_init</code>, <code>web_frame</code>, <code>web_event</code>, <code>web_quads</code> and related entry points used by the Wasm host. The browser gallery runs the same Odin widgets compiled to <code>js_wasm32</code> and draws them with WebGPU, falling back to WebGL 2.</p>
+<p><code>tools/gallery-renderer.mjs</code> generates <code>docs/renderer.js</code> from <code>$SHARED_DIR/bifrost/docs/renderer.js</code>, where <code>SHARED_DIR</code> defaults to <code>vendor</code>. It requires the source to contain exactly one <code>const WIDTH = 900;</code> and one <code>const HEIGHT = 520;</code>, rewrites them to 1440 and 900, adds a generated-file header and uses gallery wording in messages. <code>--check</code> exits non-zero when <code>docs/renderer.js</code> does not match. <code>--write</code> rewrites it. Never edit files under <code>vendor/</code> or the generated <code>docs/renderer.js</code>. To update the renderer, move the <code>vendor/bifrost</code> submodule pin to the reviewed commit and run <code>tools/web.sh build</code> or <code>node tools/gallery-renderer.mjs --write</code>, then commit the pin and regenerated <code>docs/renderer.js</code> together.</p>
+<p><code>tools/web.sh build</code> checks five required assets, builds <code>examples/gallery</code> with <code>-target:js_wasm32 -vet -strict-style -thread-count:2 -source-code-locations:filename -o:speed -extra-linker-flags:"-z stack-size=8388608" -out:build/gallery.wasm</code>, runs the renderer generator with <code>--write</code>, then copies these files into <code>docs/</code>:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr><th>Output in docs</th><th>Source</th></tr>
+</thead>
+<tbody>
+<tr><td><code>gallery.wasm</code></td><td><code>build/gallery.wasm</code></td></tr>
+<tr><td><code>odin.js</code></td><td><code>$ODIN/core/sys/wasm/js/odin.js</code> from the pinned SDK</td></tr>
+<tr><td><code>ODIN-LICENSE</code></td><td><code>odin root</code> <code>LICENSE</code></td></tr>
+<tr><td><code>LiberationSans-LICENSE.txt</code></td><td><code>$SHARED_DIR/bifrost/text/LiberationSans-LICENSE.txt</code></td></tr>
+<tr><td><code>Bifrost-LICENSE.txt</code></td><td><code>$SHARED_DIR/bifrost/LICENSE</code></td></tr>
+<tr><td><code>webgpu.mjs</code></td><td><code>$SHARED_DIR/bifrost/webgpu/renderer.mjs</code></td></tr>
+<tr><td><code>renderer.js</code></td><td>Generated by <code>node tools/gallery-renderer.mjs --write</code> from <code>$SHARED_DIR/bifrost/docs/renderer.js</code></td></tr>
+</tbody>
+</table></div>
+<p>The build does not generate the gallery HTML, <code>docs/input.js</code>, <code>docs/gallery.js</code>, screenshots or documentation pages. Those are committed directly. GitHub Pages publishes the checked-in <code>docs/</code> directory on the <code>next</code> branch, with <code>docs/.nojekyll</code> present.</p>
+<p>Release checks run <code>bash tools/web.sh build</code>, then <code>node tools/test-web.mjs</code>, then <code>git diff --exit-code -- docs</code>. A non-zero exit means a fresh build produced different bytes from the committed site. That points to stale <code>docs/gallery.wasm</code>, <code>docs/renderer.js</code> or copied assets, a changed submodule pin or a different Odin toolchain. Regenerate the assets with the pinned SDK and commit them with the source or pin change.</p>
+</section>
+
+<section>
+<h2 id="releases">Submodule pinning, branching, and releases</h2>
+<p>Start feature, fix, documentation and version bump branches from <code>origin/next</code> and open pull requests against <code>next</code>. Only release pull requests go from <code>next</code> to <code>main</code>. Both branches require pull requests, including for administrators. Never push directly to either branch.</p>
+<ol>
+<li>Once the release changes land on <code>next</code>, branch from it and open a version bump pull request against <code>next</code>. Update <code>CHANGELOG.md</code> with the version, date and release notes.</li>
+<li>After the bump merges, verify the exact <code>next</code> commit and open the release pull request from <code>next</code> to <code>main</code>. Repeat verification if the head changes.</li>
+<li>Use a merge commit for the release so <code>main</code> keeps the history of <code>next</code>. Keep <code>next</code> for the following release.</li>
+</ol>
+<p><code>vendor/bifrost</code> is a Git submodule pinned by gitlink. The unreleased changelog names revision <code>0cb811e</code>, and the checkout gitlink records the full SHA. When updating the engine, move the submodule to the reviewed commit, regenerate browser assets with <code>tools/web.sh build</code> (which rewrites <code>docs/renderer.js</code> and copies the new Wasm and renderer source) and commit the pin, generated <code>docs/renderer.js</code> and any changed gallery assets together. Client applications must move their own <code>vendor/bifrost</code> pin to the revision that <code>vendor/bifrost-ui</code> records, then run <code>git submodule update --init</code>.</p>
+<p>For release evidence, use a clean checkout for each repository and keep full logs including skips. Record the date, host OS and architecture, CPU, GPU and driver, scale, exact command and exit code beside each log, and mark a missing prerequisite as incomplete. Report cross-target type checks separately from native runs. The native jobs listed in <code>tools/release-evidence.md</code> are Bifröst <code>bash tools/verify.sh full</code>, Bifröst UI <code>git submodule update --init --recursive</code> then <code>bash tools/verify.sh all</code>, Weave <code>nasm -v</code> then <code>bash scripts/check.sh</code>, Weave <code>bash scripts/stress.sh</code>, and the macOS Metal Bifröst command <code>odin run tests/metal -vet -strict-style -out:build/metal/pixels</code>. The browser jobs are <code>bash tools/web.sh build</code>, <code>node tools/test-web.mjs</code> and <code>git diff --exit-code -- docs</code>, followed by <code>tools/test-browser.html</code>. Record the pinned engine SHA in the Bifröst UI row.</p>
+</section>
+
+<section>
+<h2 id="troubleshooting">Troubleshooting and codebase gotchas</h2>
+<h3>Duplicate Bifröst type errors</h3>
+<p>If a client loads Bifröst through two different import paths, the compiler reports duplicate type errors for Bifröst types. Fix the client build so the application, <code>vendor/bifrost-ui</code> and <code>vendor/bifrost</code> resolve through one collection, <code>-collection:shared=vendor</code>. Do not mix collections or point a second collection at another Bifröst checkout. The copy inside <code>vendor/bifrost-ui/vendor</code> is only for Bifröst UI's own tests; client builds use the client's own <code>vendor/bifrost</code>.</p>
+<h3><code>core/theme.odin</code> field-count asserts</h3>
+<p><code>core/theme.odin</code> contains <code>#assert(intrinsics.type_struct_field_count(bf.Style) == 25)</code> and a second assert for <code>bf.Style.box</code> (13 fields). These fail at compile time when the resolved Bifröst revision does not match the pin and added or removed style fields. For sibling checkouts, check out the pinned revision (currently <code>0cb811e</code>) in <code>../bifrost</code>. For the vendored path, run <code>git submodule update --init --recursive</code>. When a new engine revision adds a field, update <code>merge_style</code> in <code>core/theme.odin</code> before adjusting the assert.</p>
+<h3>Zero-height virtual views and wrapped text</h3>
+<p>A virtual list with zero height fills its bounded parent one frame late. The wrapper paints, <code>core.measure</code> records the available height and requests another frame, and the next frame builds the visible rows. Pass a fixed height when rows must appear on frame 1. Wrapped text behaves the same way: a fixed width or a stretched column with a known width wraps on the first frame, while a width that depends on layout is measured during paint and requests frame 2 through <code>core.measure</code>. Use <code>core.Measured</code> and <code>core.measure_hook</code> instead of sizing from stale bounds.</p>
+<h3>Fixed addresses and shutdown order</h3>
+<p><code>picker.Picker</code>, <code>picker.Background_Lister</code> and <code>viewport.Stage</code> must stay at a fixed address after initialization. Do not move or copy the struct after <code>picker.init</code> or <code>background_init</code>, and keep a zeroed <code>viewport.Stage</code> stable until the desktop app closes. On shutdown, always call <code>picker.destroy(&amp;p)</code> before <code>picker.background_destroy(&amp;bg)</code>. <code>background_destroy</code> stops and joins the worker thread, so the wake user data must stay alive until it returns. Keep meshes, textures and draw slices alive until the next <code>viewport.set_draws</code> or <code>viewport.close</code>, and clear draws with <code>viewport.set_draws(&amp;stage, nil)</code> before freeing a scene.</p>
+<h3>Document tab clicks in tests</h3>
+<p>Clicking the center of a document tab in a test hits the pin affordance and toggles pin state. To select a tab without pinning it, click the tab's left edge with <code>testutil.click_at</code> (for example <code>tab_b</code> at <code>x+4</code>, <code>y+h/2</code>) and assert the tab stays unpinned.</p>
+<h3>Engine boundaries and viewport limits</h3>
+<p>Several missing features are Bifröst engine constraints, not missing widget options: horizontal scrolling, absolute positioning, custom cursor icons, OS file drops and multiple windows. Bifröst's <code>Scroll</code> struct carries only <code>y</code> and <code>limit</code>, layout has no absolute placement, and the desktop host opens one window at a time. Do not add widget-level workarounds for these. The bundled <code>viewport</code> stage is Vulkan-only, including MoltenVK on macOS, with no Metal or browser stage. It accepts at most 256 draws per frame (<code>MAX_DRAWS</code>) and uses <code>u16</code> mesh indices, which address at most 65536 vertices. For larger scenes or continuous animation, reuse the camera, controller and picking math with your own renderer.</p>
+</section>
+</article>
+</main>
+<aside class="toc" aria-label="On this page">
+<h4>On this page</h4>
+<ul id="toc-list"></ul>
+</aside>
+</div>
+<footer class="site-footer">
+<p>Bifröst UI documentation. <a href="https://github.com/hectormiguel1/bifrost-ui/tree/next">Source on GitHub</a> · <a href="https://hectormiguel1.github.io/bifrost-ui/">Gallery</a></p>
+</footer>
+<script src="site/site.js" defer></script>
+</body>
+</html>

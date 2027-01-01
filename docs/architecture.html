@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="How Bifröst UI packages depend on each other, how the boundary gate keeps them acyclic, and how the native and browser builds differ.">
+<title>Architecture and boundaries · Bifröst UI Docs</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect x='1' y='2' width='24' height='3.4' rx='1.7' fill='%23f26d6d'/%3E%3Crect x='1' y='6.6' width='24' height='3.4' rx='1.7' fill='%23f5a524'/%3E%3Crect x='1' y='11' width='24' height='3.4' rx='1.7' fill='%234ade80'/%3E%3Crect x='1' y='15.4' width='24' height='3.4' rx='1.7' fill='%2360a5fa'/%3E%3Crect x='1' y='19.8' width='24' height='3.4' rx='1.7' fill='%23a78bfa'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+<header class="topbar">
+<button class="nav-toggle" id="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+<a class="brand" href="docs.html">
+<svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="2" width="24" height="3.4" rx="1.7" fill="#f26d6d"/><rect x="1" y="6.6" width="24" height="3.4" rx="1.7" fill="#f5a524"/><rect x="1" y="11" width="24" height="3.4" rx="1.7" fill="#4ade80"/><rect x="1" y="15.4" width="24" height="3.4" rx="1.7" fill="#60a5fa"/><rect x="1" y="19.8" width="24" height="3.4" rx="1.7" fill="#a78bfa"/></svg>
+<b>Bifröst UI</b><span>Docs</span>
+</a>
+<nav class="topnav" aria-label="Primary">
+<a href="index.html">Gallery</a>
+<a href="docs.html">Docs</a>
+<a href="architecture.html" aria-current="page">Architecture</a>
+<a href="usage.html">Usage</a>
+<a href="api.html">API</a>
+<a href="wiki.html">Wiki</a>
+</nav>
+<span class="spacer"></span>
+<div class="topbar-actions">
+<a class="pill-link" href="https://hectormiguel1.github.io/bifrost/">Engine ↗</a>
+<a class="pill-link" href="https://github.com/hectormiguel1/bifrost-ui/tree/next">GitHub</a>
+<button class="theme-btn" id="theme-toggle" type="button">Light</button>
+</div>
+</header>
+<div class="layout">
+<aside class="sidebar" id="sidebar" aria-label="Documentation navigation">
+<nav aria-label="Site pages">
+<h4>Site pages</h4>
+<ul>
+<li><a href="docs.html">Docs</a></li>
+<li><a href="architecture.html" aria-current="page">Architecture</a></li>
+<li><a href="usage.html">Usage</a></li>
+<li><a href="api.html">API</a></li>
+<li><a href="wiki.html">Wiki</a></li>
+<li><a href="index.html">Gallery</a></li>
+</ul>
+</nav>
+<nav aria-label="Architecture sections">
+<h4>Architecture</h4>
+<ul>
+<li><a href="#stack">System stack</a></li>
+<li><a href="#shared-collection">Shared collection and type identity</a></li>
+<li><a href="#package-dag">Package dependency DAG</a></li>
+<li><a href="#boundaries">Static boundary gate</a></li>
+<li><a href="#frame-lifecycle">Frame composition and input dispatch</a></li>
+<li><a href="#caching">Retained caching and measurement</a></li>
+<li><a href="#portability">Native desktop vs WebAssembly</a></li>
+<li><a href="#viewport-architecture">Standalone 3D viewport</a></li>
+</ul>
+</nav>
+</aside>
+<main class="content" id="main">
+<article class="prose">
+<section class="hero">
+<h1>Architecture and boundaries</h1>
+<p>Bifröst UI is a set of Odin widget packages layered over the Bifröst engine. Applications own the model and call widget procedures that build a retained element tree between <code>bf.begin</code> and <code>bf.finish</code>. Packages depend downward only, a static gate enforces that rule, and one portable codebase builds for native desktop and for the browser.</p>
+</section>
+<h2 id="stack">System stack and responsibilities</h2>
+<figure class="figure-frame">
+<img class="diagram" src="figures/stack.svg" data-dark="figures/stack.svg" data-light="figures/stack.light.svg" alt="Application model and views above ui, picker and viewport, which build on the shared Bifröst engine, with optional Weave jobs beside the picker." loading="lazy">
+<figcaption>Your application sits on top. Widgets build elements, Bifröst does layout, input and painting, and a host opens the window.</figcaption>
+</figure>
+<p>Read the stack from top to bottom. The application owns the model and the view procedure. Nothing below that line owns application state.</p>
+<ul>
+<li><strong>Application model and views.</strong> Your structs, view procedures and callbacks. A widget model uses <code>bf.widget</code> with a hash function, or <code>bf.stateful</code> when every visible change goes through <code>set_state</code>.</li>
+<li><strong><code>ui</code> root facade.</strong> One import, <code>shared:bifrost-ui</code>, re-exports the portable widget families. Subpackage imports such as <code>shared:bifrost-ui/data</code> resolve to the same types.</li>
+<li><strong><code>picker</code>.</strong> File and folder dialogs. It is a separate import because native builds link a real filesystem and the browser build links none.</li>
+<li><strong><code>viewport</code>.</strong> Native 3D stage, camera, controller and picking math. It imports <code>shared:bifrost/desktop</code>, <code>shared:bifrost/present</code> and <code>vendor:vulkan</code>, so it stays out of every portable package.</li>
+<li><strong>Bifröst (<code>shared:bifrost</code>).</strong> Element tree, layout, events, text, editing and rendering. Widget code calls it through <code>bf.*</code> procedures and <code>bf.Element</code> values.</li>
+<li><strong>Optional Weave jobs.</strong> Background work such as a virtual folder scan. A completed job wakes the UI thread, which polls the result on the next frame and drops stale results. Portable packages never import <code>shared:weave</code>. The application wires Weave to a <code>picker.Lister</code> or a background callback instead.</li>
+</ul>
+<p>Hosts differ at the bottom only. Native apps use <code>desktop.run</code> or <code>desktop.run_threaded</code> with SDL3 or GLFW and Vulkan, including MoltenVK on macOS. The browser host passes pointer, keyboard and text events into the same view.</p>
+<h2 id="shared-collection">Shared collection and type identity</h2>
+<figure class="figure-frame">
+<img class="diagram" src="figures/shared-collection.svg" data-dark="figures/shared-collection.svg" data-light="figures/shared-collection.light.svg" alt="One shared collection maps shared:bifrost and shared:bifrost-ui to sibling vendor directories, so the app and the widgets see one copy of each Bifröst type." loading="lazy">
+<figcaption>One <code>shared</code> collection, two sibling directories, one physical copy of Bifröst.</figcaption>
+</figure>
+<p>Odin identifies a type by the package path that declares it. If your app imports Bifröst one way and Bifröst UI imports it another way, the compiler sees two different packages, and values such as <code>bf.Element</code> and <code>ui.Theme</code> stop being assignable across the seam. The layout below prevents that by giving both sides the same collection name and the same directories.</p>
+<pre><code>your-app/
+  vendor/
+    bifrost/        pinned submodule
+    bifrost-ui/     submodule, branch next
+  ols.json
+  main.odin</code></pre>
+<p>Build with one collection flag and mirror it for your editor:</p>
+<pre><code>odin run . -out:build/mixer -collection:shared=vendor</code></pre>
+<pre><code>{"collections": [{"name": "shared", "path": "vendor"}]}</code></pre>
+<p>With <code>-collection:shared=vendor</code>, <code>shared:bifrost</code> in your app and <code>shared:bifrost</code> inside the widget packages both resolve to <code>vendor/bifrost</code>. The same holds for <code>shared:bifrost-ui</code> and its subpackages, such as <code>shared:bifrost-ui/data</code>. One collection, one copy on disk, one set of types. That is why the root facade <code>ui</code>, a direct <code>data.tree_view</code> import and a <code>bf.Element</code> from your view all compose without conversion.</p>
+<p>Pin the engine copy to the revision this repository records, then update both submodules together:</p>
+<pre><code>git -C vendor/bifrost checkout "$(git -C vendor/bifrost-ui rev-parse HEAD:vendor/bifrost)"
+git submodule update --init</code></pre>
+<p>The copy at <code>bifrost-ui/vendor/bifrost</code> exists only so this repository can build and test itself. Your build must not use it. If it did, your app and the widgets would compile against two different Bifröst copies and type identity would break at the first shared value.</p>
+<h2 id="package-dag">Package dependency DAG</h2>
+<figure class="figure-frame">
+<img class="diagram" src="figures/dag.svg" data-dark="figures/dag.svg" data-light="figures/dag.light.svg" alt="Acyclic package graph in five levels: core at the bottom, controls and charts above it, overlays and animation above those, commands, forms, layout, navigation, data and text next, workspace and picker at the top, viewport standing alone." loading="lazy">
+<figcaption>Every arrow points down to a lower level. No package imports a package above it, and none imports the root facade.</figcaption>
+</figure>
+<p>Production imports form an acyclic graph. The root <code>ui</code> package is not part of the graph levels. It sits above all of them and re-exports symbols downward, which is the one direction subpackages are forbidden to reverse.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr><th>Level</th><th>Packages</th><th>Imports from below</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td><code>core</code></td><td>None. Imports <code>shared:bifrost</code> only.</td></tr>
+<tr><td>2</td><td><code>controls</code>, <code>charts</code></td><td><code>core</code></td></tr>
+<tr><td>3</td><td><code>overlays</code>, <code>animation</code></td><td><code>core</code>, <code>controls</code></td></tr>
+<tr><td>4</td><td><code>commands</code>, <code>forms</code>, <code>layout</code>, <code>navigation</code>, <code>data</code>, <code>text</code></td><td><code>overlays</code> and below. <code>text</code> uses <code>core</code> and <code>overlays</code>.</td></tr>
+<tr><td>5</td><td><code>workspace</code>, <code>picker</code></td><td><code>workspace</code> adds <code>layout</code>. <code>picker</code> adds <code>data</code> and <code>layout</code>.</td></tr>
+<tr><td>Standalone</td><td><code>viewport</code></td><td>No widget package. Imports Bifröst desktop, present, input and Vulkan directly.</td></tr>
+</tbody>
+</table></div>
+<p>That is 14 packages in the widget graph: 13 portable packages from <code>core</code> through <code>picker</code>, plus standalone <code>viewport</code>. The root facade is a fifteenth directory, counted separately because it imports all portable families and exports their symbols.</p>
+<h3 id="aliases-facade">What <code>aliases.odin</code> re-exports</h3>
+<p>The root file <code>aliases.odin</code> (321 lines) declares <code>package ui</code>, imports 12 portable families, and re-exports 283 symbols with lines such as <code>button :: controls.button</code>. The families are <code>core</code>, <code>controls</code>, <code>overlays</code>, <code>forms</code>, <code>commands</code>, <code>layout</code>, <code>navigation</code>, <code>data</code>, <code>text</code>, <code>workspace</code>, <code>charts</code> and <code>animation</code>.</p>
+<p>Two packages are excluded on purpose:</p>
+<ul>
+<li><strong><code>picker</code>.</strong> An optional dialog subsystem with a native OS lister. Folding it into the facade would pull filesystem and threading code into every consumer, including browser builds.</li>
+<li><strong><code>viewport</code>.</strong> Vulkan only. It imports <code>shared:bifrost/desktop</code>, <code>shared:bifrost/present</code> and <code>vendor:vulkan</code>, none of which a portable package may import.</li>
+</ul>
+<p>Import those two by their full path instead: <code>shared:bifrost-ui/picker</code> and <code>shared:bifrost-ui/viewport</code>. The types still match the facade types, because both resolve through the same <code>shared</code> collection.</p>
+<h2 id="boundaries">Static boundary gate</h2>
+<figure class="figure-frame">
+<img class="diagram" src="figures/boundaries.svg" data-dark="figures/boundaries.svg" data-light="figures/boundaries.light.svg" alt="Five checks in tools/check-boundaries.py guard the facade, the portable packages, forbidden native imports, JS-capable files and alias uniqueness." loading="lazy">
+<figcaption><code>tools/check-boundaries.py</code> reads production Odin files and fails the build on any broken rule below.</figcaption>
+</figure>
+<p>Run the gate from the repository root. It uses only the Python standard library, writes nothing, and needs no Odin toolchain:</p>
+<pre><code>python3 -B tools/check-boundaries.py [ROOT]</code></pre>
+<p>Exit code 0 means pass, 1 means violations, 2 means a usage error such as a missing <code>aliases.odin</code>. Scope is every production <code>*.odin</code> file under the root, including untracked files, minus <code>*_test.odin</code> files, hidden directories and the skip set <code>vendor</code>, <code>examples</code>, <code>tests</code>, <code>testutil</code>, <code>docs</code>, <code>tools</code>, <code>build</code>, <code>graphs</code> and <code>graphify-out</code>. A current run reports 56 production files, 237 imports, 54 JS-capable files and 283 simple facade aliases checked.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr><th>Rule</th><th>Exact check</th><th>Why it exists</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>A subpackage must not import the root facade (<code>"."</code>), resolved from any relative path that lands on the root.</td><td>Subpackages import downward only. A package that imports the facade creates a cycle through the re-exports.</td></tr>
+<tr><td>2</td><td>A portable package, meaning every package directory except <code>NATIVE_DIRS</code>, root included, must not import a native dir. Today <code>NATIVE_DIRS</code> is <code>{"viewport"}</code> only, and the gate also fails if that dir has no production files.</td><td>Keeps Vulkan and desktop code out of the packages that must build for the browser.</td></tr>
+<tr><td>3</td><td>A portable package must not import <code>shared:bifrost/desktop</code>, <code>shared:bifrost/present</code>, <code>vendor:vulkan</code> or <code>shared:weave</code>, including subpaths of those imports.</td><td>Window hosting, presentation, Vulkan and async jobs are host or application concerns. Widgets stay renderer and platform neutral.</td></tr>
+<tr><td>4</td><td>A JS-capable file must not import <code>core:os</code> or a <code>core:os/...</code> subpackage. A file is JS-capable when its <code>#+build</code> constraints admit the <code>js</code> or <code>wasm32</code> tags. Native guards such as <code>#+build !js</code> are exempt.</td><td><code>core:os</code> has no browser implementation. This rule is what lets <code>picker_js.odin</code> replace <code>picker_native.odin</code> cleanly.</td></tr>
+<tr><td>5</td><td>Root facade lines of the form <code>NAME :: pkg.SYM</code> must have a unique <code>NAME</code>, <code>pkg</code> must be imported by the facade, and <code>SYM</code> must be declared in that package's production files. No two names may alias the same symbol.</td><td>Keeps all 283 facade aliases live. A renamed or deleted widget fails here instead of in a consumer build.</td></tr>
+</tbody>
+</table></div>
+<h3 id="boundaries-limits">Documented limits of the gate</h3>
+<p>The gate uses line regexes, not an Odin parser. Its own header documents three limits worth knowing before you trust a pass:</p>
+<ul>
+<li><strong>Indented imports skip rule 4.</strong> Declarations count at any indent, so a local declaration can hide a stale alias and produce a false negative. Indented imports skip the <code>core:os</code> check because their guard is not evaluated.</li>
+<li><strong>Block comments are not stripped.</strong> Import or declaration text inside a block comment still counts as code.</li>
+<li><strong>Compound alias forms are skipped.</strong> Only simple <code>NAME :: pkg.SYM</code> lines are checked for rules 5's target and duplicate-symbol conditions. Compound forms count separately in the summary.</li>
+</ul>
+<p>The <code>#+build</code> evaluation follows Odin conventions: comma means OR, space means AND, separate lines mean AND, and <code>!</code> means NOT. Target tags for JavaScript are <code>js</code> and <code>wasm32</code>.</p>
+<h2 id="frame-lifecycle">Frame composition, overlay stacking and input dispatch</h2>
+<figure class="figure-frame">
+<img class="diagram" src="figures/layers.svg" data-dark="figures/layers.svg" data-light="figures/layers.light.svg" alt="ui.layers builds the page layer first, then overlays in build order: modal dialogs and menus, then floating feedback such as tooltips and toasts built last." loading="lazy">
+<figcaption>Build order is paint order. Content built later sits above content built earlier.</figcaption>
+</figure>
+<figure class="figure-frame">
+<img class="diagram" src="figures/frame-lifecycle.svg" data-dark="figures/frame-lifecycle.svg" data-light="figures/frame-lifecycle.light.svg" alt="One frame: bf.begin, ui.layers, page widgets, overlays in build order, then bf.finish with event dispatch through hooks and command scopes." loading="lazy">
+<figcaption>One frame from <code>bf.begin</code> to <code>bf.finish</code>, with overlay and command dispatch inside it.</figcaption>
+</figure>
+<p>Each frame starts at <code>bf.begin</code>. Call <code>ui.layers</code> once on that root element, before any other widget, and build into the page element it returns. Reserve <code>ui.LAYERS_ID</code> for the stack itself. Give every other interactive control a distinct nonzero ID, usually derived with <code>bf.sub(app.id, "name")</code>.</p>
+<p>Three layer bands come out of that one call, in this order:</p>
+<ul>
+<li><strong>Page.</strong> The element <code>ui.layers</code> returns. Build the page first.</li>
+<li><strong>Modal and menu.</strong> Dialogs, sheets, menus and the command palette, stacked in the order they are built.</li>
+<li><strong>Floating feedback.</strong> Tooltips and toasts. Build them last when they must appear above a dialog.</li>
+</ul>
+<p>Strings and slices passed into widgets are borrowed until the next <code>bf.begin</code> call. Data the app owns, or data allocated from Bifröst frame memory with <code>bf.frame_slice</code> or <code>ui.options</code>, stays valid through event dispatch.</p>
+<h3 id="overlay-focus-trapping">Focus trapping and restore in <code>overlays.layer_card</code></h3>
+<p><code>layer_card</code> builds a card on a new layer and owns its focus lifetime. While <code>open</code> is set, the card takes focus, Tab and Shift+Tab stay inside it through trap elements at both ends of the card, and Escape or a press on the scrim closes it unless <code>sticky</code> is set. However the card closes, focus returns to the element that had it before the card opened. Call <code>dialog</code> or <code>modal_card</code> every frame, including the frame after it closes, so that restore step runs.</p>
+<p>The last overlay built on top wins when several overlays compete for an unfocused frame, through <code>overlay_focus</code>. Menus follow the same pattern: open them with <code>menu_open</code> or <code>Menu.open</code>, and a pick writes the original option index to <code>picked</code> and invokes <code>Menu.on</code>.</p>
+<h3 id="commands-scope-precedence">Command scope precedence</h3>
+<p>Register actions once with <code>commands_add</code>, then pass the same registry to <code>menu_bar</code> and build the editor inside <code>commands_scope</code>. Lookup in <code>commands_match</code> runs in two passes. A binding whose <code>Focus</code> equals the active scope wins over an <code>.All</code> binding, independent of registration order. Within one scope, the first registered binding wins, so a repeated chord there leaves the later binding dead.</p>
+<p><code>commands_dispatch</code> returns true whenever a binding matches, even when the action is disabled. A disabled scoped binding still consumes the shortcut, so the event never falls through to an outer scope or an <code>.All</code> binding. <code>commands_validate</code> reports the first registration conflict, either a missing or duplicate ID or a duplicate binding in one scope, and allocates nothing.</p>
+<h3 id="style-on-event-forwarding">Forwarding order for <code>style.on_event</code></h3>
+<p>Widgets that install their own handlers go through <code>core.hook</code>. The widget handler runs first with the widget's own user pointer. Only an event the widget handler declines reaches the caller's <code>style.on_event</code>, with <code>style.user</code>. That order is deliberate: a control that owns the trigger, such as <code>multi_select_field</code> with <code>on_pick</code>, gets first refusal, and general-purpose observers still see every unhandled event. Value-bound controls such as <code>checkbox</code> and <code>toggle_switch</code> update the model before <code>style.on_click</code> runs. Drag controls report <code>Preview</code> while moving and <code>Commit</code> on a matching release.</p>
+<h2 id="caching">Retained caching, virtualization and measurement</h2>
+<p>Building the full element tree every frame is the normal path. Two mechanisms keep it cheap at scale: mounted widgets reuse unchanged subtrees, and virtual lists build only the rows on screen.</p>
+<h3 id="bf-mount-caching">What <code>bf.mount</code> caches</h3>
+<p>Wrapped paragraph text mounts through <code>bf.mount</code>, so unchanged lines reuse their laid-out result. Visible rows in <code>hex_view</code>, <code>code_view</code>, <code>diff_view</code>, <code>tree_view</code>, <code>log_view</code> and the file <code>picker</code> mount the same way. Moving a hex selection repaints the highlight while reusing unchanged byte labels. Rows leave the cache when they leave the built range, so scrolling a long buffer does not grow memory without bound.</p>
+<p>The command palette caches its ranking separately. Editing the palette query or the searchable options invalidates that ranking. Filtered logs are the exception: they scan their entries on each build so edits show at once, and a custom <code>Log.render</code> replaces the whole row and bypasses <code>Log.prefix</code>.</p>
+<h3 id="core-view-list">Slicing large lists with <code>core.view_list</code></h3>
+<p><code>core.view_list</code> wraps <code>bf.list</code> and builds the visible rows plus a small margin for scrolling. Pass a fixed <code>height</code>, or leave it zero to fill a bounded parent. In the zero case the wrapper measures itself while painting, and the next frame builds that many rows. <code>data_table</code>, <code>tree_view</code>, <code>list_view</code>, <code>hex_view</code>, <code>log_view</code> and <code>code_view</code> all sit on this path, so a view over a large buffer stays responsive without paging the data yourself.</p>
+<h3 id="row-revision">Invalidating custom rows with <code>Row_Revision</code></h3>
+<p>Custom row builders opt into reuse by supplying a <code>Row_Revision</code> procedure, <code>proc(user: rawptr, row: int) -&gt; u64</code>. <code>cached_row</code> stores the revision on a <code>Row_Build</code> widget whose hash is that revision, and <code>bf.mount</code> rebuilds the row only when the revision changes. Start each record's revision at 1 and increment it whenever a displayed value changes. Include everything the builder reads: record identity, column widths, number formats, custom colors and styling. For <code>keyed_table</code> the record key joins the hash, so two records can share a revision without sharing cells. Omit the revision or return zero to run the builder on every visit. Selection, hover, focus and scrolling stay live in either case, because only row contents are reused.</p>
+<h3 id="core-measured">Zero-height and layout-dependent widths with <code>core.Measured</code></h3>
+<p>Some sizes exist only after layout runs. <code>core.Measured</code> is a <code>w</code> and <code>h</code> pair holding the size a box was last painted at. A paint hook records one side through <code>core.measure</code>, and <code>core.measure_hook</code> records the width. When the recorded size changes, the hook calls <code>bf.notify</code> and requests another frame, so the widget builds against the real size on the next frame. <code>core.View</code> embeds a <code>Measured</code> for exactly this: a virtual list with zero height fills its parent one frame late, measures its painted height through <code>view_measure</code>, then builds rows into that height. The same pattern covers wrapped paragraphs whose width depends on layout. A fixed width or a stretched column with a known width wraps on the first frame. A layout-dependent width measures during paint and requests one more.</p>
+<h2 id="portability">Native desktop vs browser runtime</h2>
+<p>Portable packages compile unchanged for both targets. The differences sit in the host, in build-tagged files, and in the imports the boundary gate bans from portable code: <code>shared:bifrost/desktop</code>, <code>shared:bifrost/present</code>, <code>vendor:vulkan</code>, <code>shared:weave</code> and, in JS-capable files, <code>core:os</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr><th>Concern</th><th>Native desktop</th><th>Browser (WebAssembly)</th></tr>
+</thead>
+<tbody>
+<tr><td>Host loop</td><td><code>desktop.run</code> (or <code>desktop.run_threaded</code>) with SDL3 or GLFW</td><td>Compiled to <code>js_wasm32</code>, checked with <code>tools/web.sh check</code></td></tr>
+<tr><td>Renderer</td><td>Vulkan, including MoltenVK on macOS</td><td>WebGPU, with WebGL 2 fallback, through <code>docs/renderer.js</code> and <code>docs/webgpu.mjs</code></td></tr>
+<tr><td>File picker listing</td><td><code>os_lister</code> synchronous scan, or <code>background_lister</code> on a worker thread</td><td>App-supplied in-memory virtual <code>Lister</code>. <code>os_lister</code> is empty, <code>os_places</code> returns no shortcuts</td></tr>
+<tr><td>Paste</td><td>Host clipboard translation</td><td>Plain-text pastes up to 64 KiB in UTF-8. Larger pastes leave the selection unchanged. One multiline editor paste takes one undo step</td></tr>
+<tr><td>Filesystem</td><td>Real files through the lister</td><td>None. The gallery picker uses an in-memory project and cannot read or change files on your computer</td></tr>
+</tbody>
+</table></div>
+<h3 id="picker-build-tags">Picker build tags</h3>
+<p><code>picker/picker_native.odin</code> starts with <code>#+build !js</code> and imports <code>core:os</code>, <code>core:slice</code> and <code>core:strings</code>. It defines <code>os_lister :: Lister{start = os_start, poll = os_poll, cancel = os_cancel}</code> over Odin's synchronous directory reader, plus <code>os_places</code> shortcuts for Home, Downloads, Desktop and the system root. Both native listers follow directory symlinks, retain the first 4,096 visible entries in filesystem order, then sort that subset, and warn when truncated. <code>background_lister</code> runs the same scan on a worker started by <code>background_init</code> and wakes the UI thread when a result is ready.</p>
+<p><code>picker/picker_js.odin</code> starts with <code>#+build js</code> and imports only <code>base:runtime</code> and <code>core:path/slashpath</code>. Its <code>os_lister</code> is an empty <code>Lister{}</code> and <code>os_places</code> returns <code>nil</code>, so browser callers must supply a virtual lister backed by their own data, usually with <code>direct_path = true</code>. The two files declare the same symbols, so the rest of the picker package compiles unchanged. Rule 4 of the boundary gate is what keeps this split honest: the native file is exempt by its <code>!js</code> guard, and the browser file never touches <code>core:os</code>.</p>
+<h3 id="browser-renderer">Browser renderer and input</h3>
+<p>The browser gallery runs the same Odin widgets in WebAssembly and draws them with Bifröst's WebGPU renderer. When WebGPU is unavailable it falls back to WebGL 2. Check the reported preferred backend before counting WebGPU as tested. <code>docs/renderer.js</code> is generated from the pinned Bifröst source by <code>tools/web.sh build</code> and must not be edited by hand. The browser host passes pointer, keyboard and text events to Bifröst, and <code>docs/input.js</code> sends printable characters individually while dropping pasted line breaks in the editor test path. There is no native IME coverage in that test.</p>
+<h2 id="viewport-architecture">Standalone 3D viewport subsystem</h2>
+<p><code>viewport</code> renders a scene to a Vulkan texture and displays it with <code>bf.image</code>. It requires Vulkan, including MoltenVK on macOS, and has no Metal or browser stage. That is why it is the only entry in <code>NATIVE_DIRS</code> in <code>tools/check-boundaries.py</code>: rule 2 stops portable packages importing it, and rules 2 and 3 exempt it from the portable import bans that apply to every other package. It imports <code>shared:bifrost/desktop</code>, <code>shared:bifrost/input</code>, <code>shared:bifrost/present</code> and <code>vendor:vulkan</code> directly, and no widget package.</p>
+<h3 id="stage-handshake">Threaded <code>Stage</code> handshake with <code>desktop.run_threaded</code></h3>
+<p>Start with a zeroed <code>Stage</code> at a stable address and pass <code>viewport.client(&amp;stage)</code> to <code>desktop.run_threaded</code>. The client installs the stage's poll and close callbacks. <code>request</code> stores the latest size and camera, and publishing a frame wakes the renderer. The render thread skips drawing when size and camera are unchanged and the scene is clean. After a successful draw, <code>poll</code> calls <code>desktop.render_redraw</code> to show the new image with the last UI draw list, and a resize keeps the previous image visible until the new one is ready. For camera motion between UI updates, call <code>request</code> from a worker and then <code>desktop.render_wake(render)</code>. Forward shutdown to <code>viewport.close</code>. Resources created for a stage belong to its Vulkan device and must be recreated after reopening, and reopening a closed stage requires supplying the draws again.</p>
+<h3 id="slot-ownership">Slot ownership and temporary yields</h3>
+<p><code>Slot.View</code> is the live scene image. <code>Slot.Preview</code> holds a secondary image, such as a CPU preview still being produced. Keep meshes, textures and draw slices alive until the next <code>set_draws</code> or <code>close</code>. Before freeing a scene, clear its draws with <code>set_draws(&amp;stage, nil)</code>. If a texture also appears in <code>Slot.Preview</code>, wait for <code>set_preview(&amp;stage, render, nil)</code> to succeed before freeing it.</p>
+<p>To lend <code>Slot.View</code> to your own renderer, wait for <code>stage.ready</code>, call <code>view_yield</code>, and publish the replacement with <code>desktop.render_set_image</code>. Keep the replacement alive until <code>view_reclaim</code> succeeds. A failed reclaim leaves the other renderer in charge of the slot.</p>
+<h3 id="host-owned-bindings">Host-owned <code>Render.images</code> lease and generation protocol</h3>
+<p>By default the stage owns the render image-slot slice for the window lifetime. Keep <code>render.images</code> intact on that path. For a host-owned slice, bind the stage instead: preinitialize valid descriptors, then set distinct one-based <code>bind_view</code> and <code>bind_preview</code> indices, a nonzero <code>bind_generation</code> lease, and <code>bind_current</code> pointing at the stable host generation. Leave <code>bind_current</code> nil for the default stage-owned path. Start never overwrites the host slice and close never clears it. The stage checks the lease and both indices before drawing or publishing, and routes updates through <code>desktop.render_set_image</code>, so View and Preview updates keep their retire-then-swap order. Retire both descriptors and stop readers before closing, destroying or reassigning the generation. A stale lease fails publication and keeps the old descriptors.</p>
+<h3 id="viewport-limits">Hard engine limits</h3>
+<ul>
+<li><strong>256 draws per frame.</strong> A frame accepts up to 256 draws. Uploads and draws wait for GPU completion on the render thread.</li>
+<li><strong><code>u16</code> indices.</strong> Meshes use 16-bit indices. Skin vertices on the CPU before upload, because the shaders ignore joint indices and weights.</li>
+<li><strong>CPU skinning.</strong> The caller skins vertices. If <code>upload_meshes</code> rejects a batch, it leaves the previous meshes intact.</li>
+<li><strong>Vulkan only.</strong> No Metal stage and no browser stage. Keep the camera, controller and picking math if you need a larger scene with your own renderer.</li>
+</ul>
+<p>Transparent meshes sort back to front by their bounds centers, with no depth write in <code>Draw.alpha</code> mode <code>.Blend</code>, so intersecting surfaces can blend in the wrong order. That, plus the synchronous upload waits, makes the bundled stage a fit for inspecting individual assets and small scenes rather than continuous large-scene animation.</p>
+</article>
+</main>
+<aside class="toc" aria-label="On this page">
+<h4>On this page</h4>
+<ul id="toc-list"></ul>
+</aside>
+</div>
+<footer class="site-footer">
+<p>Bifröst UI documentation. Engine: <a href="https://github.com/hectormiguel1/bifrost/tree/next">github.com/hectormiguel1/bifrost</a>. Widgets: <a href="https://github.com/hectormiguel1/bifrost-ui/tree/next">github.com/hectormiguel1/bifrost-ui</a>.</p>
+</footer>
+<script src="site/site.js" defer></script>
+</body>
+</html>
