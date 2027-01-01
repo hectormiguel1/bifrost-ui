@@ -81,6 +81,10 @@ header{
   padding:6px 12px;
   white-space:nowrap;
 }
+.site-nav{display:flex;align-items:center;gap:2px;white-space:nowrap}
+.site-nav a{color:var(--muted);font-size:14px;padding:6px 8px;border-radius:8px}
+.site-nav a:hover{color:var(--text);background:var(--btn);text-decoration:none}
+.site-nav a[aria-current="page"]{color:var(--text)}
 .engine-link svg{flex:none;width:12px;height:12px}
 .engine-link:hover{color:var(--accent);border-color:var(--accent-line);text-decoration:none}
 #fullscreen:focus-visible,a:focus-visible{
@@ -148,6 +152,9 @@ footer{
 }
 footer p{margin:0}
 footer nav{display:flex;flex-wrap:wrap;gap:6px 14px}
+@media (max-width:1100px){
+  .site-nav{display:none}
+}
 @media (max-width:760px){
   header{padding:8px 12px;flex-wrap:wrap;row-gap:8px}
   .brand span{display:none}
@@ -172,6 +179,13 @@ footer nav{display:flex;flex-wrap:wrap;gap:6px 14px}
     <span>Component gallery</span>
   </div>
   <a class="engine-link" href="https://hectormiguel1.github.io/bifrost/" target="_blank" rel="noopener">Engine playground<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M4 2h6v6M10 2 2 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  <nav class="site-nav" aria-label="Site">
+    <a href="docs.html">Docs</a>
+    <a href="architecture.html">Architecture</a>
+    <a href="usage.html">Usage</a>
+    <a href="api.html">API</a>
+    <a href="wiki.html">Wiki</a>
+  </nav>
   <div class="spacer"></div>
   <span id="status" role="status">Loading gallery</span>
   <button id="fullscreen" type="button" aria-controls="stage">Fullscreen</button>
@@ -187,6 +201,11 @@ footer nav{display:flex;flex-wrap:wrap;gap:6px 14px}
 <footer>
   <p>Odin and Bifröst UI.</p>
   <nav aria-label="Links">
+    <a href="docs.html">Docs</a>
+    <a href="architecture.html">Architecture</a>
+    <a href="usage.html">Usage</a>
+    <a href="api.html">API</a>
+    <a href="wiki.html">Wiki</a>
     <a href="https://github.com/hectormiguel1/bifrost-ui/tree/next">Source</a>
     <a href="trees.png">trees.png</a>
     <a href="files.png">files.png</a>

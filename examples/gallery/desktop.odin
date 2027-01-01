@@ -1,7 +1,7 @@
 #+build !js
 package gallery
 
-import sdl "bifrost:desktop/sdl"
+import sdl "shared:bifrost/desktop/sdl"
 import "core:fmt"
 import "core:os"
 

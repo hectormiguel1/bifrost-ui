@@ -38,10 +38,10 @@ A difference means the release checkout needs fresh assets or a toolchain compar
 
 ## Three-repository workflow
 
-Place Weave alongside Bifröst UI and run the following from the UI root. The example runs without a window and draws a CPU preview. Use `-collection:bifrost=../bifrost` to exercise a candidate sibling engine and record its revision separately.
+Place Bifröst and Weave alongside Bifröst UI and run the following from the UI root. `-collection:shared=..` loads `../bifrost` and `../weave`. Check out Bifröst UI's pinned engine revision in `../bifrost` for the pinned run, or a candidate engine revision, and record all three revisions. The example runs without a window and draws a CPU preview.
 
 ```sh
-odin test examples/asset_workflow -collection:bifrost=vendor/bifrost -collection:weave=../weave -define:ODIN_TEST_THREADS=1
+odin test examples/asset_workflow -collection:shared=.. -define:ODIN_TEST_THREADS=1
 ```
 
 The test clicks real tiles, holds one request while selecting another, edits through the inspector, injects an I/O error, cancels and removes pending assets, and checks shutdown. It uses fixed-size values for progress and results. For heap-backed results see Weave's `owned_consumer_test.odin`.
@@ -49,7 +49,7 @@ The test clicks real tiles, holds one request while selecting another, edits thr
 The [owned transfer test](../examples/asset_workflow/transfer_test.odin) needs both `weave.then_on_owned` and `bifrost.set_state_owned`. With matching sibling checkouts, run this variant and record all three revisions.
 
 ```sh
-odin test examples/asset_workflow -collection:bifrost=../bifrost -collection:weave=../weave -define:WORKFLOW_OWNED=true -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+odin test examples/asset_workflow -collection:shared=.. -define:WORKFLOW_OWNED=true -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_TRACK_MEMORY=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 ```
 
 The host pumps one completion at a time. The test counts one release per Blob after application, unmount before delivery and dispatcher discard. Weave's `dispatcher_owned_test.odin` covers a full queue and retry. Run the pinned workflow separately to check compatibility.

@@ -3,11 +3,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ODIN=${ODIN:-odin}
-BIFROST_DIR=${BIFROST_DIR:-vendor/bifrost}
-COL="-collection:bifrost=$BIFROST_DIR"
+SHARED_DIR=${SHARED_DIR:-vendor}
+COL="-collection:shared=$SHARED_DIR"
 
-if [[ ! -f "$BIFROST_DIR/bifrost.odin" ]]; then
-	echo "Missing Bifröst at '$BIFROST_DIR'. Run: git submodule update --init --recursive" >&2
+if [[ ! -f "$SHARED_DIR/bifrost/bifrost.odin" ]]; then
+	echo "Missing Bifröst at '$SHARED_DIR/bifrost'. Run: git submodule update --init --recursive" >&2
 	exit 1
 fi
 
@@ -20,7 +20,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 run_boundaries() {
 	echo "==> boundaries (static, read-only)"
-	python3 -B tools/check-boundaries.py
+	"$ODIN" run tools/check_boundaries -out:"$tmp/check-boundaries" -vet -strict-style
 }
 
 run_unit() {

@@ -1,7 +1,7 @@
 package ui_text
 
-import bf "bifrost:."
-import bft "bifrost:text"
+import bf "shared:bifrost"
+import bft "shared:bifrost/text"
 import "base:runtime"
 import "core:strings"
 import "core:unicode/utf8"

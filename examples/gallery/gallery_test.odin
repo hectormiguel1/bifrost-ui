@@ -1,7 +1,7 @@
 #+build !js
 package gallery
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../../testutil"
 import "core:testing"
 

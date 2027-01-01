@@ -2,9 +2,9 @@
 package gallery
 
 import "base:runtime"
-import bf "bifrost:."
-import input "bifrost:input"
-import sc "bifrost:scene"
+import bf "shared:bifrost"
+import input "shared:bifrost/input"
+import sc "shared:bifrost/scene"
 
 @(private = "file") g_ui: bf.UI
 @(private = "file") g_gallery: Gallery

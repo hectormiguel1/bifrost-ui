@@ -14,6 +14,7 @@ This release needs the pinned Bifröst revision, `9058546`. Run `git submodule u
 - `popover` now uses `overlays.layer_card`, keeping Tab inside the open popover and restoring focus when closed from outside.
 - Code editor undo and redo now keep the document's allocator instead of switching to the UI allocator.
 - Node editor drags and pans now require pointer capture, and Escape cancels them. Only a middle drag counts as a held auxiliary pan.
+- Clients switch to `-collection:shared=...` and import `shared:bifrost`, `shared:bifrost-ui` and `shared:weave` instead of separate per-library collections.
 
 ## 0.2.0 · 2026-12-30
 

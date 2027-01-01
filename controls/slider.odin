@@ -1,6 +1,6 @@
 package controls
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:math"
 import "../core"
 

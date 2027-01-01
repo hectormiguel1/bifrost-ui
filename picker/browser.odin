@@ -1,7 +1,7 @@
 package picker
 
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import "../controls"
 import "../core"
 import "../data"

@@ -1,6 +1,6 @@
 package ui_text
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:math"
 import "core:hash"
 import "../core"

@@ -118,10 +118,10 @@ Callbacks receive `Path_Policy.user`, which defaults to the lister user at initi
 
 The [headless example](../examples/weave_picker/main.odin) uses two virtual folders. It starts a read of `/slow`, navigates to `/fast` while that read is blocked, then releases it. Only the two visible entries in `/fast` reach the picker. The example uses a semaphore in place of a window event loop.
 
-With the [Weave next branch](https://github.com/hectormiguel1/weave/tree/next) beside this checkout, run the following from the Bifröst UI root. Linux amd64 needs NASM on `PATH`.
+With [Bifröst](https://github.com/hectormiguel1/bifrost) and the [Weave next branch](https://github.com/hectormiguel1/weave/tree/next) beside this repository, run the following from the Bifröst UI root. Linux amd64 needs NASM on `PATH`.
 
 ```sh
-odin run examples/weave_picker -collection:bifrost=vendor/bifrost -collection:weave=../weave
+odin run examples/weave_picker -collection:shared=..
 ```
 
 Pass a scan callback and its data to `picker.background_init(&worker, wake, scan, user)`. The callback borrows the directory string for the duration of the call. Copy the result path, errors, entries and their strings into the supplied allocator. The example frees the Weave listing with `w.free_listing` after copying. Its small virtual provider returns a complete listing. The native 4,096-entry limit does not apply.

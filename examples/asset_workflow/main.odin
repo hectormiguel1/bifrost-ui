@@ -1,8 +1,8 @@
 #+build !js
 package asset_workflow
 
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -10,7 +10,7 @@ import "core:sync"
 import "core:thread"
 import "core:time"
 import ui "../.."
-import w "weave:."
+import w "shared:weave"
 
 TIMEOUT :: 5 * time.Second
 VIEW_W :: f32(820)

@@ -2,8 +2,8 @@
 // Every widget reads and writes Tables, so sorting, filtering, selection and edits persist.
 package gallery
 
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import "core:strings"
 import ui "../.."
 

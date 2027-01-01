@@ -2,8 +2,8 @@ package commands
 
 import "../core"
 
-import bf "bifrost:."
-import "bifrost:input"
+import bf "shared:bifrost"
+import "shared:bifrost/input"
 import "core:slice"
 import "core:strings"
 import "../controls"

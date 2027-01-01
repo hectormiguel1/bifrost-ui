@@ -1,6 +1,6 @@
 package forms
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:math"
 import "../controls"
 import "../core"

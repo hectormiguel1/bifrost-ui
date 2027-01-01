@@ -1,6 +1,6 @@
 package core
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 
 // Retained per draggable, under its id.
 Drag :: struct {

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Bifröst UI API reference</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect x='1' y='2' width='24' height='3.4' rx='1.7' fill='%23f26d6d'/%3E%3Crect x='1' y='6.6' width='24' height='3.4' rx='1.7' fill='%23f5a524'/%3E%3Crect x='1' y='11' width='24' height='3.4' rx='1.7' fill='%234ade80'/%3E%3Crect x='1' y='15.4' width='24' height='3.4' rx='1.7' fill='%2360a5fa'/%3E%3Crect x='1' y='19.8' width='24' height='3.4' rx='1.7' fill='%23a78bfa'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="nav-toggle" id="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  <a class="brand" href="docs.html">
+    <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="2" width="24" height="3.4" rx="1.7" fill="#f26d6d"/><rect x="1" y="6.6" width="24" height="3.4" rx="1.7" fill="#f5a524"/><rect x="1" y="11" width="24" height="3.4" rx="1.7" fill="#4ade80"/><rect x="1" y="15.4" width="24" height="3.4" rx="1.7" fill="#60a5fa"/><rect x="1" y="19.8" width="24" height="3.4" rx="1.7" fill="#a78bfa"/></svg>
+    <b>Bifröst UI</b><span>Docs</span>
+  </a>
+  <nav class="topnav" aria-label="Primary">
+    <a href="index.html">Gallery</a><a href="docs.html">Docs</a><a href="architecture.html">Architecture</a><a href="usage.html">Usage</a><a href="api.html" aria-current="page">API</a><a href="wiki.html">Wiki</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="topbar-actions"><a class="pill-link" href="https://hectormiguel1.github.io/bifrost/">Engine ↗</a><a class="pill-link" href="https://github.com/hectormiguel1/bifrost-ui/tree/next">GitHub</a><button class="theme-btn" id="theme-toggle" type="button" aria-label="Switch color theme">Light</button></div>
+</header>
+<div class="layout layout-api">
+  <aside class="sidebar" id="sidebar" aria-label="Packages">
+    <nav class="nav-group" aria-label="Core and primitives"><p class="nav-label">Core &amp; primitives</p><ul><li><a href="#pkg-core">core</a></li></ul></nav>
+    <nav class="nav-group" aria-label="Controls and forms"><p class="nav-label">Controls &amp; forms</p><ul><li><a href="#pkg-controls">controls</a></li><li><a href="#pkg-forms">forms</a></li></ul></nav>
+    <nav class="nav-group" aria-label="Layout and navigation"><p class="nav-label">Layout &amp; navigation</p><ul><li><a href="#pkg-layout">layout</a></li><li><a href="#pkg-navigation">navigation</a></li></ul></nav>
+    <nav class="nav-group" aria-label="Overlays and commands"><p class="nav-label">Overlays &amp; commands</p><ul><li><a href="#pkg-overlays">overlays</a></li><li><a href="#pkg-commands">commands</a></li></ul></nav>
+    <nav class="nav-group" aria-label="Data, text and workspace"><p class="nav-label">Data, text &amp; workspace</p><ul><li><a href="#pkg-data">data</a></li><li><a href="#pkg-text">text</a></li><li><a href="#pkg-workspace">workspace</a></li></ul></nav>
+    <nav class="nav-group" aria-label="Charts and animation"><p class="nav-label">Charts &amp; animation</p><ul><li><a href="#pkg-charts">charts</a></li><li><a href="#pkg-animation">animation</a></li></ul></nav>
+    <nav class="nav-group" aria-label="Optional packages"><p class="nav-label">Optional packages</p><ul><li><a href="#pkg-picker">picker</a></li><li><a href="#pkg-viewport">viewport</a></li></ul></nav>
+    <nav class="nav-group" aria-label="Root facade"><ul><li><a href="https://github.com/hectormiguel1/bifrost-ui/blob/next/aliases.odin">Root facade aliases</a></li></ul></nav>
+  </aside>
+  <main class="content" id="main">
+    <div class="prose">
+    <section class="hero">
+      <p class="eyebrow">API reference</p>
+      <h1>Bifröst UI packages</h1>
+      <p class="lead">The root <code>shared:bifrost-ui</code> facade in <a href="https://github.com/hectormiguel1/bifrost-ui/blob/next/aliases.odin"><code>aliases.odin</code></a> exports 283 aliases from 12 portable families. Import a package directly with <code>shared:bifrost-ui/&lt;pkg&gt;</code> for its complete API. <code>shared:bifrost-ui/picker</code> and <code>shared:bifrost-ui/viewport</code> are opt-in packages and are not re-exported by the facade.</p>
+    </section>
+    <div class="kvs" aria-label="API totals">
+      <div class="kv"><b>14</b><span>packages</span></div><div class="kv"><b>505</b><span>public symbols</span></div><div class="kv"><b>283</b><span>root aliases</span></div><div class="kv"><b>13</b><span>portable packages</span></div><div class="kv"><b>1</b><span>native package</span></div>
+    </div>
+    <section class="api-toolbar" aria-label="API filters">
+      <label class="api-search-label" for="api-search">Search API</label>
+      <input id="api-search" type="search" placeholder="Filter symbols, signatures, docs, or ui aliases... (press /)" aria-label="Filter API symbols">
+      <div class="filter-row" id="api-pkg-filters" role="group" aria-label="Filter by package"></div>
+      <div class="filter-row" id="api-kind-filters" role="group" aria-label="Filter by kind">
+        <button class="filter-pill is-active" type="button" data-kind="all">All</button><button class="filter-pill" type="button" data-kind="proc">Procedures</button><button class="filter-pill" type="button" data-kind="struct">Structs</button><button class="filter-pill" type="button" data-kind="enum">Enums</button><button class="filter-pill" type="button" data-kind="const">Constants</button><button class="filter-pill" type="button" data-kind="type">Types</button><button class="filter-pill" type="button" data-kind="root-alias">Root aliases</button>
+      </div>
+      <div class="filter-row" id="api-portability" role="group" aria-label="Filter by portability">
+        <button class="filter-pill is-active" type="button" data-portability="all">All packages</button><button class="filter-pill" type="button" data-portability="portable">Portable</button><button class="filter-pill" type="button" data-portability="native">Native</button>
+      </div>
+      <p class="api-count" id="api-count" role="status">Loading API reference...</p>
+    </section>
+    <div id="api-root"></div>
+    <noscript>
+      <section class="api-noscript"><h2>Packages</h2>
+        <ul>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/core">core</a> <code>shared:bifrost-ui/core</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/controls">controls</a> <code>shared:bifrost-ui/controls</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/forms">forms</a> <code>shared:bifrost-ui/forms</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/layout">layout</a> <code>shared:bifrost-ui/layout</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/navigation">navigation</a> <code>shared:bifrost-ui/navigation</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/overlays">overlays</a> <code>shared:bifrost-ui/overlays</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/commands">commands</a> <code>shared:bifrost-ui/commands</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/data">data</a> <code>shared:bifrost-ui/data</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/text">text</a> <code>shared:bifrost-ui/text</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/workspace">workspace</a> <code>shared:bifrost-ui/workspace</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/charts">charts</a> <code>shared:bifrost-ui/charts</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/animation">animation</a> <code>shared:bifrost-ui/animation</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/picker">picker</a> <code>shared:bifrost-ui/picker</code></li>
+          <li><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next/viewport">viewport</a> <code>shared:bifrost-ui/viewport</code></li>
+        </ul>
+      </section>
+    </noscript>
+    </div>
+  </main>
+</div>
+<footer class="site-footer">
+  <p>Odin and Bifröst UI.</p>
+  <nav aria-label="Footer"><a href="index.html">Gallery</a><a href="docs.html">Docs</a><a href="architecture.html">Architecture</a><a href="usage.html">Usage</a><a href="wiki.html">Wiki</a><a href="https://github.com/hectormiguel1/bifrost-ui/tree/next">Source</a></nav>
+</footer>
+<script src="site/api-data.js" defer></script>
+<script src="site/site.js" defer></script>
+</body>
+</html>

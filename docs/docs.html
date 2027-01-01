@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Bifröst UI docs: an Odin widget library for Bifröst, with package guides, quick start, API reference and ecosystem links.">
+<title>Docs | Bifröst UI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect x='1' y='2' width='24' height='3.4' rx='1.7' fill='%23f26d6d'/%3E%3Crect x='1' y='6.6' width='24' height='3.4' rx='1.7' fill='%23f5a524'/%3E%3Crect x='1' y='11' width='24' height='3.4' rx='1.7' fill='%234ade80'/%3E%3Crect x='1' y='15.4' width='24' height='3.4' rx='1.7' fill='%2360a5fa'/%3E%3Crect x='1' y='19.8' width='24' height='3.4' rx='1.7' fill='%23a78bfa'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site/style.css">
+<script defer src="site/site.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <button id="nav-toggle" class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="brand" href="docs.html">
+    <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true" focusable="false">
+      <rect x="1" y="2" width="24" height="3.4" rx="1.7" fill="#f26d6d"/>
+      <rect x="1" y="6.6" width="24" height="3.4" rx="1.7" fill="#f5a524"/>
+      <rect x="1" y="11" width="24" height="3.4" rx="1.7" fill="#4ade80"/>
+      <rect x="1" y="15.4" width="24" height="3.4" rx="1.7" fill="#60a5fa"/>
+      <rect x="1" y="19.8" width="24" height="3.4" rx="1.7" fill="#a78bfa"/>
+    </svg>
+    <b>Bifröst UI</b><span>Docs</span>
+  </a>
+  <nav class="topnav" aria-label="Primary">
+    <a href="index.html">Gallery</a>
+    <a href="docs.html" aria-current="page">Docs</a>
+    <a href="architecture.html">Architecture</a>
+    <a href="usage.html">Usage</a>
+    <a href="api.html">API</a>
+    <a href="wiki.html">Wiki</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="topbar-actions">
+    <a class="pill-link" href="https://hectormiguel1.github.io/bifrost/" target="_blank" rel="noopener">Engine ↗</a>
+    <a class="pill-link" href="https://github.com/hectormiguel1/bifrost-ui/tree/next" target="_blank" rel="noopener">GitHub</a>
+    <button id="theme-toggle" class="theme-btn" type="button">Light</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="Site sections">
+    <div class="nav-group">
+      <p class="nav-label">Start</p>
+      <ul>
+        <li><a href="docs.html" aria-current="page">Docs hub</a></li>
+        <li><a href="index.html">Live gallery</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <p class="nav-label">Guides</p>
+      <ul>
+        <li><a href="architecture.html">Architecture</a></li>
+        <li><a href="usage.html">Usage</a></li>
+        <li><a href="api.html">API reference</a></li>
+        <li><a href="wiki.html">Engineering wiki</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <p class="nav-label">This page</p>
+      <ul>
+        <li><a href="#explore">Explore</a></li>
+        <li><a href="#quickstart">Quick start</a></li>
+        <li><a href="#packages">Packages</a></li>
+        <li><a href="#diagrams">Diagrams</a></li>
+        <li><a href="#ecosystem">Ecosystem</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main id="main" class="content">
+    <div class="prose">
+      <section class="hero">
+        <p class="eyebrow">Docs hub</p>
+        <h1>Bifröst UI</h1>
+        <p class="lead">An Odin widget library for Bifröst. It has 14 packages. 12 re-export through the root <code>ui</code> package, and <code>picker</code> and <code>viewport</code> are optional. Native hosts use Vulkan, SDL3 or GLFW. Browser builds run on WebAssembly with WebGPU or WebGL 2.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="index.html">Try live gallery</a>
+          <a class="btn" href="api.html">Browse API reference</a>
+        </div>
+      </section>
+
+      <div class="kvs">
+        <div class="kv"><b>14</b><span>packages</span></div>
+        <div class="kv"><b>505</b><span>public symbols</span></div>
+        <div class="kv"><b>283</b><span>root ui aliases</span></div>
+        <div class="kv"><b>5</b><span>static boundary rules</span></div>
+        <div class="kv"><b>dev-2026-12-nightly:709b1cf</b><span>Odin</span></div>
+        <div class="kv"><b>0cb811e</b><span>Bifröst</span></div>
+      </div>
+
+      <h2 id="explore">Explore</h2>
+      <div class="card-grid">
+        <a class="card card-link" href="architecture.html">
+          <h3>Architecture and boundaries</h3>
+          <p>Package layers, dependency direction and the static rules that keep them apart.</p>
+        </a>
+        <a class="card card-link" href="usage.html">
+          <h3>Usage and guides</h3>
+          <p>Setup steps, the shared collection and a complete Mixer app.</p>
+        </a>
+        <a class="card card-link" href="api.html">
+          <h3>Full API reference</h3>
+          <p>Every public symbol with its signature, doc line and source link. Filter by package, kind or portability.</p>
+        </a>
+        <a class="card card-link" href="wiki.html">
+          <h3>Engineering wiki</h3>
+          <p>Background notes on design decisions and the trade-offs behind them.</p>
+        </a>
+      </div>
+
+      <h2 id="quickstart">Quick start</h2>
+      <p>Add Bifröst and Bifröst UI as submodules under <code>vendor/</code>. Both packages then resolve through one <code>shared</code> collection.</p>
+      <pre><code>git submodule add https://github.com/hectormiguel1/bifrost.git vendor/bifrost
+git submodule add --branch next https://github.com/hectormiguel1/bifrost-ui.git vendor/bifrost-ui
+odin build . -collection:shared=vendor</code></pre>
+      <p>Point your editor at the same collection with <code>ols.json</code>:</p>
+      <pre><code>{"collections": [{"name": "shared", "path": "vendor"}]}</code></pre>
+      <p>Then import both packages in your app:</p>
+      <pre><code>import bf "shared:bifrost"
+import ui "shared:bifrost-ui"</code></pre>
+      <p>For the full Mixer app, see <a href="usage.html">Usage and guides</a>.</p>
+
+      <h2 id="packages">Packages</h2>
+      <p>Each package name links to its section in the <a href="api.html">API reference</a>. Only the viewport needs Vulkan.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Package</th><th>Portability</th><th>Root <code>ui</code></th><th>Role</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><a href="api.html#pkg-core"><code>core</code></a></td><td>Portable</td><td>Yes</td><td>Theme and base layout (<code>dark_theme</code>, <code>row</code>, <code>column</code>, <code>fill</code>).</td></tr>
+            <tr><td><a href="api.html#pkg-controls"><code>controls</code></a></td><td>Portable</td><td>Yes</td><td>Buttons, icons, text and number fields, toggles, sliders and color pickers.</td></tr>
+            <tr><td><a href="api.html#pkg-forms"><code>forms</code></a></td><td>Portable</td><td>Yes</td><td>Validated, autocomplete, tag and multi-select fields, calendar and time field.</td></tr>
+            <tr><td><a href="api.html#pkg-layout"><code>layout</code></a></td><td>Portable</td><td>Yes</td><td>Scaffold, app bar, tabs, nav rail, drawers, sheets, split panes and <code>studio</code>.</td></tr>
+            <tr><td><a href="api.html#pkg-navigation"><code>navigation</code></a></td><td>Portable</td><td>Yes</td><td>Navigation bar, wizard stepper, carousel, popover and notification center.</td></tr>
+            <tr><td><a href="api.html#pkg-overlays"><code>overlays</code></a></td><td>Portable</td><td>Yes</td><td>Surfaces, panels, badges, progress, dialogs, toasts, dropdowns and command palette.</td></tr>
+            <tr><td><a href="api.html#pkg-commands"><code>commands</code></a></td><td>Portable</td><td>Yes</td><td>Command scopes, menu bar and shortcut recorder.</td></tr>
+            <tr><td><a href="api.html#pkg-data"><code>data</code></a></td><td>Portable</td><td>Yes</td><td>List, tree, property grid, data table and data grid views.</td></tr>
+            <tr><td><a href="api.html#pkg-text"><code>text</code></a></td><td>Portable</td><td>Yes</td><td>Paragraphs, text area, code editor, diff, hex, code and log views, markdown.</td></tr>
+            <tr><td><a href="api.html#pkg-workspace"><code>workspace</code></a></td><td>Portable</td><td>Yes</td><td>Document tabs, dock area, workbench, inspector, asset grid and image viewer.</td></tr>
+            <tr><td><a href="api.html#pkg-charts"><code>charts</code></a></td><td>Portable</td><td>Yes</td><td>Charts, node editor, circular progress and skeleton loaders.</td></tr>
+            <tr><td><a href="api.html#pkg-animation"><code>animation</code></a></td><td>Portable</td><td>Yes</td><td>Timeline, transport controls, curve plot and curve evaluation.</td></tr>
+            <tr><td><a href="api.html#pkg-picker"><code>picker</code></a></td><td>Portable</td><td>No</td><td>File dialog and browser. Slow disks can use a background lister.</td></tr>
+            <tr><td><a href="api.html#pkg-viewport"><code>viewport</code></a></td><td>Native Vulkan</td><td>No</td><td>3D mesh rendering, camera controls and picking.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="diagrams">Diagrams</h2>
+      <figure class="figure-frame">
+        <a href="architecture.html">
+          <img class="diagram" src="figures/stack.svg" data-dark="figures/stack.svg" data-light="figures/stack.light.svg" width="1080" height="436" alt="Your Odin application calls ui, picker and viewport, which build on Bifröst through -collection:shared=vendor. Optional Weave tasks handle background I/O and async Lister jobs.">
+        </a>
+        <figcaption>Package stack. Your application calls <code>ui</code>, <code>picker</code> and <code>viewport</code>, all built on Bifröst.</figcaption>
+      </figure>
+      <p><a href="architecture.html">Read the architecture guide</a> for the layers and the boundary rules behind this stack.</p>
+
+      <h2 id="ecosystem">Ecosystem</h2>
+      <ul>
+        <li><a href="https://hectormiguel1.github.io/bifrost/">Bifröst Engine Playground</a> runs the engine in the browser.</li>
+        <li>Bifröst Engine docs on GitHub:
+          <a href="https://github.com/hectormiguel1/bifrost/blob/next/docs/architecture.md">architecture.md</a>,
+          <a href="https://github.com/hectormiguel1/bifrost/blob/next/docs/views.md">views.md</a>,
+          <a href="https://github.com/hectormiguel1/bifrost/blob/next/docs/embedding.md">embedding.md</a>,
+          <a href="https://github.com/hectormiguel1/bifrost/blob/next/docs/renderers.md">renderers.md</a>.
+        </li>
+        <li><a href="https://github.com/hectormiguel1/weave">Weave</a> is the optional background task runner for I/O and async Lister jobs.</li>
+        <li><a href="https://github.com/hectormiguel1/bifrost-ui">Bifröst UI on GitHub</a> holds the source and releases.</li>
+      </ul>
+    </div>
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    <p class="toc-title">On this page</p>
+    <ul id="toc-list"></ul>
+  </aside>
+</div>
+
+<footer class="site-footer">
+  <p>Odin and Bifröst UI.</p>
+  <nav aria-label="Footer">
+    <a href="index.html">Gallery</a>
+    <a href="api.html">API</a>
+    <a href="https://hectormiguel1.github.io/bifrost/">Engine playground</a>
+    <a href="https://github.com/hectormiguel1/bifrost-ui">Source</a>
+  </nav>
+</footer>
+</body>
+</html>

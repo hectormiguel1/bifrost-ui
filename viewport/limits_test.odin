@@ -1,7 +1,7 @@
 package viewport
 
-import "bifrost:desktop"
-import "bifrost:host"
+import "shared:bifrost/desktop"
+import "shared:bifrost/host"
 import "core:fmt"
 import "core:math/linalg"
 import "core:os"

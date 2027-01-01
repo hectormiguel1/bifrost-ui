@@ -1,8 +1,8 @@
 package controls
 
-import bf "bifrost:."
-import "bifrost:edit"
-import bft "bifrost:text"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import bft "shared:bifrost/text"
 import "core:fmt"
 import "core:strconv"
 import "core:time"

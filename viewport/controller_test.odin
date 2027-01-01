@@ -3,7 +3,7 @@ package viewport
 import "core:math"
 import "core:math/linalg"
 import "core:testing"
-import "bifrost:input"
+import "shared:bifrost/input"
 
 @(private = "file")
 Step :: struct { kind: input.Kind, button: input.Button, x, y: f32, shift: bool }
