@@ -8,21 +8,62 @@ package viewport
 @(require) import "shared:bifrost/host"
 @(require) import "core:log"
 @(require) import "core:strings"
+import sdl "vendor:sdl3"
 @(require) import vk "vendor:vulkan"
 
+Test_Host :: struct {
+	window: ^sdl.Window,
+	host:   host.Host,
+}
+
 Test_GPU :: struct {
-	host: host.Host,
-	c:    Context,
+	using th: Test_Host,
+	c:        Context,
 }
 
 live_enabled :: proc() -> bool {
 	return os.get_env("VIEWPORT_GPU", context.temp_allocator) == "1"
 }
 
+@(private = "file")
+test_sdl_surface :: proc(window: rawptr, instance: vk.Instance, out: ^vk.SurfaceKHR) -> bool {
+	return sdl.Vulkan_CreateSurface(cast(^sdl.Window)window, instance, nil, out)
+}
+
+test_open_host :: proc(t: ^testing.T, th: ^Test_Host, title: cstring) -> bool {
+	if !testing.expect(t, sdl.InitSubSystem({.VIDEO})) do return false
+	th.window = sdl.CreateWindow(title, 64, 64, {.VULKAN, .HIDDEN})
+	if !testing.expect(t, th.window != nil) {
+		sdl.QuitSubSystem({.VIDEO})
+		return false
+	}
+	count: u32
+	ext := sdl.Vulkan_GetInstanceExtensions(&count)
+	if !testing.expect(t, ext != nil) {
+		test_close_host(th)
+		return false
+	}
+	loader := rawptr(sdl.Vulkan_GetVkGetInstanceProcAddr())
+	if !testing.expect_value(t, host.open_vulkan(&th.host, title, loader, ext[:count], th.window, test_sdl_surface), vk.Result.SUCCESS) {
+		test_close_host(th)
+		return false
+	}
+	return true
+}
+
+test_close_host :: proc(th: ^Test_Host) {
+	host.close_vulkan(&th.host)
+	if th.window != nil {
+		sdl.DestroyWindow(th.window)
+		th.window = nil
+		sdl.QuitSubSystem({.VIDEO})
+	}
+}
+
 // Opens a hidden device and context; false skips (VIEWPORT_GPU != 1) or failed open.
 test_open :: proc(t: ^testing.T, g: ^Test_GPU, staging := STAGING_SIZE) -> bool {
 	if !live_enabled() do return false
-	if !testing.expect_value(t, host.open(&g.host, "viewport-test", 64, 64, false), vk.Result.SUCCESS) do return false
+	if !test_open_host(t, &g.th, "viewport-test") do return false
 	if !testing.expect_value(t, context_init(&g.c, host.present_handles(&g.host), staging), vk.Result.SUCCESS) {
 		test_close(g)
 		return false
@@ -32,7 +73,7 @@ test_open :: proc(t: ^testing.T, g: ^Test_GPU, staging := STAGING_SIZE) -> bool 
 
 test_close :: proc(g: ^Test_GPU) {
 	context_destroy(&g.c)
-	host.close(&g.host)
+	test_close_host(&g.th)
 }
 
 // Copies a device-local buffer back to host memory with the context's own submission.
@@ -328,10 +369,10 @@ limit_count_create_image :: proc "system" (
 @(test)
 device_limits_bound_images_and_targets :: proc(t: ^testing.T) {
 	if !live_enabled() do return
-	host_: host.Host
-	if !testing.expect_value(t, host.open(&host_, "viewport-limits", 64, 64, false), vk.Result.SUCCESS) do return
-	defer host.close(&host_)
-	h := host.present_handles(&host_)
+	th: Test_Host
+	if !test_open_host(t, &th, "viewport-limits") do return
+	defer test_close_host(&th)
+	h := host.present_handles(&th.host)
 	limit_real_resolve = h.resolve
 	h.resolve = limit_resolve
 	fail := vk.Result.ERROR_INITIALIZATION_FAILED

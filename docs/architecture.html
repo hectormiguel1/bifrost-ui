@@ -78,7 +78,7 @@
 <li><strong>Bifröst (<code>shared:bifrost</code>).</strong> Element tree, layout, events, text, editing and rendering. Widget code calls it through <code>bf.*</code> procedures and <code>bf.Element</code> values.</li>
 <li><strong>Optional Weave jobs.</strong> Background work such as a virtual folder scan. A completed job wakes the UI thread, which polls the result on the next frame and drops stale results. Portable packages never import <code>shared:weave</code>. The application wires Weave to a <code>picker.Lister</code> or a background callback instead.</li>
 </ul>
-<p>Hosts differ at the bottom only. Native apps use <code>desktop.run</code> or <code>desktop.run_threaded</code> with SDL3 or GLFW and Vulkan, including MoltenVK on macOS. The browser host passes pointer, keyboard and text events into the same view.</p>
+<p>Hosts differ at the bottom only. Native apps use <code>desktop.run</code> or <code>desktop.run_threaded</code> with SDL3 and Vulkan by default, including MoltenVK on macOS, or the opt-in <code>shared:bifrost/desktop/glfw</code> package. The browser host passes pointer, keyboard and text events into the same view.</p>
 <h2 id="shared-collection">Shared collection and type identity</h2>
 <figure class="figure-frame">
 <img class="diagram" src="figures/shared-collection.svg" data-dark="figures/shared-collection.svg" data-light="figures/shared-collection.light.svg" alt="One shared collection maps shared:bifrost and shared:bifrost-ui to sibling vendor directories, so the app and the widgets see one copy of each Bifröst type." loading="lazy">
@@ -198,7 +198,7 @@ git submodule update --init</code></pre>
 <tr><th>Concern</th><th>Native desktop</th><th>Browser (WebAssembly)</th></tr>
 </thead>
 <tbody>
-<tr><td>Host loop</td><td><code>desktop.run</code> (or <code>desktop.run_threaded</code>) with SDL3 or GLFW</td><td>Compiled to <code>js_wasm32</code>, checked with <code>tools/web.sh check</code></td></tr>
+<tr><td>Host loop</td><td><code>desktop.run</code> or <code>desktop.run_threaded</code> with SDL3 by default, or opt-in <code>desktop/glfw</code></td><td>Compiled to <code>js_wasm32</code>, checked with <code>tools/web.sh check</code></td></tr>
 <tr><td>Renderer</td><td>Vulkan, including MoltenVK on macOS</td><td>WebGPU, with WebGL 2 fallback, through <code>docs/renderer.js</code> and <code>docs/webgpu.mjs</code></td></tr>
 <tr><td>File picker listing</td><td><code>os_lister</code> synchronous scan, or <code>background_lister</code> on a worker thread</td><td>App-supplied in-memory virtual <code>Lister</code>. <code>os_lister</code> is empty, <code>os_places</code> returns no shortcuts</td></tr>
 <tr><td>Paste</td><td>Host clipboard translation</td><td>Plain-text pastes up to 64 KiB in UTF-8. Larger pastes leave the selection unchanged. One multiline editor paste takes one undo step</td></tr>

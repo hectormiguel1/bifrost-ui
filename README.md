@@ -45,7 +45,7 @@ Both versions call the same [gallery view](examples/gallery/main.odin). The [bro
 
 ## Quick start
 
-The mixer below uses Bifröst's `desktop.run` host. Install the [matching Odin SDK](odin-version.txt), GLFW 3 and Vulkan. On macOS this Vulkan host uses MoltenVK.
+The mixer below uses Bifröst's `desktop.run` host. Install the [matching Odin SDK](odin-version.txt), SDL3 and Vulkan. On macOS this Vulkan host uses MoltenVK.
 
 The widget packages build elements independently of the renderer. For native Metal on macOS, follow Bifröst's [experimental Metal example](https://github.com/hectormiguel1/bifrost/blob/next/docs/renderers.md#experimental-metal-on-macos). It uses a separate frame loop without MoltenVK. To reuse the mixer controls, keep your model and `view` procedure and call the view between `bf.begin` and `bf.finish` in that loop. The host must translate keyboard and text events and provide clipboard access for editing. The [3D viewport](viewport/README.md) still requires Vulkan.
 
@@ -127,7 +127,7 @@ Type a name, then drag the slider. The view builds the live controls on each upd
 
 When you update the library, move the `vendor/bifrost` pin in your client to the revision that `vendor/bifrost-ui` records, then run `git submodule update --init`.
 
-For a client-drawn title bar, import `desktop "shared:bifrost/desktop/sdl"` in place of `"shared:bifrost/desktop"` and set `decorations = .Client` in the window options. This changes the window host and keeps Vulkan. For menus anchored in window coordinates, see the manual title bar instructions in [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/next/desktop/sdl).
+For a client-drawn title bar, set `decorations = .Client` in the window options passed to `desktop.run`. For menus anchored in window coordinates, see the manual title bar instructions in [desktop setup](https://github.com/hectormiguel1/bifrost/tree/next/desktop#client-side-decorations). To use GLFW instead of SDL3, see Bifröst's [GLFW host](https://github.com/hectormiguel1/bifrost/tree/next/desktop/glfw).
 
 ## How the packages fit
 

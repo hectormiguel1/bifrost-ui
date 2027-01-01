@@ -41,8 +41,8 @@ export VK_DRIVER_FILES="$(IFS=:; echo "${icds[*]}")"
 echo "==> VK_DRIVER_FILES=$VK_DRIVER_FILES"
 
 echo "==> tools/verify.sh all"
-# VIEWPORT_GPU=1 calls host.open, and GLFW needs an X11 display even for a hidden window.
-env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a -s '-screen 0 1280x960x24 -nolisten tcp' bash tools/verify.sh all
+# VIEWPORT_GPU=1 opens hidden SDL3 windows for Vulkan, which need an X11 display in the container.
+env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 SDL_VIDEO_DRIVER=x11 xvfb-run -a -s '-screen 0 1280x960x24 -nolisten tcp' bash tools/verify.sh all
 
 echo "==> tools/web.sh build"
 bash tools/web.sh build

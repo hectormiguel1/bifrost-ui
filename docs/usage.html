@@ -117,7 +117,7 @@ rows_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, nodes: []data.Tree_
       <p>When you update the library, move the <code>vendor/bifrost</code> pin to the revision that <code>vendor/bifrost-ui</code> records, then run <code>git submodule update --init</code>. Plain <code>--init</code> is enough because the client build does not read the nested copy.</p>
 
       <h2 id="quickstart">Quick start: the Mixer app</h2>
-      <p>The Mixer uses Bifröst's <code>desktop.run</code> host. Install the SDK from <code>odin-version.txt</code>, GLFW 3 and Vulkan. On macOS the Vulkan host uses MoltenVK. Save the program as <code>main.odin</code> in the client root.</p>
+      <p>The Mixer uses Bifröst's <code>desktop.run</code> host. Install the SDK from <code>odin-version.txt</code>, SDL3 and Vulkan. On macOS the Vulkan host uses MoltenVK. Save the program as <code>main.odin</code> in the client root.</p>
 <pre><code>package main
 
 import "core:fmt"
@@ -166,9 +166,8 @@ odin run . -out:build/mixer -collection:shared=vendor</code></pre>
       <p>Type a name, then drag the slider. The view builds the live controls on each update. Only the summary is mounted. Its hash covers <code>volume</code> and <code>mute</code>, so typing in the name field reuses the summary. The controls keep their IDs because <code>bf.sub</code> derives them from <code>app.id</code> each time.</p>
 
       <h3>Client-drawn title bar</h3>
-      <p>To draw your own title bar, import the SDL3 host in place of <code>shared:bifrost/desktop</code> and set <code>decorations = .Client</code> in the window options. Vulkan stays the renderer. The full program is the Mixer above with these two lines changed:</p>
-<pre><code>import desktop "shared:bifrost/desktop/sdl"
-result := desktop.run({title = "Bifröst UI", width = 480, height = 360, decorations = .Client}, view, &amp;app)</code></pre>
+      <p><code>shared:bifrost/desktop</code> uses SDL3 by default and draws a client-side title bar when you set <code>decorations = .Client</code>. Vulkan stays the renderer. Replace the <code>desktop.run</code> call in the Mixer above with:</p>
+<pre><code>result := desktop.run({title = "Bifröst UI", width = 480, height = 360, decorations = .Client}, view, &amp;app)</code></pre>
 
       <h2 id="themes">Themes and style overrides</h2>
       <p>Start with <code>ui.dark_theme()</code> or <code>ui.light_theme()</code>. <code>ui.compact(th)</code> returns a copy with compact density and spacing scaled to 75 percent. Change fields on the copy, and the original theme stays as it was.</p>

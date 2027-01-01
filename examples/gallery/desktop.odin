@@ -1,7 +1,7 @@
 #+build !js
 package gallery
 
-import sdl "shared:bifrost/desktop/sdl"
+import "shared:bifrost/desktop"
 import "core:fmt"
 import "core:os"
 
@@ -21,7 +21,7 @@ main :: proc() {
 	g: Gallery
 	gallery_init(&g)
 	defer gallery_destroy(&g)
-	result := sdl.run({
+	result := desktop.run({
 		title               = "Bifröst UI Gallery",
 		width               = WINDOW_W,
 		height              = WINDOW_H,
