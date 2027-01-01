@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Bifröst UI usage guides: client setup, a complete Mixer app, and guides for themes, overlays, data views, editors, commands, animation, the file picker and the 3D viewport.">
+<title>Usage | Bifröst UI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect x='1' y='2' width='24' height='3.4' rx='1.7' fill='%23f26d6d'/%3E%3Crect x='1' y='6.6' width='24' height='3.4' rx='1.7' fill='%23f5a524'/%3E%3Crect x='1' y='11' width='24' height='3.4' rx='1.7' fill='%234ade80'/%3E%3Crect x='1' y='15.4' width='24' height='3.4' rx='1.7' fill='%2360a5fa'/%3E%3Crect x='1' y='19.8' width='24' height='3.4' rx='1.7' fill='%23a78bfa'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site/style.css">
+<script defer src="site/site.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <button id="nav-toggle" class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="brand" href="docs.html">
+    <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true" focusable="false">
+      <rect x="1" y="2" width="24" height="3.4" rx="1.7" fill="#f26d6d"/>
+      <rect x="1" y="6.6" width="24" height="3.4" rx="1.7" fill="#f5a524"/>
+      <rect x="1" y="11" width="24" height="3.4" rx="1.7" fill="#4ade80"/>
+      <rect x="1" y="15.4" width="24" height="3.4" rx="1.7" fill="#60a5fa"/>
+      <rect x="1" y="19.8" width="24" height="3.4" rx="1.7" fill="#a78bfa"/>
+    </svg>
+    <b>Bifröst UI</b><span>Docs</span>
+  </a>
+  <nav class="topnav" aria-label="Primary">
+    <a href="index.html">Gallery</a>
+    <a href="docs.html">Docs</a>
+    <a href="architecture.html">Architecture</a>
+    <a href="usage.html" aria-current="page">Usage</a>
+    <a href="api.html">API</a>
+    <a href="wiki.html">Wiki</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="topbar-actions">
+    <a class="pill-link" href="https://hectormiguel1.github.io/bifrost/" target="_blank" rel="noopener">Engine ↗</a>
+    <a class="pill-link" href="https://github.com/hectormiguel1/bifrost-ui/tree/next" target="_blank" rel="noopener">GitHub</a>
+    <button id="theme-toggle" class="theme-btn" type="button">Light</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="Site sections">
+    <div class="nav-group">
+      <p class="nav-label">Start</p>
+      <ul>
+        <li><a href="docs.html">Docs hub</a></li>
+        <li><a href="index.html">Live gallery</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <p class="nav-label">Guides</p>
+      <ul>
+        <li><a href="architecture.html">Architecture</a></li>
+        <li><a href="usage.html" aria-current="page">Usage</a></li>
+        <li><a href="api.html">API reference</a></li>
+        <li><a href="wiki.html">Engineering wiki</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <p class="nav-label">This page</p>
+      <ul>
+        <li><a href="#setup">Client setup</a></li>
+        <li><a href="#quickstart">Quick start</a></li>
+        <li><a href="#themes">Themes</a></li>
+        <li><a href="#overlays">Overlays</a></li>
+        <li><a href="#data-views">Data views</a></li>
+        <li><a href="#editors">Editors</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#animation">Animation</a></li>
+        <li><a href="#picker">File picker</a></li>
+        <li><a href="#viewport">3D viewport</a></li>
+        <li><a href="#ownership">Ownership</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main id="main" class="content">
+    <div class="prose">
+      <section class="hero">
+        <p class="eyebrow">Usage</p>
+        <h1>Usage and engineering guides</h1>
+        <p class="lead">Set up a client app, build the Mixer example, then learn each widget family: themes, overlays, data views, editors, commands, animation, the file picker and the 3D viewport. Every code block is checked against the SDK pinned in <code>odin-version.txt</code>.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="index.html">Try live gallery</a>
+          <a class="btn" href="api.html">Browse API reference</a>
+        </div>
+      </section>
+
+      <h2 id="setup">Client project setup</h2>
+      <p>Add Bifröst and Bifröst UI as submodules side by side under <code>vendor/</code>. Both packages then resolve through one <code>shared</code> collection, so your app and the widgets use the same Odin types.</p>
+<pre><code>mkdir mixer
+cd mixer
+git init
+git submodule add https://github.com/hectormiguel1/bifrost.git vendor/bifrost
+git submodule add --branch next https://github.com/hectormiguel1/bifrost-ui.git vendor/bifrost-ui
+git -C vendor/bifrost checkout "$(git -C vendor/bifrost-ui rev-parse HEAD:vendor/bifrost)"
+git add vendor/bifrost</code></pre>
+      <p>The last two commands pin <code>vendor/bifrost</code> to the revision that <code>vendor/bifrost-ui</code> records. The copy nested in <code>vendor/bifrost-ui/vendor</code> serves the library's own tests. Your build does not use it.</p>
+      <p>Install the SDK named in <code>odin-version.txt</code>. Pass <code>-collection:shared=vendor</code> to every <code>odin</code> command. Add this <code>ols.json</code> at the client root so your editor resolves the same imports:</p>
+<pre><code>{"collections": [{"name": "shared", "path": "vendor"}]}</code></pre>
+      <p>Most code needs only the root package, which re-exports the widget families as <code>ui</code>:</p>
+<pre><code>import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import ui "shared:bifrost-ui"</code></pre>
+      <p>A file that only builds a tree can import one subpackage directly. The theme type is the same, so pass <code>ui.Theme</code> through unchanged:</p>
+<pre><code>package main
+
+import bf "shared:bifrost"
+import ui "shared:bifrost-ui"
+import data "shared:bifrost-ui/data"
+
+rows_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, nodes: []data.Tree_Node) -&gt; bf.Element {
+	return data.tree_view(parent, th, id, nodes)
+}</code></pre>
+      <p>When you update the library, move the <code>vendor/bifrost</code> pin to the revision that <code>vendor/bifrost-ui</code> records, then run <code>git submodule update --init</code>. Plain <code>--init</code> is enough because the client build does not read the nested copy.</p>
+
+      <h2 id="quickstart">Quick start: the Mixer app</h2>
+      <p>The Mixer uses Bifröst's <code>desktop.run</code> host. Install the SDK from <code>odin-version.txt</code>, GLFW 3 and Vulkan. On macOS the Vulkan host uses MoltenVK. Save the program as <code>main.odin</code> in the client root.</p>
+<pre><code>package main
+
+import "core:fmt"
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import "shared:bifrost/edit"
+import ui "shared:bifrost-ui"
+
+App :: struct {
+	using widget: bf.Widget(App),
+	theme:        ui.Theme,
+	name:         edit.Edit,
+	volume:       f64,
+	mute:         bool,
+}
+
+summary_hash :: proc(self: ^App) -&gt; u64 {
+	return bf.hash_values(self.volume, self.mute)
+}
+
+summary :: proc(parent: bf.Element, app: ^App) {
+	bf.label(parent, "Muted" if app.mute else fmt.tprintf("Volume %d", int(app.volume)))
+}
+
+view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^App)model
+	th := app.theme
+	page := ui.layers(root)
+	box := ui.card(page, th, {width = 340})
+	ui.text_field(box, th, bf.sub(app.id, "name"), &amp;app.name, {label = "Name", placeholder = "Untitled"})
+	ui.slider(box, th, bf.sub(app.id, "volume"), &amp;app.volume, {range = {0, 100}, snap = 1})
+	ui.animated_switch(box, th, bf.sub(app.id, "mute"), "Mute", &amp;app.mute)
+	bf.mount(box, app, summary)
+}
+
+main :: proc() {
+	app := App{widget = bf.widget(summary_hash), theme = ui.dark_theme(), volume = 50}
+	defer edit.destroy(&amp;app.name)
+	result := desktop.run({title = "Bifröst UI", width = 480, height = 360}, view, &amp;app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the mixer", result)
+}</code></pre>
+      <p>Run it from the client root. The <code>TMPDIR</code> lines keep compiler temporaries inside the build directory.</p>
+<pre><code>mkdir -p build/tmp
+export TMPDIR="$PWD/build/tmp" TMP="$PWD/build/tmp" TEMP="$PWD/build/tmp"
+odin run . -out:build/mixer -collection:shared=vendor</code></pre>
+      <p>Type a name, then drag the slider. The view builds the live controls on each update. Only the summary is mounted. Its hash covers <code>volume</code> and <code>mute</code>, so typing in the name field reuses the summary. The controls keep their IDs because <code>bf.sub</code> derives them from <code>app.id</code> each time.</p>
+
+      <h3>Client-drawn title bar</h3>
+      <p>To draw your own title bar, import the SDL3 host in place of <code>shared:bifrost/desktop</code> and set <code>decorations = .Client</code> in the window options. Vulkan stays the renderer. The full program is the Mixer above with these two lines changed:</p>
+<pre><code>import desktop "shared:bifrost/desktop/sdl"
+result := desktop.run({title = "Bifröst UI", width = 480, height = 360, decorations = .Client}, view, &amp;app)</code></pre>
+
+      <h2 id="themes">Themes and style overrides</h2>
+      <p>Start with <code>ui.dark_theme()</code> or <code>ui.light_theme()</code>. <code>ui.compact(th)</code> returns a copy with compact density and spacing scaled to 75 percent. Change fields on the copy, and the original theme stays as it was.</p>
+      <p>Every style field follows one rule: a zero field keeps the widget default, and a nonzero field replaces it. Three sentinels remove a default:</p>
+      <ul>
+        <li><code>ui.NONE</code> removes a border width.</li>
+        <li><code>ui.SQUARE</code> removes a corner radius. Both sentinels have the value f32(-1).</li>
+        <li><code>ui.CLEAR</code> removes a background. It is a nearly transparent color (alpha 0.001), so it is not zero and still replaces the default.</li>
+      </ul>
+      <p>A button takes a variant (<code>.Flat</code>, <code>.Filled</code>, <code>.Tonal</code>, <code>.Outlined</code>, <code>.Danger</code> or <code>.Ghost</code>) and a style. Nonzero style fields replace the variant's colors, border, radius, padding and size.</p>
+<pre><code>package main
+
+import bf "shared:bifrost"
+import ui "shared:bifrost-ui"
+
+App :: struct {
+	using widget: bf.Widget(App),
+	theme:        ui.Theme,
+}
+
+theme_view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^App)model
+	th := app.theme
+	page := ui.layers(root)
+
+	dense := ui.compact(app.theme)
+	dense.colors.accent = bf.rgb(0x7C4DFF)
+	dense.radii.medium = 2
+	ui.panel(page, dense, bf.sub(app.id, "layers"), "Layers", {style = {width = 260}})
+
+	box := ui.card(page, th, {width = 340})
+	row := ui.row(box, th)
+	ui.button(row, th, bf.sub(app.id, "delete"), "Delete", .Danger, {width = 120, radius = ui.SQUARE, bold = true})
+	ui.button(row, th, bf.sub(app.id, "clear"), "Clear", .Ghost, {bg = ui.CLEAR})
+}</code></pre>
+
+      <h3>Studio layout</h3>
+      <p><code>ui.studio</code> places floating slots over a full-bleed canvas, such as a viewport image. It returns a <code>Studio</code> with <code>canvas</code>, <code>top</code>, <code>left</code>, <code>center</code>, <code>right</code> and <code>bottom</code>. The center slot has no ID, so pointer and wheel input reach the canvas underneath. <code>panel</code> and <code>glass</code> blocks in the other slots take input over tool panels.</p>
+<pre><code>package main
+
+import "core:fmt"
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import ui "shared:bifrost-ui"
+
+App :: struct {
+	using widget: bf.Widget(App),
+	theme:        ui.Theme,
+	image:        u32,
+}
+
+studio_view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^App)model
+	th := app.theme
+	s := ui.studio(root, th, bf.sub(app.id, "studio"), app.image)
+	ui.glass(s.top, th, bf.sub(app.id, "toolbar"), {height = 40})
+	body, _, open := ui.panel(s.left, th, bf.sub(app.id, "tools"), "Tools", {style = {width = 240}})
+	if open do bf.label(body, "Scene tree")
+}
+
+main :: proc() {
+	app := App{widget = bf.stateful(App), theme = ui.dark_theme()}
+	result := desktop.run({title = "Studio", width = 960, height = 600, root = {align = .Stretch}}, studio_view, &amp;app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the window", result)
+}</code></pre>
+
+      <h2 id="overlays">Layers, overlays and focus</h2>
+      <p>Call <code>ui.layers(root)</code> once at the start of the view. It returns the page layer. Build the page first, then add overlays in paint order. Put tooltips and toasts last so they appear above dialogs. Give each control a distinct nonzero ID with <code>bf.sub</code>. The overlay stack reserves <code>ui.LAYERS_ID</code>, so controls must not use it.</p>
+      <p><code>ui.dialog</code> returns <code>body</code>, <code>footer</code> and <code>visible</code>. Call it every frame, including the frame after it closes, so focus returns to the control that opened it. Tab and Shift+Tab stay inside an open dialog or sheet. Escape and clicks outside dismiss it unless <code>sticky</code> is set in the <code>Sheet</code> argument.</p>
+<pre><code>package main
+
+import "core:fmt"
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import ui "shared:bifrost-ui"
+
+App :: struct {
+	using widget: bf.Widget(App),
+	theme:        ui.Theme,
+	confirm:      bool,
+	palette_open: bool,
+	sheet_open:   bool,
+	picked:       int,
+}
+
+// Option slices are read during event dispatch, so they live as long as the program.
+menu_items := []ui.Option{
+	{label = "Rename"},
+	{label = "Duplicate"},
+	{separator = true},
+	{label = "Delete", tone = .Danger},
+}
+
+open_confirm :: proc(user: rawptr, _: u64) {
+	(cast(^App)user).confirm = true
+}
+
+close_confirm :: proc(user: rawptr, _: u64) {
+	(cast(^App)user).confirm = false
+}
+
+delete_file :: proc(user: rawptr, _: u64) {
+	app := cast(^App)user
+	app.confirm = false
+	fmt.println("delete file")
+}
+
+pick_menu :: proc(user: rawptr, _: u64) {
+	app := cast(^App)user
+	fmt.println("picked option", app.picked)
+}
+
+overlay_view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^App)model
+	th := app.theme
+	page := ui.layers(root)
+	ui.button(page, th, bf.sub(app.id, "open"), "Delete file", .Danger, {on_click = open_confirm, user = app})
+	ui.popup_menu(root.ui, th, bf.sub(app.id, "menu"), menu_items, &amp;app.picked, {on = pick_menu, user = app})
+	ui.command_palette(root.ui, th, bf.sub(app.id, "palette"), &amp;app.palette_open, menu_items, &amp;app.picked, {on = pick_menu, user = app})
+	if card, visible := ui.sheet(root.ui, th, bf.sub(app.id, "sheet"), &amp;app.sheet_open, {side = .Right, size = 360}); visible {
+		bf.label(card, "Details")
+	}
+	confirm_id := bf.sub(app.id, "confirm")
+	if body, footer, visible := ui.dialog(root.ui, th, confirm_id, &amp;app.confirm, "Delete file?"); visible {
+		bf.label(body, "This cannot be undone.")
+		ui.button(footer, th, bf.sub(confirm_id, "cancel"), "Cancel", style = {on_click = close_confirm, user = app})
+		ui.button(footer, th, bf.sub(confirm_id, "delete"), "Delete", .Danger, {on_click = delete_file, user = app})
+	}
+}
+
+main :: proc() {
+	app := App{widget = bf.stateful(App), theme = ui.dark_theme()}
+	result := desktop.run({title = "Overlays", width = 640, height = 420}, overlay_view, &amp;app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the window", result)
+}</code></pre>
+      <p>The other overlay helpers follow the same layer rules:</p>
+      <ul>
+        <li><code>ui.sheet(root.ui, th, id, &amp;open, ui.Sheet{side, size, sticky, style})</code> returns <code>card</code> and <code>visible</code>. <code>side</code> picks the edge. <code>size</code> sets the width of a side sheet or dialog, or the height of a top or bottom sheet. Zero picks a default.</li>
+        <li><code>ui.modal_card(parent, th, id, title, subtitle, style)</code> returns <code>body</code> and <code>footer</code>. Use it to build dialog contents inside an overlay of your own.</li>
+        <li><code>ui.popup_menu(root.ui, th, id, items, &amp;picked, ui.Menu{on, user})</code> shows after <code>ui.menu_open(root.ui, id, anchor)</code>, where <code>anchor</code> is a <code>bf.Rect</code>. Build it every frame. A pick writes the option index to <code>picked</code> and calls <code>Menu.on</code>.</li>
+        <li><code>ui.context_menu(parent, th, id, items, &amp;picked, ui.Menu{})</code> wraps a parent element. A secondary click on a button or field inside it opens the menu at the pointer.</li>
+        <li><code>ui.command_palette(root.ui, th, id, &amp;open, items, &amp;picked, ui.Menu{})</code> shows a searchable list over a scrim while <code>open</code> is true. A pick or Escape clears <code>open</code>. It ranks subsequence matches across the label, description and category.</li>
+      </ul>
+      <p>An option is a <code>ui.Option</code> with <code>label</code>, <code>detail</code>, <code>tone</code>, <code>disabled</code>, <code>separator</code>, <code>checked</code>, <code>description</code> and <code>category</code>. Keep the option slice until the next frame is built, because the handlers read it during event dispatch. The example above keeps it in a package variable.</p>
+
+      <h3>Drag and change semantics</h3>
+      <p>Value-bound controls such as <code>checkbox</code> and <code>toggle_switch</code> update the model before they call <code>style.on_click</code>. Drag controls report a <code>ui.Phase</code>: <code>.Preview</code> while the pointer moves, <code>.Commit</code> on a matching release, and <code>.Cancel</code> for a cancelled drag, which restores the previous value. Save expensive work on <code>.Commit</code>.</p>
+      <p>Strings and slices passed to widgets are borrowed until the next <code>bf.begin</code> call. Data your app owns, and data from Bifröst frame memory such as <code>bf.frame_slice</code>, stays valid through event dispatch.</p>
+
+      <h2 id="data-views">Virtualized lists, tables, trees and grids</h2>
+      <p><code>ui.keyed_table</code> tracks a record by a unique nonzero key. A filter can hide the record without clearing the selection. Your model supplies the matching rows in display order.</p>
+<pre><code>package main
+
+import "shared:bifrost/edit"
+import bf "shared:bifrost"
+import ui "shared:bifrost-ui"
+
+Record :: struct {
+	id, revision: u64,
+	name: string,
+}
+
+Browser :: struct {
+	visible:  []Record,
+	selected: u64,
+	filter:   edit.Edit,
+}
+
+records_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, b: ^Browser) {
+	ui.keyed_table(parent, th, id, {
+		columns = []ui.Column{{title = "Name"}}, rows = len(b.visible), user = b,
+		cell = proc(user: rawptr, row, _: int) -&gt; string {
+			return (cast(^Browser)user).visible[row].name
+		},
+		revision = proc(user: rawptr, row: int) -&gt; u64 {
+			return (cast(^Browser)user).visible[row].revision
+		},
+	}, &amp;b.selected, proc(user: rawptr, row: int) -&gt; u64 {
+		return (cast(^Browser)user).visible[row].id
+	}, &amp;b.filter)
+}</code></pre>
+      <p>The cell and key callbacks take the user pointer and a row index. The revision callback returns a <code>ui.Row_Revision</code>, and the key callback returns a <code>ui.Row_Key</code>, a unique value for each record.</p>
+      <p>Start each record's revision at 1 and increment it when a displayed value changes. The revision covers only what the row builder emits, so include any external input that changes the output, such as a number format. Omit <code>revision</code>, or return zero, to rebuild the row on every visit. Selection, focus and scrolling stay live either way.</p>
+      <p>Keep <code>Browser</code> and its visible rows alive through event dispatch. Recompute <code>visible</code> from <code>edit.value(&amp;b.filter)</code> before building the table, and call <code>edit.destroy(&amp;b.filter)</code> on teardown.</p>
+
+      <h3>Data grid, tree and tree table</h3>
+      <p><code>ui.data_grid</code> suits cells that each have an editor. <code>Grid.cell</code> returns the <code>^edit.Edit</code> for a row and column, and the editors must stay alive through input dispatch. <code>Grid.widths</code> holds one entry per column so users can drag the column boundaries, or stays empty. <code>Grid.row_keys</code> gives each row a unique value, and empty keys use positions instead. Increment <code>projection</code> when rows are replaced or reordered.</p>
+<pre><code>package main
+
+import "shared:bifrost/edit"
+import bf "shared:bifrost"
+import ui "shared:bifrost-ui"
+
+Sheet_Model :: struct {
+	cells:      [][2]edit.Edit,
+	keys:       []u64,
+	widths:     []f32,
+	projection: u64,
+}
+
+cell_editor :: proc(user: rawptr, row, column: int) -&gt; ^edit.Edit {
+	m := cast(^Sheet_Model)user
+	return &amp;m.cells[row][column]
+}
+
+sheet_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, m: ^Sheet_Model) {
+	ui.data_grid(parent, th, id, ui.Grid{
+		columns = []ui.Column{{title = "Name"}, {title = "Size"}},
+		rows = len(m.cells), cell = cell_editor, user = m,
+		widths = m.widths, row_keys = m.keys, projection = m.projection,
+		height = 240,
+	})
+}
+
+Scene_Model :: struct {
+	nodes:    []ui.Tree_Node,
+	expanded: []bool,
+	cursor:   int,
+}
+
+scene_icon :: proc(slot: bf.Element, th: ui.Theme, user: rawptr, node: int, expanded: bool) {
+	kind := ui.Icon.Dot
+	if expanded do kind = .Down
+	ui.icon(slot, kind, th.colors.accent, 14)
+}
+
+scene_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, m: ^Scene_Model) {
+	ui.tree_view(parent, th, bf.sub(id, "tree"), m.nodes, ui.Tree{icon = scene_icon, user = m, height = 240})
+	ui.tree_table(parent, th, bf.sub(id, "table"), m.nodes, m.expanded, cursor = &amp;m.cursor, icon = scene_icon, user = m, height = 240)
+}</code></pre>
+      <p><code>ui.tree_view</code> and <code>ui.tree_table</code> draw lines between parents and children, with a chevron for each branch. Both use <code>file_icon</code> by default. Pass <code>Tree.icon</code>, or the <code>icon</code> argument of <code>tree_table</code>, to replace it. The callback gets an 18 by 18 slot, the theme, your user pointer, the node index and the expanded state. For a tree table with extra columns, pass the nodes in preorder with a depth for each node.</p>
+
+      <h3>Assets, reorderable lists and workbenches</h3>
+      <p><code>ui.asset_grid</code> draws tiles from <code>Asset_Grid.images</code>, which hold one-based image IDs that your host binds to textures. Set <code>count</code> and <code>render</code> instead for custom tile content. <code>ui.image_viewer</code> takes <code>Image_Viewer.image</code> for a GPU texture, or <code>paint</code> for custom content inside the zoomed and panned bounds. Home resets zoom and pan. Keep the textures alive until the GPU finishes drawing.</p>
+      <p><code>ui.reorderable_list</code> calls <code>move(user, from, to)</code> when a drag lands on a different index. Increment <code>revision</code> whenever a different sequence replaces the current one at the same length. A count or revision change cancels an active drag.</p>
+      <p><code>ui.workbench_view</code> lays out a list and an inspector. At widths from <code>narrow_w</code> up (760 by default), both <code>wb.page</code> slots are set. Narrower windows show tabs and set only the selected slot, so build only the slots that are set. <code>side_w</code> sets the sidebar width.</p>
+      <p><code>ui.inspector_view</code> takes a slice of <code>ui.Form_Row</code> values, each pairing a label with an editor. Set <code>dirty</code> to enable Apply and Discard, and <code>busy</code> to lock the form during a save. The callbacks decide how to commit or revert the draft.</p>
+<pre><code>package main
+
+import "shared:bifrost/edit"
+import bf "shared:bifrost"
+import ui "shared:bifrost-ui"
+
+Library :: struct {
+	images:   []u32,
+	items:    []string,
+	selected: []bool,
+	revision: u64,
+	tab:      int,
+	name:     edit.Edit,
+	dirty:    bool,
+	saving:   bool,
+}
+
+select_asset :: proc(user: rawptr, index: int, selected: bool) {
+	lib := cast(^Library)user
+	lib.selected[index] = selected
+}
+
+asset_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, lib: ^Library) {
+	ui.asset_grid(parent, th, bf.sub(id, "assets"), ui.Asset_Grid{
+		images = lib.images, selected = lib.selected, user = lib, on_select = select_asset,
+	})
+}
+
+render_row :: proc(row: bf.Element, index: int, user: rawptr) {
+	lib := cast(^Library)user
+	bf.label(row, lib.items[index])
+}
+
+move_row :: proc(user: rawptr, from, to: int) {
+	lib := cast(^Library)user
+	item := lib.items[from]
+	if from &lt; to {
+		copy(lib.items[from:to], lib.items[from+1:to+1])
+	} else {
+		copy(lib.items[to+1:from+1], lib.items[to:from])
+	}
+	lib.items[to] = item
+	lib.revision += 1
+}
+
+apply_changes :: proc(user: rawptr, _: u64) {
+	(cast(^Library)user).dirty = false
+}
+
+discard_changes :: proc(user: rawptr, _: u64) {
+	(cast(^Library)user).dirty = false
+}
+
+library_view :: proc(parent: bf.Element, th: ui.Theme, id: u64, lib: ^Library, width, height: f32) {
+	wb := ui.workbench_view(parent, th, id, ui.Workbench_Opts{
+		width = width, height = height, labels = {"Items", "Details"}, selected = &amp;lib.tab,
+	})
+	if list, ok := wb.page[0].?; ok {
+		ui.reorderable_list(list, th, bf.sub(id, "queue"), ui.Reorderable_List{
+			revision = lib.revision, count = len(lib.items), height = 240, row_height = 32,
+			user = lib, render = render_row, move = move_row,
+		})
+	}
+	if details, ok := wb.page[1].?; ok {
+		rows := []ui.Form_Row{{label = "Name", edit = &amp;lib.name}}
+		ui.inspector_view(details, th, bf.sub(id, "inspector"), ui.Inspector_Opts{
+			rows = rows, dirty = lib.dirty, busy = lib.saving, user = lib,
+			on_apply = apply_changes, on_discard = discard_changes,
+		})
+	}
+}</code></pre>
+
+      <h2 id="editors">Text, code and viewers</h2>
+      <p><code>ui.paragraph_clamped</code> shows a short preview with a line limit. <code>ui.selectable_paragraph</code> lets the reader select and copy the text. A fixed width, or a stretched column with a known width, lets text wrap on the first frame. When the width depends on layout, the widget measures it during paint and requests another frame.</p>
+      <p><code>ui.text_area</code> and <code>ui.code_editor</code> edit a <code>[dynamic]edit.Edit</code> that your model owns. Each entry holds one logical line, so resizing the editor changes the wraps and keeps the lines. The editor inserts and removes lines. Keep the array alive between frames, and avoid pointers to its entries. Release every entry with <code>edit.destroy</code>, then <code>delete</code> the array.</p>
+      <p><code>code_editor</code> adds line numbers and undo history. Each history step stores a copy of the document and selection. <code>history_limit</code> caps the steps kept in each direction, and defaults to 100. <code>history_bytes</code> caps the text bytes kept in each direction, where zero means no limit. When you replace the text in the same array, increment <code>document_generation</code> before dispatching more input. Replacement clears history, selection, scrolling and drags. Ordinary edits, wrapping and theme changes keep the generation stable.</p>
+<pre><code>package main
+
+import "shared:bifrost/desktop"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import ui "shared:bifrost-ui"
+import "core:fmt"
+
+Note_App :: struct {
+	using widget: bf.Widget(Note_App),
+	theme:        ui.Theme,
+	notes:        [dynamic]edit.Edit,
+	source:       [dynamic]edit.Edit,
+	source_gen:   u64,
+	secret:       edit.Edit,
+	excerpt:      string,
+	details:      string,
+}
+
+text_view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^Note_App)model
+	th := app.theme
+	page := ui.layers(root)
+	ui.paragraph_clamped(page, th, bf.sub(app.id, "preview"), app.excerpt, 3, {width = 360})
+	ui.selectable_paragraph(page, th, bf.sub(app.id, "details"), app.details, {width = 360})
+	ui.text_area(page, th, bf.sub(app.id, "notes"), &amp;app.notes, {height = 180, max_height = 180})
+	ui.code_editor(page, th, bf.sub(app.id, "code"), &amp;app.source, {history_limit = 200, document_generation = app.source_gen})
+	ui.password_field(page, th, bf.sub(app.id, "secret"), &amp;app.secret, {label = "Token"})
+}
+
+destroy_text :: proc(app: ^Note_App) {
+	for &amp;line in app.notes do edit.destroy(&amp;line)
+	delete(app.notes)
+	for &amp;line in app.source do edit.destroy(&amp;line)
+	delete(app.source)
+	edit.destroy(&amp;app.secret)
+}
+
+main :: proc() {
+	app := Note_App{widget = bf.stateful(Note_App), theme = ui.light_theme(), excerpt = "Short preview.", details = "Full details."}
+	defer destroy_text(&amp;app)
+	result := desktop.run({title = "Text", width = 640, height = 480}, text_view, &amp;app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the window", result)
+}</code></pre>
+      <p><code>ui.password_field</code> masks the characters and blocks copy and cut. The editor still holds the original text.</p>
+      <p>The read-only viewers take plain slices and options:</p>
+      <ul>
+        <li><code>ui.markdown_view</code> supports headings up to level three, unordered lists, bold text and inline code.</li>
+        <li><code>ui.diff_view</code> shows one column of <code>ui.Diff_Line</code> values. Each line has a <code>Diff_Kind</code> of <code>.Context</code>, <code>.Add</code> or <code>.Remove</code>. To compare two columns, build one view per side.</li>
+        <li><code>ui.hex_view</code> takes <code>selection</code> as an inclusive byte range and <code>cursor</code> as one byte offset. Write to either to reveal a position. <code>on_select</code> runs only for the user's changes.</li>
+        <li><code>ui.code_view</code> numbers lines from <code>first</code>, highlights the <code>marked</code> line and expands tabs to four-column stops.</li>
+        <li><code>ui.log_view</code> keeps the entries whose severity is in <code>show</code> and that contain <code>filter</code>. Set <code>follow</code> to stay on the newest entry. <code>prefix</code> adds timestamps or subsystem names to each row, and <code>render</code> replaces the row.</li>
+      </ul>
+<pre><code>package main
+
+import bf "shared:bifrost"
+import ui "shared:bifrost-ui"
+
+Viewer :: struct {
+	notes:   string,
+	diff:    []ui.Diff_Line,
+	bytes:   []u8,
+	sel:     [2]int,
+	cursor:  int,
+	lines:   []string,
+	entries: []ui.Log_Entry,
+}
+
+views_view :: proc(page: bf.Element, th: ui.Theme, id: u64, v: ^Viewer) {
+	ui.markdown_view(page, th, bf.sub(id, "notes"), v.notes)
+	ui.diff_view(page, th, bf.sub(id, "diff"), v.diff, ui.Diff{height = 160})
+	ui.hex_view(page, th, bf.sub(id, "hex"), v.bytes, ui.Hex{selection = &amp;v.sel, cursor = &amp;v.cursor, height = 200})
+	ui.code_view(page, th, bf.sub(id, "code"), v.lines, ui.Code{first = 1, marked = 2, height = 160})
+	ui.log_view(page, th, bf.sub(id, "log"), v.entries, ui.Log{show = {.Warning, .Error}, follow = true, height = 160})
+}</code></pre>
+
+      <h2 id="commands">Commands and scoped shortcuts</h2>
+      <p>Create a command registry each frame with <code>ui.commands_new</code>. Register each action with <code>ui.commands_add</code> for every binding, then pass the registry to <code>ui.menu_bar</code>. Build the editor inside <code>ui.commands_scope</code>. A shortcut for the current scope takes precedence over an <code>.All</code> binding. Keep each <code>ui.Action</code> and its user data alive until the next frame.</p>
+      <p>An action has <code>id</code>, <code>label</code>, <code>description</code>, <code>category</code>, <code>invoke</code>, <code>enabled</code>, <code>checked</code> and <code>user</code>. To show a shortcut in the menu, also register a <code>.Menu</code> binding for the action. The focus values are <code>.None</code>, <code>.All</code>, <code>.Editor</code>, <code>.Palette</code> and <code>.Menu</code>.</p>
+<pre><code>package main
+
+import "core:fmt"
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import "shared:bifrost/edit"
+import ui "shared:bifrost-ui"
+
+App :: struct {
+	using widget: bf.Widget(App),
+	theme:        ui.Theme,
+	save:         ui.Action,
+	notes:        [dynamic]edit.Edit,
+	shortcut:     ui.Shortcut,
+}
+
+save_notes :: proc(user: rawptr) {
+	fmt.println("saved", len((cast(^App)user).notes), "lines")
+}
+
+can_save :: proc(user: rawptr) -&gt; bool {
+	return len((cast(^App)user).notes) &gt; 0
+}
+
+remember_shortcut :: proc(user: rawptr, shortcut: ui.Shortcut) {
+	(cast(^App)user).shortcut = shortcut
+}
+
+commands_view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^App)model
+	th := app.theme
+	reg := ui.commands_new(root.ui)
+	ui.commands_add(&amp;reg, &amp;app.save, ui.Shortcut{key = .S, mod = ui.MOD_CTRL}, .All)
+	if conflict := ui.commands_validate(reg); conflict.kind != .None {
+		fmt.eprintln("shortcut conflict", conflict)
+	}
+	ui.menu_bar(root, th, bf.sub(app.id, "menu"), reg)
+	editor := ui.commands_scope(root, bf.sub(app.id, "editor"), reg, .Editor)
+	ui.text_area(editor, th, bf.sub(app.id, "notes"), &amp;app.notes, {height = 180})
+	ui.shortcut_recorder(editor, th, bf.sub(app.id, "rebind"), &amp;app.shortcut, remember_shortcut, app)
+}
+
+main :: proc() {
+	app := App{widget = bf.stateful(App), theme = ui.light_theme()}
+	app.save = ui.Action{id = "file.save", label = "Save", invoke = save_notes, enabled = can_save, user = &amp;app}
+	defer {
+		for &amp;line in app.notes do edit.destroy(&amp;line)
+		delete(app.notes)
+	}
+	result := desktop.run({title = "Commands", width = 640, height = 420}, commands_view, &amp;app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the window", result)
+}</code></pre>
+      <p><code>ui.commands_validate(reg)</code> returns the first <code>ui.Conflict</code>, with <code>kind</code>, <code>first</code> and <code>second</code> indices. Call it during setup or in tests. The kinds are <code>Missing_ID</code>, <code>Duplicate_ID</code> and <code>Duplicate_Binding</code>, and <code>None</code> means no conflict. A disabled scoped action still takes precedence, which leaves its shortcut inactive.</p>
+      <p>There is no destroy call, because the registry lives in frame memory. <code>ui.shortcut_recorder</code> shows the current <code>Shortcut</code> and calls <code>on</code> with the new one when the user presses a combination, so you can build a rebind control from it.</p>
+
+      <h2 id="animation">Animation, timers and timelines</h2>
+      <p><code>ui.animated_switch</code> slides its thumb over 160 ms by default, and a click during the slide reverses it from its current position. Pass <code>duration = 0</code> for reduced motion, or use <code>ui.toggle_switch</code> for an instant change.</p>
+      <p><code>ui.clock_spinner</code> turns once per second and requests the next frame while it is built, so stop building it when the save finishes. <code>ui.spinner</code> takes a phase from 0 to 1. Calculate one phase and pass it to several spinners to keep them in step.</p>
+      <p><code>ui.hover_tooltip</code> shows its text once the pointer has rested on the same ID for the delay, 500 ms by default. <code>ui.timed_toast</code> shows its message while the flag is set, then clears the flag after the duration. Switches, spinners, tooltips and toasts read the same timestamp, <code>root.ui.frame_time</code>. A pending wait requests the next frame.</p>
+<p>For custom motion, <code>bf.animate(ui, id, target, duration, curve)</code> moves a value toward <code>target</code> and returns the current value. Call it while building the view. The defaults are 200 ms and an ease-out cubic curve.</p>
+<pre><code>package main
+
+import "core:fmt"
+import "core:time"
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import ui "shared:bifrost-ui"
+
+Anim_App :: struct {
+	using widget: bf.Widget(Anim_App),
+	theme:        ui.Theme,
+	mute:         bool,
+	saving:       bool,
+	saved:        bool,
+	playhead:     f64,
+	keys:         []ui.Curve_Key,
+	clips:        []ui.Clip,
+}
+
+clip_moved :: proc(user: rawptr, phase: ui.Phase, clip: int) {
+	if phase == .Commit do fmt.println("clip", clip, "committed")
+}
+
+anim_view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^Anim_App)model
+	th := app.theme
+	page := ui.layers(root)
+	box := ui.card(page, th, {width = 340})
+	ui.animated_switch(box, th, bf.sub(app.id, "mute"), "Mute", &amp;app.mute)
+	ui.hover_tooltip(root.ui, th, bf.sub(app.id, "mute"), "Silence audio", 500 * time.Millisecond)
+	if app.saving do ui.clock_spinner(box, th)
+	ui.curve_plot(box, th, bf.sub(app.id, "ease"), app.keys, ui.Curve{interp = .Cubic, playhead = &amp;app.playhead})
+	value := ui.curve_eval(app.keys, app.playhead, .Cubic)
+	eased := bf.animate(root.ui, bf.sub(app.id, "fade"), 1)
+	bf.label(box, fmt.tprintf("Curve %.2f, fade %.2f", value, eased))
+	ui.timeline(page, th, bf.sub(app.id, "timeline"), ui.Timeline{
+		lanes = {"Video", "Audio"}, clips = app.clips, length = 60, playhead = &amp;app.playhead,
+		snap = 0.5, on = clip_moved, user = app,
+	})
+	ui.timed_toast(root.ui, th, bf.sub(app.id, "saved"), &amp;app.saved, "Saved", 2 * time.Second, .Success)
+}
+
+main :: proc() {
+	app := Anim_App{widget = bf.stateful(Anim_App), theme = ui.dark_theme()}
+	app.keys = []ui.Curve_Key{{t = 0, v = 0}, {t = 1, v = 1}}
+	app.clips = []ui.Clip{{lane = 0, start = 2, length = 8, label = "Intro"}}
+	result := desktop.run({title = "Animation", width = 640, height = 420}, anim_view, &amp;app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the window", result)
+}</code></pre>
+      <p><code>ui.timeline</code> lays out <code>lanes</code> and <code>clips</code> over a <code>length</code>. A drag writes the clip's <code>start</code> and <code>length</code> back in place. <code>on</code> receives the phase and the clip index, or -1 for the playhead. <code>ui.transport_bar</code> takes <code>position</code>, <code>range</code>, <code>step</code>, <code>playing</code>, <code>looping</code> and <code>speed</code>, and reports changes through <code>on</code>, which receives a <code>Transport_Action</code> and a value.</p>
+      <p><code>ui.curve_plot</code> draws a list of <code>ui.Curve_Key</code> values, sorted by <code>t</code>, each with a value <code>v</code>. <code>ui.curve_eval(keys, t, interp)</code> samples the curve with linear or cubic interpolation. Cubic uses a Catmull-Rom spline through the keys. Your application advances the playhead.</p>
+
+      <h2 id="picker">File picker and background listers</h2>
+      <p>Keep a <code>picker.Picker</code> at a stable address while it is in use. Call <code>picker.init</code> once with a nonzero ID that is unique in the UI. Call <code>picker.open</code> when the user asks for a file. Build <code>picker.view</code> every frame, including after dismissal, so focus returns to the button.</p>
+      <p><code>picker.Result</code> has <code>path</code> and <code>accepted</code>. The picker closes before <code>on_result</code> runs, so the callback can open another dialog. <code>result.path</code> uses the temporary allocator, so copy it before the callback returns if you keep it. Escape, Cancel and dismissal return <code>accepted = false</code>.</p>
+      <p>The mode sets what a confirmed selection returns. <code>.Directory</code> returns the folder in Path. <code>.Open_File</code> returns a matching file. <code>.Save_File</code> returns the typed name joined to the current folder, or the highlighted file when the name is blank. Save rejects empty names, <code>.</code>, <code>..</code>, illegal characters, trailing dots or spaces, and names that match a listed folder.</p>
+<pre><code>package main
+
+import "core:fmt"
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import ui "shared:bifrost-ui"
+import "shared:bifrost-ui/picker"
+
+Files_App :: struct {
+	using widget: bf.Widget(Files_App),
+	theme:        ui.Theme,
+	dialog:       picker.Picker,
+	path:         string,
+}
+
+picked :: proc(user: rawptr, result: picker.Result) {
+	// result.path uses the temporary allocator. Copy it before this callback returns if you keep it.
+	if result.accepted do fmt.println("picked", result.path)
+}
+
+open_dialog :: proc(user: rawptr, _: u64) {
+	app := cast(^Files_App)user
+	picker.open(&amp;app.dialog, app.path, .Open_File, on_result = picked)
+}
+
+files_view :: proc(root: bf.Element, model: rawptr) {
+	app := cast(^Files_App)model
+	th := app.theme
+	open_id := bf.sub(app.id, "open")
+	ui.button(root, th, open_id, "Open", .Filled, {on_click = open_dialog, user = app})
+	picker.view(root, &amp;app.dialog, th, return_focus = open_id)
+}
+
+main :: proc() {
+	app := Files_App{widget = bf.stateful(Files_App), theme = ui.light_theme(), path = "."}
+	picker.init(&amp;app.dialog, 7)
+	defer picker.destroy(&amp;app.dialog)
+	result := desktop.run({title = "Files", width = 640, height = 420}, files_view, &amp;app)
+	if result != .SUCCESS do fmt.eprintln("Could not open the window", result)
+}</code></pre>
+      <p>Call <code>picker.destroy</code> when the model goes away. It releases all remaining state. <code>picker.close</code> cancels a pending listing and retires the picker's state.</p>
+
+      <h3>Native and browser listings</h3>
+      <p>The default <code>picker.os_lister</code> scans during <code>start</code> on native hosts. It keeps the first 4,096 visible entries in filesystem order, sorts that subset, and shows a warning when the folder holds more. Hidden entries do not count toward the limit unless <code>p.lister.show_hidden</code> is true. To open a file beyond the limit, type its exact name in File name and press Open. <code>picker.os_places(allocator)</code> lists Home, Downloads, Desktop and the system root. The caller owns the returned paths.</p>
+      <p>In browser builds <code>os_lister</code> is empty and <code>os_places</code> returns no shortcuts. Supply a <code>picker.Lister</code> backed by the files your application exposes.</p>
+
+      <h3>Background scans</h3>
+      <p>On native hosts with slow disks, <code>picker.background_init_with_wake</code> starts a worker thread. It takes a wake procedure and a separate user pointer. The worker calls the wake procedure once after it publishes a result, outside its lock, and the procedure must request a frame on the UI thread. <code>picker.background_lister</code> wraps the worker for <code>picker.init</code>, and <code>picker.background_destroy</code> stops and joins it.</p>
+<pre><code>package main
+
+import "base:runtime"
+import "shared:bifrost-ui/picker"
+
+App :: struct {
+	p:            picker.Picker,
+	bg:           picker.Background_Lister,
+	wake_context: Wake_Context,
+}
+
+Wake_Context :: struct {
+	user:          rawptr,
+	request_frame: proc(rawptr),
+}
+
+wake_ui :: proc(user: rawptr) {
+	ctx := cast(^Wake_Context)user
+	ctx.request_frame(ctx.user)
+}
+
+// App lives at a fixed address. wake_ui wakes the UI thread. safe_alloc is thread safe.
+start_listing :: proc(app: ^App, safe_alloc: runtime.Allocator, absolute_folder_path: string) {
+	ok := picker.background_init_with_wake(&amp;app.bg, wake_ui, &amp;app.wake_context)
+	lister := picker.os_lister
+	if ok do lister = picker.background_lister(&amp;app.bg)
+	picker.init(&amp;app.p, 7, lister, safe_alloc)
+	picker.open(&amp;app.p, absolute_folder_path, .Open_File)
+}
+
+// On shutdown: destroy the picker before its background lister.
+stop_listing :: proc(app: ^App) {
+	picker.destroy(&amp;app.p)
+	picker.background_destroy(&amp;app.bg)
+}</code></pre>
+      <p>Keep the picker and the background lister at fixed addresses after initialization. Destroy the picker before the lister, so no scan is pending when the worker joins.</p>
+
+      <h3>Path policy for virtual folders</h3>
+      <p>To open a virtual folder, pass <code>direct_path = true</code> to <code>picker.open</code>. The picker then sends the folder straight to your lister without a host lookup. Pass a <code>picker.Path_Policy</code> to <code>picker.init</code> to replace the host path rules. Its fields are:</p>
+      <ul>
+        <li><code>direct</code> skips host resolution and <code>stat</code> on open, like <code>direct_path</code>.</li>
+        <li><code>parent(user, path)</code> returns the parent folder. At a root it returns <code>path</code>, or an empty string.</li>
+        <li><code>join(user, dir, name)</code> joins a folder and a file name for Save and exact-name checks. An empty result rejects Save.</li>
+        <li><code>valid_name(user, name)</code> replaces host file name validation in Save, Open and the warning banner.</li>
+      </ul>
+<pre><code>package main
+
+import "base:runtime"
+import "core:fmt"
+import "core:strings"
+import "shared:bifrost-ui/picker"
+
+// Opaque paths such as "vault:chapter". The parent of "vault:chapter" is "vault:".
+vault_parent :: proc(_: rawptr, path: string) -&gt; string {
+	if i := strings.index_byte(path, ':'); i &gt;= 0 &amp;&amp; i+1 &lt; len(path) {
+		return path[:i+1]
+	}
+	return path
+}
+
+vault_join :: proc(_: rawptr, dir, name: string) -&gt; string {
+	return fmt.tprintf("%s%s", dir, name)
+}
+
+vault_valid :: proc(_: rawptr, name: string) -&gt; bool {
+	return name != "" &amp;&amp; !strings.contains(name, ":")
+}
+
+init_vault_picker :: proc(p: ^picker.Picker, id: u64, lister: picker.Lister, alloc: runtime.Allocator) {
+	picker.init(p, id, lister, alloc, picker.Path_Policy{direct = true, parent = vault_parent, join = vault_join, valid_name = vault_valid})
+}</code></pre>
+
+      <h3>Weave example and asset workflow</h3>
+      <p>The headless example in <code>examples/weave_picker</code> scans two virtual folders in the background. Run it from the Bifröst UI root, with Bifröst and the Weave <code>next</code> branch checked out beside this repository. Linux amd64 needs NASM on <code>PATH</code>.</p>
+<pre><code>odin run examples/weave_picker -collection:shared=..</code></pre>
+      <p>The asset workflow example combines a Weave worker, progress, cancellation and an editable inspector with a CPU preview. Its tests run without a window. Run them from the same root, with one test thread:</p>
+<pre><code>odin test examples/asset_workflow -collection:shared=.. -define:ODIN_TEST_THREADS=1</code></pre>
+      <p>Both commands load <code>../bifrost</code> and <code>../weave</code> through <code>-collection:shared=..</code>, so those checkouts must sit beside this repository.</p>
+
+      <h2 id="viewport">3D viewport</h2>
+      <p>The viewport renders a scene to a Vulkan texture and shows it with <code>bf.image</code>. It needs Vulkan, including MoltenVK on macOS. The bundled stage accepts up to 256 draws per frame and uses <code>u16</code> mesh indices. Your code skins vertices on the CPU before upload. Uploads and draws wait for GPU completion on the render thread.</p>
+      <p>Start with a zeroed <code>viewport.Stage</code> at a stable address, and keep it until the threaded app closes. The image fills the window, so multiply its logical size by the pixel ratio when you request a render target.</p>
+<pre><code>package main
+
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import "shared:bifrost-ui/viewport"
+
+view :: proc(root: bf.Element, model: rawptr) {
+	stage := cast(^viewport.Stage)model
+	size := root.ui.viewport
+	scale := root.ui.pixel_ratio
+	bf.image(root, u32(viewport.Slot.View), {grow = 1})
+	viewport.request(stage, u32(size.w * scale), u32(size.h * scale), viewport.DEFAULT_CAMERA)
+}
+
+main :: proc() {
+	stage: viewport.Stage
+	result := desktop.run_threaded(
+		{title = "Viewport", width = 960, height = 540, root = {align = .Stretch}},
+		view, &amp;stage, viewport.client(&amp;stage),
+	)
+	if result != .SUCCESS do panic("Viewport failed")
+}</code></pre>
+      <p>For interactive views, keep the camera and controller on the UI thread. Give the image a stable ID, enable <code>focusable</code> and <code>aux_buttons</code>, and pass input to <code>controller_event</code> from the image's <code>on_event</code>. Pass the updated camera to <code>request</code> on each build. Call <code>controller_release</code> if the image disappears while a button is held.</p>
+
+      <h3>Camera and controller</h3>
+      <p>A <code>viewport.Camera</code> holds the target, yaw, pitch, distance, field of view and projection. A <code>viewport.Controller</code> turns pointer and key input into camera changes.</p>
+      <p><code>viewport.fit_bounds(bounds, aspect)</code> frames a box with a 10 percent margin. <code>frame_bounds</code> fits only the vertical field of view, so a wide mesh can extend past the sides of a narrow panel. <code>.Orthographic</code> keeps the apparent height at the target. For a plan view, call <code>top_down</code> after you change the projection. <code>fly_speed_for(bounds)</code> suggests a fly speed for the scene, and you assign it to <code>controller.fly.speed</code> when the scene changes.</p>
+      <p>Set <code>controller.slop</code> in pixels for touch or jittery input, and <code>secondary_look</code> to make a secondary drag look and fly in Orbit mode. Each mode responds differently:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Mode</th><th>Primary drag</th><th>Secondary drag</th><th>Wheel</th><th>Keys</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>Orbit</code></td><td>Turn, or pan with Shift</td><td>Pan, or look and fly with <code>secondary_look</code></td><td>Zoom</td><td>Arrows turn</td></tr>
+            <tr><td><code>Fly</code></td><td>Look</td><td>Look</td><td>Speed</td><td>WASD, QE and arrows move. Shift is 4x.</td></tr>
+            <tr><td><code>Top</code></td><td>Pan the ground</td><td>Pan the ground</td><td>Zoom</td><td>Arrows pan</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Middle drag matches secondary drag without <code>secondary_look</code>. <code>controller_set_mode</code> saves the pose when it enters <code>Top</code> and restores it when it leaves. While a fly key is held, call <code>controller_tick</code> with the current time in milliseconds. Request a new view when <code>moved</code> is true, and schedule the next tick after <code>wait_ms</code> milliseconds. Stop when the wait is negative.</p>
+
+      <h3>Frame lifetimes and image ownership</h3>
+      <p><code>request</code> stores the latest size and camera, and calling it from the view is enough. Keep meshes, textures and draw slices alive until the next <code>set_draws</code> or <code>close</code>. Before you free a scene, clear its draws with <code>set_draws(&amp;stage, nil)</code>. If a texture also appears in the preview slot, wait for <code>set_preview(&amp;stage, render, nil)</code> to succeed before you free it.</p>
+      <p>By default the stage owns the image slots for the window's lifetime, so keep <code>render.images</code> intact. To lend <code>Slot.View</code> to another renderer, wait for <code>stage.ready</code>, call <code>view_yield</code>, and publish the replacement with <code>desktop.render_set_image</code>. Call <code>view_reclaim</code> later. A failed reclaim leaves the other renderer in charge of the slot.</p>
+      <p>A host that manages its own <code>Render.images</code> binds the stage instead. Set <code>bind_view</code> and <code>bind_preview</code> to distinct one-based indices, set <code>bind_generation</code> to a nonzero lease, and point <code>bind_current</code> at the host's stable generation. Leave <code>bind_current</code> nil for the default path. Retire both descriptors and stop readers before you close the stage or change the generation.</p>
+<pre><code>package main
+
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import "shared:bifrost-ui/viewport"
+import vk "vendor:vulkan"
+
+SCENE_IMAGE :: u64(1)
+
+Scene :: struct {
+	stage:  viewport.Stage,
+	camera: viewport.Camera,
+	ctrl:   viewport.Controller,
+	bounds: viewport.Bounds,
+}
+
+scene_event :: proc(user: rawptr, _: u64, ev: bf.Event) -&gt; bool {
+	scene := cast(^Scene)user
+	used, _ := viewport.controller_event(&amp;scene.ctrl, &amp;scene.camera, ev)
+	return used
+}
+
+scene_view :: proc(root: bf.Element, model: rawptr) {
+	scene := cast(^Scene)model
+	size := root.ui.viewport
+	scale := root.ui.pixel_ratio
+	bf.image(root, u32(viewport.Slot.View), {
+		grow = 1, id = SCENE_IMAGE, focusable = true, aux_buttons = true,
+		on_event = scene_event, user = scene,
+	})
+	viewport.request(&amp;scene.stage, u32(size.w * scale), u32(size.h * scale), scene.camera)
+}
+
+frame_scene :: proc(scene: ^Scene, aspect: f32) {
+	scene.camera = viewport.fit_bounds(scene.bounds, aspect)
+	scene.ctrl.fly.speed = viewport.fly_speed_for(scene.bounds)
+}
+
+plan_view :: proc(scene: ^Scene) {
+	scene.camera.projection = .Orthographic
+	viewport.top_down(&amp;scene.camera)
+	viewport.controller_set_mode(&amp;scene.ctrl, &amp;scene.camera, .Top)
+}
+
+// Lend Slot.View to another renderer. Reclaim it before freeing the replacement.
+lend_view :: proc(scene: ^Scene, render: ^desktop.Render, replacement: vk.DescriptorImageInfo) -&gt; bool {
+	if !scene.stage.ready do return false
+	viewport.view_yield(&amp;scene.stage)
+	return desktop.render_set_image(render, u32(viewport.Slot.View), replacement) == .SUCCESS
+}
+
+reclaim_view :: proc(scene: ^Scene, render: ^desktop.Render) -&gt; bool {
+	return viewport.view_reclaim(&amp;scene.stage, render) == .SUCCESS
+}
+
+// Host-owned Render.images: the slots are one-based and the generation must match bind_current.
+bind_host_images :: proc(scene: ^Scene, host_generation: ^u64) {
+	scene.stage.bind_view = 1
+	scene.stage.bind_preview = 2
+	scene.stage.bind_generation = 1
+	scene.stage.bind_current = host_generation
+}</code></pre>
+
+      <h2 id="ownership">Ownership, lifetimes and allocators</h2>
+      <p>Most misuse of these APIs comes from a value that outlived its owner. The table names the owner of each value and how it is released.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Value</th><th>Owner</th><th>Lifetime and release</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>edit.Edit</code></td><td>The model field that holds it</td><td>Starts as the zero value. Release it once with <code>edit.destroy(&amp;e)</code>.</td></tr>
+            <tr><td><code>[dynamic]edit.Edit</code></td><td>The model, passed to <code>text_area</code> or <code>code_editor</code></td><td>One entry per line. Release each entry with <code>edit.destroy</code>, then <code>delete</code> the array. Do not keep pointers to entries across inserts or removals.</td></tr>
+            <tr><td><code>Tag_Input.tags</code> (<code>^[dynamic]string</code>)</td><td>The model</td><td>Tags are owned copies on the UI allocator. Removing a tag frees it. Free the remaining strings and the array after the field is retired.</td></tr>
+            <tr><td><code>Multi_Select.picked_keys</code> (<code>^[dynamic]u64</code>)</td><td>The model</td><td>Holds selections across filtering, so hidden selections survive. Keys must be unique and aligned with the options. Delete the array when the model is destroyed.</td></tr>
+            <tr><td><code>picker.Picker</code></td><td>The model, at a fixed address</td><td><code>picker.init</code> once and <code>picker.destroy</code> on teardown. Destroy it before the background lister.</td></tr>
+            <tr><td><code>picker.Background_Lister</code></td><td>The model, at a fixed address</td><td><code>picker.background_destroy</code> joins the worker after <code>picker.destroy</code>. Keep the wake user data alive until then.</td></tr>
+            <tr><td><code>viewport.Stage</code></td><td>The app, zeroed, at a stable address</td><td>Keep it until the threaded app closes. Reopening a closed stage requires supplying the draws again.</td></tr>
+            <tr><td><code>desktop.Render.images</code></td><td>The stage by default, or your host with the <code>bind_*</code> fields</td><td>Stage-owned slots stay intact for the window's lifetime. Host-owned descriptors must be retired, and their readers stopped, before the stage closes or the generation changes.</td></tr>
+            <tr><td>Borrowed strings and slices</td><td>The caller</td><td>Valid until the next <code>bf.begin</code>. Do not keep them past that point unless your app owns the storage.</td></tr>
+            <tr><td><code>bf.frame_slice</code> and <code>ui.options</code> allocations</td><td>Bifröst frame memory</td><td>Valid through event dispatch for the current frame. Do not keep them across frames.</td></tr>
+            <tr><td>Allocators</td><td>Your app</td><td>A background lister uses the allocator you pass to <code>picker.init</code> for result data, so it must be thread safe. <code>commands_new</code> uses frame memory. The code editor history uses the UI allocator.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    <p class="toc-title">On this page</p>
+    <ul id="toc-list"></ul>
+  </aside>
+</div>
+
+<footer class="site-footer">
+  <p>Odin and Bifröst UI.</p>
+  <nav aria-label="Footer">
+    <a href="index.html">Gallery</a>
+    <a href="api.html">API</a>
+    <a href="https://hectormiguel1.github.io/bifrost/">Engine playground</a>
+    <a href="https://github.com/hectormiguel1/bifrost-ui">Source</a>
+  </nav>
+</footer>
+</body>
+</html>

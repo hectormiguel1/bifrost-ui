@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 420" role="img" aria-labelledby="title desc">
+  <title id="title">Immediate build, retained cache and event cycle</title>
+  <desc id="desc">One frame runs through five stages: bf.begin with ui.layers, widget build with the retained row cache, bf.finish, present and dispatch, and the async wake that schedules the next frame. A feedback arrow returns from the wake stage to the frame start.</desc>
+  <style>
+    text {font-family: 'DejaVu Sans', sans-serif;}
+    .code {font-family: 'DejaVu Sans Mono', monospace;}
+  </style>
+  <rect width="1080" height="420" rx="16" fill="#101929"/>
+
+  <text x="540" y="34" text-anchor="middle" fill="#eef4ff" font-size="20" font-weight="bold">Immediate build, retained cache and event cycle</text>
+
+  <!-- Stage 1 -->
+  <rect x="30" y="64" width="180" height="220" rx="12" fill="#182438" stroke="#62dfbd" stroke-width="2"/>
+  <text x="120" y="94" text-anchor="middle" class="code" fill="#62dfbd" font-size="12" font-weight="bold">bf.begin + ui.layers</text>
+  <text x="120" y="126" text-anchor="middle" fill="#b2bfd7" font-size="12">start frame</text>
+  <text x="120" y="150" text-anchor="middle" fill="#b2bfd7" font-size="12">allocate scratch in</text>
+  <text x="120" y="168" text-anchor="middle" fill="#b2bfd7" font-size="12">frame arena</text>
+  <text x="120" y="192" text-anchor="middle" fill="#b2bfd7" font-size="12">split page &amp;</text>
+  <text x="120" y="210" text-anchor="middle" fill="#b2bfd7" font-size="12">overlay slots</text>
+
+  <path d="M210 174h30m-7 -7l7 7 7 -7" fill="none" stroke="#7285a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stage 2 -->
+  <rect x="240" y="64" width="180" height="220" rx="12" fill="#182438" stroke="#77dafa" stroke-width="2"/>
+  <text x="330" y="94" text-anchor="middle" fill="#77dafa" font-size="14" font-weight="bold">Widget build</text>
+  <text x="330" y="122" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">bf.mount</text>
+  <text x="330" y="142" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">Row_Revision cache</text>
+  <text x="330" y="160" text-anchor="middle" fill="#b2bfd7" font-size="12">hits reuse unchanged rows</text>
+  <text x="330" y="186" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">core.view_list</text>
+  <text x="330" y="204" text-anchor="middle" fill="#b2bfd7" font-size="12">slices visible range</text>
+  <text x="330" y="230" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">core.measure</text>
+  <text x="330" y="248" text-anchor="middle" fill="#b2bfd7" font-size="12">records layout bounds</text>
+
+  <path d="M420 174h30m-7 -7l7 7 7 -7" fill="none" stroke="#7285a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stage 3 -->
+  <rect x="450" y="64" width="180" height="220" rx="12" fill="#182438" stroke="#b7a3ff" stroke-width="2"/>
+  <text x="540" y="94" text-anchor="middle" class="code" fill="#b7a3ff" font-size="14" font-weight="bold">bf.finish</text>
+  <text x="540" y="126" text-anchor="middle" fill="#b2bfd7" font-size="12">compute layout</text>
+  <text x="540" y="150" text-anchor="middle" fill="#b2bfd7" font-size="12">emit sorted</text>
+  <text x="540" y="168" text-anchor="middle" fill="#b2bfd7" font-size="12">quad list</text>
+  <text x="540" y="192" text-anchor="middle" fill="#b2bfd7" font-size="12">flush font atlas</text>
+
+  <path d="M630 174h30m-7 -7l7 7 7 -7" fill="none" stroke="#7285a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stage 4 -->
+  <rect x="660" y="64" width="180" height="220" rx="12" fill="#182438" stroke="#ffb66f" stroke-width="2"/>
+  <text x="750" y="94" text-anchor="middle" fill="#ffb66f" font-size="14" font-weight="bold">Present &amp; dispatch</text>
+  <text x="750" y="122" text-anchor="middle" fill="#b2bfd7" font-size="12">Vulkan · WebGPU</text>
+  <text x="750" y="140" text-anchor="middle" fill="#b2bfd7" font-size="12">WebGL 2 draw</text>
+  <text x="750" y="166" text-anchor="middle" fill="#b2bfd7" font-size="12">top-down hit-test:</text>
+  <text x="750" y="186" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">overlays</text>
+  <text x="750" y="204" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">-&gt; commands_scope</text>
+  <text x="750" y="222" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">-&gt; focus</text>
+  <text x="750" y="240" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">-&gt; style.on_event</text>
+
+  <path d="M840 174h30m-7 -7l7 7 7 -7" fill="none" stroke="#7285a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stage 5 -->
+  <rect x="870" y="64" width="180" height="220" rx="12" fill="#182438" stroke="#f26d6d" stroke-width="2"/>
+  <text x="960" y="94" text-anchor="middle" fill="#f26d6d" font-size="14" font-weight="bold">Async wake</text>
+  <text x="960" y="122" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">bf.set_state</text>
+  <text x="960" y="140" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">picker.Background_Lister</text>
+  <text x="960" y="158" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">viewport.request</text>
+  <text x="960" y="176" text-anchor="middle" class="code" fill="#eef4ff" font-size="11">desktop.render_wake</text>
+  <text x="960" y="202" text-anchor="middle" fill="#b2bfd7" font-size="12">schedules next frame</text>
+
+  <!-- Feedback loop -->
+  <path d="M960 284v64H120v-60m-7 7l7 -7 7 7" fill="none" stroke="#7285a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="540" y="340" text-anchor="middle" fill="#b2bfd7" font-size="12">next frame starts when a wake source fires</text>
+</svg>

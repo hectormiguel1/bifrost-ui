@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 560" role="img" aria-labelledby="title desc">
+  <title id="title">Package dependency DAG</title>
+  <desc id="desc">Fourteen packages plus the root ui facade form a layer DAG. The ui facade re-exports twelve families, workspace and picker sit highest, mid families sit in tier 3, overlays and animation in tier 2, controls and charts in tier 1, and core sits on shared:bifrost. viewport is a separate native-only package that imports no bifrost-ui sibling.</desc>
+  <style>
+    text {font-family: 'DejaVu Sans', sans-serif;}
+    .code {font-family: 'DejaVu Sans Mono', monospace;}
+  </style>
+  <rect width="1080" height="560" rx="16" fill="#f8fafc"/>
+
+  <text x="80" y="34" fill="#0f172a" font-size="20" font-weight="bold">Package dependency DAG  <tspan fill="#475569" font-size="14" font-weight="normal">(14 packages + root ui facade)</tspan></text>
+  <text x="1040" y="34" text-anchor="end" fill="#475569" font-size="12">arrows point down: importer above, importee below</text>
+
+  <!-- Root facade -->
+  <rect x="80" y="46" width="696" height="50" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="100" y="68" class="code" fill="#7c3aed" font-size="16" font-weight="bold">ui</text>
+  <text x="130" y="68" fill="#475569" font-size="13">root facade · <tspan class="code">aliases.odin</tspan> · 283 aliases re-exported</text>
+  <text x="100" y="88" fill="#475569" font-size="12">re-exports all 12 families below · explicitly excludes <tspan class="code" fill="#0f172a">picker</tspan> and <tspan class="code" fill="#0f172a">viewport</tspan></text>
+
+  <!-- viewport side box -->
+  <rect x="776" y="46" width="264" height="208" rx="12" fill="#ffffff" stroke="#0891b2" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="908" y="74" text-anchor="middle" class="code" fill="#0891b2" font-size="15" font-weight="bold">viewport</text>
+  <text x="908" y="96" text-anchor="middle" fill="#475569" font-size="12">9 files · native Vulkan only</text>
+  <text x="792" y="120" fill="#475569" font-size="11">imports:</text>
+  <g class="code" fill="#0891b2" font-size="11">
+    <text x="792" y="140">shared:bifrost/desktop</text>
+    <text x="792" y="158">shared:bifrost/present</text>
+    <text x="792" y="176">shared:bifrost/input</text>
+    <text x="792" y="194">vendor:vulkan</text>
+  </g>
+  <text x="792" y="224" fill="#475569" font-size="12">zero bifrost-ui</text>
+  <text x="792" y="242" fill="#475569" font-size="12">sibling imports</text>
+
+  <!-- Tier 4 -->
+  <path d="M700 96v30m-7 -7l7 7 7 -7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="714" y="110" fill="#475569" font-size="11">imports</text>
+  <text x="80" y="120" fill="#475569" font-size="12">Tier 4 · high families · <tspan class="code">picker_native.odin</tspan> guarded by <tspan class="code">#+build !js</tspan></text>
+  <rect x="80" y="128" width="340" height="44" rx="10" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="148" class="code" fill="#059669" font-size="14" font-weight="bold">workspace</text>
+  <text x="96" y="164" class="code" fill="#475569" font-size="11">3 files · core controls overlays layout</text>
+  <rect x="436" y="128" width="340" height="44" rx="10" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+  <text x="452" y="148" class="code" fill="#059669" font-size="14" font-weight="bold">picker</text>
+  <text x="452" y="164" class="code" fill="#475569" font-size="11">7 files · core controls overlays layout data</text>
+
+  <path d="M700 172v36m-7 -7l7 7 7 -7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Tier 3 -->
+  <text x="80" y="202" fill="#475569" font-size="12">Tier 3 · mid families · each imports <tspan class="code">core · overlays · controls</tspan> · <tspan class="code">text</tspan> skips controls</text>
+  <g fill="#ffffff" stroke="#0891b2" stroke-width="2">
+    <rect x="80" y="210" width="106" height="44" rx="10"/>
+    <rect x="198" y="210" width="106" height="44" rx="10"/>
+    <rect x="316" y="210" width="106" height="44" rx="10"/>
+    <rect x="434" y="210" width="106" height="44" rx="10"/>
+    <rect x="552" y="210" width="106" height="44" rx="10"/>
+    <rect x="670" y="210" width="106" height="44" rx="10"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="133" y="230" class="code" fill="#0891b2" font-size="13" font-weight="bold">commands</text>
+    <text x="133" y="246" fill="#475569" font-size="11">1 file</text>
+    <text x="251" y="230" class="code" fill="#0891b2" font-size="13" font-weight="bold">forms</text>
+    <text x="251" y="246" fill="#475569" font-size="11">2 files</text>
+    <text x="369" y="230" class="code" fill="#0891b2" font-size="13" font-weight="bold">layout</text>
+    <text x="369" y="246" fill="#475569" font-size="11">1 file</text>
+    <text x="487" y="230" class="code" fill="#0891b2" font-size="13" font-weight="bold">navigation</text>
+    <text x="487" y="246" fill="#475569" font-size="11">1 file</text>
+    <text x="605" y="230" class="code" fill="#0891b2" font-size="13" font-weight="bold">data</text>
+    <text x="605" y="246" fill="#475569" font-size="11">4 files</text>
+    <text x="723" y="230" class="code" fill="#0891b2" font-size="13" font-weight="bold">text</text>
+    <text x="723" y="246" fill="#475569" font-size="11">7 files</text>
+  </g>
+
+  <path d="M700 254v34m-7 -7l7 7 7 -7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Tier 2 -->
+  <text x="80" y="284" fill="#475569" font-size="12">Tier 2 · surfaces &amp; motion · each imports <tspan class="code">core · controls</tspan></text>
+  <rect x="80" y="292" width="340" height="44" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="96" y="312" class="code" fill="#7c3aed" font-size="14" font-weight="bold">overlays</text>
+  <text x="96" y="328" class="code" fill="#475569" font-size="11">4 files · core · controls</text>
+  <rect x="436" y="292" width="340" height="44" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="452" y="312" class="code" fill="#7c3aed" font-size="14" font-weight="bold">animation</text>
+  <text x="452" y="328" class="code" fill="#475569" font-size="11">3 files · core · controls</text>
+
+  <path d="M700 336v34m-7 -7l7 7 7 -7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Tier 1 -->
+  <text x="80" y="366" fill="#475569" font-size="12">Tier 1 · leaf families · each imports <tspan class="code">core</tspan></text>
+  <rect x="80" y="374" width="340" height="44" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+  <text x="96" y="394" class="code" fill="#d97706" font-size="14" font-weight="bold">controls</text>
+  <text x="96" y="410" class="code" fill="#475569" font-size="11">5 files · core</text>
+  <rect x="436" y="374" width="340" height="44" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+  <text x="452" y="394" class="code" fill="#d97706" font-size="14" font-weight="bold">charts</text>
+  <text x="452" y="410" class="code" fill="#475569" font-size="11">1 file · core</text>
+
+  <path d="M700 418v34m-7 -7l7 7 7 -7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Tier 0 -->
+  <text x="80" y="448" fill="#475569" font-size="12">Tier 0 · foundation</text>
+  <rect x="80" y="456" width="696" height="44" rx="10" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="476" class="code" fill="#059669" font-size="14" font-weight="bold">core</text>
+  <text x="96" y="492" class="code" fill="#475569" font-size="11">7 files · theme flex rows drag fold measure scrollbar</text>
+
+  <!-- core -> shared:bifrost -->
+  <path d="M428 500v16m-7 -7l7 7 7 -7" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="80" y="518" width="696" height="32" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="428" y="539" text-anchor="middle" class="code" fill="#d97706" font-size="13" font-weight="bold">shared:bifrost  <tspan fill="#475569" font-weight="normal">external engine</tspan></text>
+</svg>

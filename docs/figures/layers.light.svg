@@ -30,7 +30,7 @@
 
   <rect x="736" y="102" width="296" height="156" rx="12" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
   <text x="884" y="136" text-anchor="middle" fill="#d97706" font-size="19" font-weight="bold">3. Floating feedback</text>
-  <text x="884" y="166" text-anchor="middle" class="code" fill="#0f172a" font-size="15">tooltip · toast · snackbar</text>
+  <text x="884" y="166" text-anchor="middle" class="code" fill="#0f172a" font-size="15">tooltip · toast · timed_toast</text>
   <text x="884" y="196" text-anchor="middle" fill="#475569" font-size="15">Build last to paint above dialogs</text>
   <text x="884" y="218" text-anchor="middle" fill="#475569" font-size="15">without blocking input behind</text>
   <text x="884" y="244" text-anchor="middle" class="code" fill="#d97706" font-size="14">parent = gui (^bf.UI)</text>

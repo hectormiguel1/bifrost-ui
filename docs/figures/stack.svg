@@ -46,6 +46,6 @@
 
   <!-- Bottom row: Bifröst -->
   <rect x="64" y="328" width="952" height="76" rx="12" fill="#182438" stroke="#2a3c59" stroke-width="2"/>
-  <text x="540" y="361" text-anchor="middle" fill="#eef4ff" font-size="22" font-weight="bold">Bifröst  <tspan class="code" font-size="18" fill="#77dafa" font-weight="normal">-collection:bifrost=vendor/bifrost</tspan></text>
+  <text x="540" y="361" text-anchor="middle" fill="#eef4ff" font-size="22" font-weight="bold">Bifröst  <tspan class="code" font-size="18" fill="#77dafa" font-weight="normal">-collection:shared=vendor</tspan></text>
   <text x="540" y="389" text-anchor="middle" fill="#b2bfd7" font-size="16">Layout  ·  Input routing by ID  ·  Glyph atlas  ·  Retained state  ·  Vulkan presenter</text>
 </svg>
