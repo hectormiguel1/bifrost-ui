@@ -1,11 +1,11 @@
 #+build !js
 package gallery
 
-import bf "bifrost:."
-import "bifrost:edit"
-import "bifrost:gpu"
-import sc "bifrost:scene"
-import "bifrost:tests/offscreen"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
+import "shared:bifrost/gpu"
+import sc "shared:bifrost/scene"
+import "shared:bifrost/tests/offscreen"
 import ui "../.."
 import core "../../core"
 import testutil "../../testutil"

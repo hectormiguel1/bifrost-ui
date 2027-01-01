@@ -1,7 +1,7 @@
 #+build !js
 package ui_text
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../overlays"
 import "../testutil"
 

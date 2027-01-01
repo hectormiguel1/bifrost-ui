@@ -27,7 +27,7 @@ Run these commands from the repository root.
 ```sh
 mkdir -p build/tmp
 export TMPDIR="$PWD/build/tmp" TMP="$PWD/build/tmp" TEMP="$PWD/build/tmp"
-odin build examples/gallery -collection:bifrost=vendor/bifrost -out:build/widget-gallery
+odin build examples/gallery -collection:shared=vendor -out:build/widget-gallery
 build/widget-gallery
 ```
 
@@ -49,13 +49,19 @@ The mixer below uses Bifröst's `desktop.run` host. Install the [matching Odin S
 
 The widget packages build elements independently of the renderer. For native Metal on macOS, follow Bifröst's [experimental Metal example](https://github.com/hectormiguel1/bifrost/blob/next/docs/renderers.md#experimental-metal-on-macos). It uses a separate frame loop without MoltenVK. To reuse the mixer controls, keep your model and `view` procedure and call the view between `bf.begin` and `bf.finish` in that loop. The host must translate keyboard and text events and provide clipboard access for editing. The [3D viewport](viewport/README.md) still requires Vulkan.
 
-Clone the library with its Bifröst submodule so your app and the widgets use the same Odin types. If you already cloned the gallery, start in its parent directory and skip the clone command.
+Make your app a Git repository with Bifröst and Bifröst UI as submodules side by side under `vendor/`. Both packages then resolve through one `shared` collection, so your app and the widgets use the same Odin types.
 
 ```sh
-git clone --branch next --recurse-submodules https://github.com/hectormiguel1/bifrost-ui.git
 mkdir mixer
 cd mixer
+git init
+git submodule add https://github.com/hectormiguel1/bifrost.git vendor/bifrost
+git submodule add --branch next https://github.com/hectormiguel1/bifrost-ui.git vendor/bifrost-ui
+git -C vendor/bifrost checkout "$(git -C vendor/bifrost-ui rev-parse HEAD:vendor/bifrost)"
+git add vendor/bifrost
 ```
+
+The last two commands pin `vendor/bifrost` to the revision that `vendor/bifrost-ui` records. The copy inside `vendor/bifrost-ui/vendor` is for `bifrost-ui`'s own tests. Your build does not use it.
 
 Save this as `main.odin` in the new directory.
 
@@ -63,10 +69,10 @@ Save this as `main.odin` in the new directory.
 package main
 
 import "core:fmt"
-import bf "bifrost:."
-import "bifrost:desktop"
-import "bifrost:edit"
-import ui "bifrost_ui:."
+import bf "shared:bifrost"
+import "shared:bifrost/desktop"
+import "shared:bifrost/edit"
+import ui "shared:bifrost-ui"
 
 App :: struct {
 	using widget: bf.Widget(App),
@@ -103,19 +109,25 @@ main :: proc() {
 }
 ```
 
+Add this `ols.json` at the client root so editors resolve the same imports.
+
+```json
+{"collections": [{"name": "shared", "path": "vendor"}]}
+```
+
 Run the mixer from that directory.
 
 ```sh
 mkdir -p build/tmp
 export TMPDIR="$PWD/build/tmp" TMP="$PWD/build/tmp" TEMP="$PWD/build/tmp"
-odin run . -out:build/mixer -collection:bifrost=../bifrost-ui/vendor/bifrost -collection:bifrost_ui=../bifrost-ui
+odin run . -out:build/mixer -collection:shared=vendor
 ```
 
 Type a name, then drag the slider. The view builds the live controls on each update. Only the summary is mounted. Its hash includes volume and mute, so typing in the name field can reuse the summary. The controls keep their IDs because `bf.sub` derives them from the same `app.id` each time.
 
-When you update the library, run `git submodule update --init --recursive` inside `bifrost-ui` to get the matching Bifröst revision.
+When you update the library, move the `vendor/bifrost` pin in your client to the revision that `vendor/bifrost-ui` records, then run `git submodule update --init`.
 
-For a client-drawn title bar, import `desktop "bifrost:desktop/sdl"` in place of `"bifrost:desktop"` and set `decorations = .Client` in the window options. This changes the window host and keeps Vulkan. For menus anchored in window coordinates, see the manual title bar instructions in [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/next/desktop/sdl).
+For a client-drawn title bar, import `desktop "shared:bifrost/desktop/sdl"` in place of `"shared:bifrost/desktop"` and set `decorations = .Client` in the window options. This changes the window host and keeps Vulkan. For menus anchored in window coordinates, see the manual title bar instructions in [SDL3 setup](https://github.com/hectormiguel1/bifrost/tree/next/desktop/sdl).
 
 ## How the packages fit
 
@@ -125,10 +137,10 @@ To deliver results from a worker, copy the mounted widget's `target` on the UI t
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/figures/stack.light@2x.png">
-  <img src="docs/figures/stack@2x.png" width="100%" alt="Your Odin application calls ui, picker and viewport, which build on Bifröst through -collection:bifrost=vendor/bifrost. Optional Weave tasks handle background I/O and async Lister jobs.">
+  <img src="docs/figures/stack@2x.png" width="100%" alt="Your Odin application calls ui, picker and viewport, which build on Bifröst through -collection:shared=vendor. Optional Weave tasks handle background I/O and async Lister jobs.">
 </picture>
 
-The root `ui` package gives you all the [widget families](#widgets) through one import. In a file that only builds a tree, you can import `data "bifrost_ui:data"` and call `data.tree_view`. Both imports use the same theme, selection and row callback types. Import [`picker`](picker/README.md) for file dialogs or [`viewport`](viewport/README.md) for mesh rendering, camera controls and picking. The optional [Weave example](picker/README.md#weave-example) scans virtual folders in the background and drops stale results.
+The root `ui` package gives you all the [widget families](#widgets) through one import. In a file that only builds a tree, you can import `data "shared:bifrost-ui/data"` and call `data.tree_view`. Both imports use the same theme, selection and row callback types. Import [`picker`](picker/README.md) for file dialogs or [`viewport`](viewport/README.md) for mesh rendering, camera controls and picking. The optional [Weave example](picker/README.md#weave-example) scans virtual folders in the background and drops stale results.
 
 ## Themes and style overrides
 
@@ -195,7 +207,7 @@ The smaller [showcase](examples/showcase/) uses offscreen Vulkan to render three
 
 ```sh
 mkdir -p build/shots
-odin run examples/showcase -collection:bifrost=vendor/bifrost -o:speed -out:build/showcase -- build/shots
+odin run examples/showcase -collection:shared=vendor -o:speed -out:build/showcase -- build/shots
 ```
 
 ## Widgets

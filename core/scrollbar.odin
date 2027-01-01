@@ -1,6 +1,6 @@
 package core
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 
 @(private) BAR_WIDTH :: f32(8)
 

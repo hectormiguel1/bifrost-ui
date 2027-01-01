@@ -1,7 +1,7 @@
 package overlays
 
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import "core:slice"
 import "core:unicode/utf8"
 import "../controls"

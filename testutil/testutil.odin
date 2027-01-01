@@ -1,8 +1,8 @@
 package testutil
 
-import bf "bifrost:."
-import "bifrost:input"
-import "bifrost:scene"
+import bf "shared:bifrost"
+import "shared:bifrost/input"
+import "shared:bifrost/scene"
 import "core:testing"
 
 // Shared by every test. Each caller defers bf.destroy on the returned UI.

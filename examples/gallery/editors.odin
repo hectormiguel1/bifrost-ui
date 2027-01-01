@@ -2,8 +2,8 @@
 // Every widget reads and writes Editors, so code edits, byte selection, filters and tabs persist.
 package gallery
 
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import ui "../.."
 
 // Editors ids run 80000..89999.

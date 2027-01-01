@@ -4,7 +4,7 @@ package picker
 import "core:os"
 import "core:strings"
 import "core:testing"
-import "bifrost:edit"
+import "shared:bifrost/edit"
 
 land_listing :: proc(m: ^Mock, p: ^Picker) { m.ready_token = p.token; poll(p) }
 

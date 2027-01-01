@@ -1,7 +1,7 @@
 // Interactive SDL desktop gallery for bifrost-ui components.
 package gallery
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import ui "../.."
 
 WINDOW_W :: 1440

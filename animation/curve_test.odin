@@ -1,8 +1,8 @@
 #+build !js
 package ui_animation
 
-import bf "bifrost:."
-import "bifrost:input"
+import bf "shared:bifrost"
+import "shared:bifrost/input"
 import "core:math"
 import "core:testing"
 import "../core"

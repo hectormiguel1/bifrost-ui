@@ -1,7 +1,7 @@
 // Overlays & commands gallery page: menus, palette, shortcuts, dialogs, sheets, and feedback.
 package gallery
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import ui "../.."
 import "core:fmt"
 import "core:time"

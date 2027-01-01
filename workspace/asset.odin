@@ -1,6 +1,6 @@
 package workspace
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../core"
 
 Asset_Grid :: struct {

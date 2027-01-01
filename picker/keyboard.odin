@@ -1,7 +1,7 @@
 package picker
 
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 
 // Ctrl and Super both work. Alt Left and Right walk history, Alt Up goes to the parent.
 @(private) keyboard_shortcut :: proc(p: ^Picker, gui: ^bf.UI, ev: bf.Event) -> bool {

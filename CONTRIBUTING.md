@@ -39,6 +39,6 @@ tools/verify.sh unit
 
 Run `tools/verify.sh all` before submitting widget, memory, renderer or platform changes. It runs the unit tests, AddressSanitizer, Vulkan viewport tests and cross-target checks. Use `asan`, `gpu` or `platforms` to run one part.
 
-The native suite imports [the widget families, picker and viewport](tests/all.odin). It does not exercise the gallery. For [gallery changes](README.md#widget-gallery), check `examples/gallery` with `-collection:bifrost=vendor/bifrost` and run `tools/web.sh check`. Regenerate browser assets with `tools/web.sh build` before running `node tools/test-web.mjs` against changed Odin views. Check the affected controls in a browser as well.
+The native suite imports [the widget families, picker and viewport](tests/all.odin). It does not exercise the gallery. For [gallery changes](README.md#widget-gallery), check `examples/gallery` with `-collection:shared=vendor` and run `tools/web.sh check`. Regenerate browser assets with `tools/web.sh build` before running `node tools/test-web.mjs` against changed Odin views. Check the affected controls in a browser as well.
 
 If you're changing how a widget caches content, include a test that changes the data after a cache hit. For a speedup, compare `tools/verify.sh bench` on both revisions and check that the same rows are visible.

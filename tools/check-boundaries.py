@@ -11,8 +11,8 @@ Rules:
   1. A subpackage must not import the root facade (".").
   2. A portable package (every package dir except NATIVE_DIRS, root included) must not
      import a native dir.
-  3. A portable package must not import bifrost:desktop, bifrost:present, vendor:vulkan
-     or any weave collection.
+  3. A portable package must not import shared:bifrost/desktop, shared:bifrost/present,
+     vendor:vulkan or shared:weave.
   4. A JS-capable file (#+build constraints admit js) must not import core:os.
      Native guards such as "#+build !js" are exempt.
   5. Root facade "NAME :: pkg.SYM" lines: NAME unique, pkg imported by the facade,
@@ -33,7 +33,7 @@ from pathlib import Path
 
 NATIVE_DIRS = frozenset({"viewport"})
 SKIP_DIRS = frozenset({"vendor", "examples", "tests", "testutil", "docs", "tools", "build", "graphs", "graphify-out"})
-FORBIDDEN_PORTABLE = (("bifrost", "desktop"), ("bifrost", "present"), ("vendor", "vulkan"), ("weave", ""))
+FORBIDDEN_PORTABLE = (("shared", "bifrost/desktop"), ("shared", "bifrost/present"), ("vendor", "vulkan"), ("shared", "weave"))
 JS_TAGS = frozenset({"js", "wasm32"})
 
 IMPORT_RE = re.compile(r'^(\s*)import\s+(?:([A-Za-z_]\w*|\.)\s+)?"([^"]*)"')

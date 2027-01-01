@@ -2,8 +2,8 @@
 // Each field reads and writes Forms. The editors that back the text fields are freed by forms_destroy.
 package gallery
 
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import ui "../.."
 import "core:fmt"
 import "core:strings"

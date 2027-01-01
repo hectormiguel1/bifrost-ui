@@ -1,9 +1,9 @@
 package picker
 
 import "base:runtime"
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../core"
-import "bifrost:edit"
+import "shared:bifrost/edit"
 import "core:fmt"
 import "core:slice"
 import "core:strings"

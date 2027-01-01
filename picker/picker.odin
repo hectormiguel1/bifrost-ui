@@ -1,8 +1,8 @@
 package picker
 
 import "base:runtime"
-import bf "bifrost:."
-import "bifrost:edit"
+import bf "shared:bifrost"
+import "shared:bifrost/edit"
 import "../controls"
 import "../core"
 import "../overlays"

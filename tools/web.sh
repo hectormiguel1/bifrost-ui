@@ -3,7 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ODIN=${ODIN:-odin}
-BIFROST_DIR=${BIFROST_DIR:-vendor/bifrost}
+SHARED_DIR=${SHARED_DIR:-vendor}
+bifrost_dir="$SHARED_DIR/bifrost"
 mode=${1:-check}
 
 case "$mode" in
@@ -14,8 +15,8 @@ case "$mode" in
 		;;
 esac
 
-if [[ ! -f "$BIFROST_DIR/bifrost.odin" ]]; then
-	echo "Missing Bifröst at '$BIFROST_DIR'. Run: git submodule update --init --recursive" >&2
+if [[ ! -f "$bifrost_dir/bifrost.odin" ]]; then
+	echo "Missing Bifröst at '$bifrost_dir'. Run: git submodule update --init --recursive" >&2
 	exit 1
 fi
 
@@ -24,7 +25,7 @@ mkdir -p build/tmp
 export TMPDIR="$PWD/build/tmp" TMP="$PWD/build/tmp" TEMP="$PWD/build/tmp"
 
 flags=(
-	"-collection:bifrost=$BIFROST_DIR"
+	"-collection:shared=$SHARED_DIR"
 	-target:js_wasm32
 	-vet
 	-strict-style
@@ -39,8 +40,8 @@ if [[ "$mode" == check ]]; then
 fi
 
 odin_root=$("$ODIN" root)
-liberation_license="$BIFROST_DIR/text/LiberationSans-LICENSE.txt"
-for f in "$odin_root/core/sys/wasm/js/odin.js" "$odin_root/LICENSE" "$liberation_license" "$BIFROST_DIR/LICENSE" "$BIFROST_DIR/webgpu/renderer.mjs"; do
+liberation_license="$bifrost_dir/text/LiberationSans-LICENSE.txt"
+for f in "$odin_root/core/sys/wasm/js/odin.js" "$odin_root/LICENSE" "$liberation_license" "$bifrost_dir/LICENSE" "$bifrost_dir/webgpu/renderer.mjs"; do
 	if [[ ! -f "$f" ]]; then
 		echo "Missing required asset: $f" >&2
 		exit 1
@@ -59,7 +60,7 @@ node tools/gallery-renderer.mjs --write
 cp "$odin_root/core/sys/wasm/js/odin.js" docs/odin.js
 cp "$odin_root/LICENSE" docs/ODIN-LICENSE
 cp "$liberation_license" docs/LiberationSans-LICENSE.txt
-cp "$BIFROST_DIR/LICENSE" docs/Bifrost-LICENSE.txt
-cp "$BIFROST_DIR/webgpu/renderer.mjs" docs/webgpu.mjs
+cp "$bifrost_dir/LICENSE" docs/Bifrost-LICENSE.txt
+cp "$bifrost_dir/webgpu/renderer.mjs" docs/webgpu.mjs
 cp build/gallery.wasm docs/gallery.wasm
 echo "==> wrote docs/gallery.wasm, docs/odin.js, docs/ODIN-LICENSE, docs/LiberationSans-LICENSE.txt, docs/Bifrost-LICENSE.txt, docs/webgpu.mjs, docs/renderer.js"

@@ -2,7 +2,7 @@
 // Every control reads and writes Controls, so the page keeps its state across frames.
 package gallery
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import ui "../.."
 import "core:fmt"
 

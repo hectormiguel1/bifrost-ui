@@ -1,6 +1,6 @@
 package controls
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../core"
 
 Icon :: enum {None, Check, Close, Plus, Minus, Dot, Up, Down, Left, Right, Search}

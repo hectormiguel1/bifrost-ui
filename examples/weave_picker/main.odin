@@ -6,7 +6,7 @@ import "core:fmt"
 import "core:strings"
 import "core:sync"
 import "core:time"
-import w "weave:."
+import w "shared:weave"
 import picker "../../picker"
 
 TIMEOUT :: 5 * time.Second

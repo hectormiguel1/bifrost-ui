@@ -3,7 +3,7 @@ package picker
 
 import "core:strings"
 import "core:testing"
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "../core"
 import "../overlays"
 import "../testutil"

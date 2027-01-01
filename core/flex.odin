@@ -1,6 +1,6 @@
 package core
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 
 // The width of a flex child: near zero, so siblings share the room by their grow factors.
 FLEX_BASIS :: f32(0.001)

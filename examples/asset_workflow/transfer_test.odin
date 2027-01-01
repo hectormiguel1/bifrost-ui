@@ -1,9 +1,9 @@
 #+build !js
 package asset_workflow
 
-@(require) import bf "bifrost:."
+@(require) import bf "shared:bifrost"
 @(require) import "core:testing"
-@(require) import w "weave:."
+@(require) import w "shared:weave"
 
 // Requires sibling checkouts with both owned APIs.
 when #config(WORKFLOW_OWNED, false) {

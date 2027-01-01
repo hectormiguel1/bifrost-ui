@@ -1,7 +1,7 @@
 // Navigation & layout gallery page: history, breadcrumbs, wizard, carousel, notifications, scaffold, and studio.
 package gallery
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import ui "../.."
 import "core:fmt"
 

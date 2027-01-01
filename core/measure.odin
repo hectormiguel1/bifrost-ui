@@ -1,6 +1,6 @@
 package core
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 
 // The size a box was last painted at. A widget that sizes itself from it builds against it on the next frame.
 Measured :: struct {

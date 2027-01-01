@@ -1,6 +1,6 @@
 #+build !js
 package ui
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:testing"
 import "core"
 

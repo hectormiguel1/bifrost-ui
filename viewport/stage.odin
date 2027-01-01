@@ -6,7 +6,7 @@ import "core:sync"
 import "core:time"
 import vk "vendor:vulkan"
 
-import "bifrost:desktop"
+import "shared:bifrost/desktop"
 
 // One-based Bifröst image slots: ui.image(parent, u32(slot), ...).
 Slot :: enum u32 {

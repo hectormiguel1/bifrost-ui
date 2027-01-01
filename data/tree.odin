@@ -1,6 +1,6 @@
 package data
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:hash"
 import "../controls"
 import "../core"

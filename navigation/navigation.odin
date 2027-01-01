@@ -1,6 +1,6 @@
 package ui_navigation
 
-import bf "bifrost:."
+import bf "shared:bifrost"
 import "core:strings"
 import "../controls"
 import "../core"
