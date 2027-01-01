@@ -35,7 +35,7 @@ flags=(
 if [[ "$mode" == check ]]; then
 	echo "==> check examples/gallery (js_wasm32)"
 	"$ODIN" check examples/gallery "${flags[@]}"
-	node tools/gallery-renderer.mjs --check
+	"$ODIN" run tools/gallery_renderer -out:build/tmp/gallery-renderer -vet -strict-style -- --check
 	exit 0
 fi
 
@@ -55,7 +55,7 @@ echo "==> build examples/gallery (js_wasm32)"
 	-o:speed \
 	-extra-linker-flags:"-z stack-size=8388608" \
 	-out:build/gallery.wasm
-node tools/gallery-renderer.mjs --write
+"$ODIN" run tools/gallery_renderer -out:build/tmp/gallery-renderer -vet -strict-style -- --write
 
 cp "$odin_root/core/sys/wasm/js/odin.js" docs/odin.js
 cp "$odin_root/LICENSE" docs/ODIN-LICENSE

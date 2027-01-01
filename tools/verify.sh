@@ -20,7 +20,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 run_boundaries() {
 	echo "==> boundaries (static, read-only)"
-	python3 -B tools/check-boundaries.py
+	"$ODIN" run tools/check_boundaries -out:"$tmp/check-boundaries" -vet -strict-style
 }
 
 run_unit() {

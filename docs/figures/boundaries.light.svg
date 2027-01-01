@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 540" role="img" aria-labelledby="title desc">
   <title id="title">Static boundary gate</title>
-  <desc id="desc">tools/check-boundaries.py separates the portable packages and the root ui facade from the native-only viewport package and from external host packages. Red dashed arrows mark imports the gate blocks, and a legend lists the five rules the script enforces.</desc>
+  <desc id="desc">tools/check_boundaries separates the portable packages and the root ui facade from the native-only viewport package and from external host packages. Red dashed arrows mark imports the gate blocks, and a legend lists the five rules the tool enforces.</desc>
   <style>
     text {font-family: 'DejaVu Sans', sans-serif;}
     .code {font-family: 'DejaVu Sans Mono', monospace;}
@@ -8,7 +8,7 @@
   <rect width="1080" height="540" rx="16" fill="#f8fafc"/>
 
   <!-- Title -->
-  <text x="540" y="36" text-anchor="middle" fill="#0f172a" font-size="21" font-weight="bold">Static boundary gate  <tspan class="code" font-size="17" fill="#0891b2" font-weight="normal">(tools/check-boundaries.py)</tspan></text>
+  <text x="540" y="36" text-anchor="middle" fill="#0f172a" font-size="21" font-weight="bold">Static boundary gate  <tspan class="code" font-size="17" fill="#0891b2" font-weight="normal">(tools/check_boundaries)</tspan></text>
 
   <!-- Left zone: portable -->
   <rect x="40" y="56" width="548" height="244" rx="12" fill="#ffffff" stroke="#059669" stroke-width="2"/>
