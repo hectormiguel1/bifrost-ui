@@ -2,8 +2,9 @@
 
 ## Unreleased (next)
 
-This release needs the pinned Bifröst revision, `0cb811e`. Run `git submodule update --init --recursive` after upgrading.
+This release needs the pinned Bifröst revision, `c3d5e3a`. Run `git submodule update --init --recursive` after upgrading.
 
+- Updated the pinned Bifröst engine to `c3d5e3a`, adopting the default SDL3 desktop host, opt-in GLFW packages, Vulkan-only `host`, and engine `core:log` diagnostics. The desktop gallery now uses `shared:bifrost/desktop`, and viewport GPU tests open hidden SDL3 windows through `host.open_vulkan`.
 - Removed duplicate widget names: `flat_button`, `filled_button`, `tonal_button` and `outlined_button` are replaced by `button` with a variant, `select_menu` is replaced by `dropdown`, and `snackbar` is replaced by `toast` with `side = .Bottom`.
 - Made internal types and constants private: `forms.Calendar_Part`, `forms.Calendar_Ctx`, `forms.Calendar_Day`, `forms.Time_Part`, `text.Line`, `picker.Row_Ctx`, `picker.ROW_ICON_SLOT` and `picker.SIZE_COLUMN`. Removed `picker.Nav_Ctx` and the root aliases for the `forms` types and `text.Line` from `aliases.odin`.
 - Moved drag and range helpers into `core`: `Drag`, `Dragger`, `drag_keep`, `drag_style`, `drag_cancel`, `drag_moved`, `drag_event`, `axis`, `positive` and `valid_span`, plus new `fit_range`. `controls` retains `Drag`, `Dragger`, `drag_keep` and `drag_style` as aliases.

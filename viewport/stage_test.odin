@@ -78,15 +78,15 @@ stage_cpu_lifecycle :: proc(t: ^testing.T) {
 @(test)
 stage_gpu_lifecycle :: proc(t: ^testing.T) {
 	if !live_enabled() do return
-	h: host.Host
+	th: Test_Host
 	s: Stage
 	r: desktop.Render
-	if !testing.expect_value(t, host.open(&h, "viewport-stage", 64, 64, false), vk.Result.SUCCESS) do return
-	r.destination = host.present_handles(&h)
+	if !test_open_host(t, &th, "viewport-stage") do return
+	r.destination = host.present_handles(&th.host)
 	req_poll(&r, &s, 64, 48)
 	defer {
 		close(&r, &s)
-		host.close(&h)
+		test_close_host(&th)
 	}
 	if !testing.expect(t, s.ready) do return
 	prev_log, full := context.logger, r.images

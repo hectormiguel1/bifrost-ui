@@ -63,12 +63,12 @@ draw_limit_256_accepted_257_refused :: proc(t: ^testing.T) {
 @(test)
 stage_frame_costs :: proc(t: ^testing.T) {
 	if !live_enabled() || os.get_env("VIEWPORT_BENCH", context.temp_allocator) != "1" do return
-	h: host.Host
-	if !testing.expect_value(t, host.open(&h, "viewport-costs", 64, 64, false), vk.Result.SUCCESS) do return
-	defer host.close(&h)
+	th: Test_Host
+	if !test_open_host(t, &th, "viewport-costs") do return
+	defer test_close_host(&th)
 	s: Stage
 	r: desktop.Render
-	r.destination = host.present_handles(&h)
+	r.destination = host.present_handles(&th.host)
 	defer close(&r, &s)
 	camera := DEFAULT_CAMERA
 	request(&s, 640, 360, camera)
