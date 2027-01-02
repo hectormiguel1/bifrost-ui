@@ -1,3 +1,4 @@
+#+test
 package gallery_renderer
 
 import "core:fmt"

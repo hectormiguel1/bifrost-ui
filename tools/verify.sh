@@ -49,6 +49,9 @@ run_platforms() {
 			echo "==> check $pkg ($t)"
 			"$ODIN" check "$pkg" $COL -no-entry-point -vet -strict-style -target:"$t"
 		done
+		if [[ "$t" == windows_amd64 || "$t" == darwin_arm64 ]]; then
+			"$ODIN" test tests $COL -all-packages -build-mode:obj -vet -strict-style -target:"$t" -out:"$tmp/$t"
+		fi
 		echo "==> check examples/showcase ($t)"
 		"$ODIN" check examples/showcase $COL -vet -strict-style -target:"$t"
 	done

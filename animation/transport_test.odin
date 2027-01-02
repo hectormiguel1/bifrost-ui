@@ -1,3 +1,4 @@
+#+test
 #+build !js
 package ui_animation
 

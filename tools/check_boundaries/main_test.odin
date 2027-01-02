@@ -1,3 +1,4 @@
+#+test
 package check_boundaries
 
 import "core:os"

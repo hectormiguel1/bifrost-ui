@@ -1,3 +1,4 @@
+#+test
 package gen_api_docs
 
 import "core:slice"
