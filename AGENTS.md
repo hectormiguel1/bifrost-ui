@@ -8,7 +8,7 @@ Keep diffs small, complete and readable. No code golf. Preserve required tests, 
 
 ## Pull requests
 
-Start feature, fix, documentation and version bump branches from `origin/next`. Open their PRs against `next`. Only release PRs go from `next` to `main`. Never push directly to either protected branch. See [Releases](CONTRIBUTING.md#releases).
+Start feature, fix, documentation and version bump branches from `origin/next`. Open their PRs against `next`. Only release PRs go from `next` to `main`. Never create or join a PR stack. Never push directly to either protected branch. See [Releases](CONTRIBUTING.md#releases).
 
 ## Graphify
 
