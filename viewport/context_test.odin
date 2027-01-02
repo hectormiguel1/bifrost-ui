@@ -1,3 +1,4 @@
+#+test
 package viewport
 
 @(require) import "core:os"

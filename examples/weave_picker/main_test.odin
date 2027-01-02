@@ -1,3 +1,4 @@
+#+test
 #+build !js
 package weave_picker
 

@@ -1,3 +1,4 @@
+#+test
 #+build !js
 package asset_workflow
 

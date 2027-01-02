@@ -1,3 +1,4 @@
+#+test
 package viewport
 
 import "shared:bifrost/desktop"
